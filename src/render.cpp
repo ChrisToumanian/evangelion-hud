@@ -51,6 +51,13 @@ struct Painter {
     void label(const wstring& text,float x,float y,float width,float size,Color color,
                bool right=false,const wchar_t* family=L"Bahnschrift"){
         if(text.empty())return;
+        // Select a native font for CJK glyphs only. Keep the instrument
+        // numerals and Latin technical abbreviations in their original faces.
+        if(wcscmp(family,L"Yu Gothic") &&
+           std::any_of(text.begin(),text.end(),[](wchar_t ch){return ch>=0x3000 && ch<=0xD7FF;})){
+            if(config.language==Language::Korean||config.language==Language::Chinese)family=config.locale().font;
+            else family=L"Yu Gothic UI";
+        }
         Font face(family,size,FontStyleRegular,UnitPixel);
         Font fallback(L"Segoe UI",size,FontStyleRegular,UnitPixel);
         auto* font=face.GetLastStatus()==Ok?&face:&fallback;
@@ -61,6 +68,18 @@ struct Painter {
         fmt.SetAlignment(right?StringAlignmentFar:StringAlignmentNear);
         fmt.SetLineAlignment(StringAlignmentCenter);
         RectF rect(x,y-size,width,2*size);
+        if(config.language!=Language::English && text.size()>=4){
+            RectF bounds;
+            g.MeasureString(text.c_str(),int(text.size()),font,PointF(0,0),&fmt,&bounds);
+            if(bounds.Width>width){
+                const float fit=std::max(.78f,width/bounds.Width);
+                Font smaller(family,size*fit,FontStyleRegular,UnitPixel);
+                if(smaller.GetLastStatus()==Ok){
+                    g.DrawString(text.c_str(),int(text.size()),&smaller,rect,&fmt,&brush);
+                    return;
+                }
+            }
+        }
         g.DrawString(text.c_str(),int(text.size()),font,rect,&fmt,&brush);
     }
     void polygon(std::initializer_list<PointF> pts,Color c){
@@ -97,10 +116,10 @@ struct Painter {
         bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
         label(r.title,12,16,79,11.7f,dark?Color(245,245,245):Color(23,9,2));
         if(weather){
-            label(r.jp,8,35,172,12.5f,ice,true,L"Segoe UI");
-            label(L"WX",104,16,74,12,line,true,L"Consolas");
+            label(config.place.name,8,35,172,12.5f,ice,true,L"Segoe UI");
+            label(config.tr(L"WX"),104,16,74,12,line,true,L"Consolas");
         }else if(!r.volumeName.empty())label(r.volumeName,100,16,79,11,r.lowSpace()?red:ice,true,L"Segoe UI");
-        else label(r.jp,100,16,79,11,line,true,L"Yu Gothic");
+        else label(r.decoration,100,16,79,11,line,true,L"Yu Gothic");
         wstring data=r.digits;
         int digits=int(data.size())-int(data.find(L'.')!=wstring::npos);
         if(digits==1){data.insert(data.begin(),L' ');digits++;}
@@ -125,9 +144,9 @@ struct Painter {
         auto& r=model.sample[l.meter];
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,221);
-        label(L"SYSTEM STATUS",14,19,110,13,line);
+        label(config.tr(L"SYSTEM STATUS"),14,19,110,13,line);
         if(!r.volumeName.empty())label(r.volumeName,126,18,78,11,r.lowSpace()?red:ice,false,L"Segoe UI");
-        else label(L"システム監視",126,18,82,11,line,false,L"Yu Gothic");
+        else if(config.decorativeJapanese)label(L"システム監視",126,18,82,11,line,false,L"Yu Gothic");
         for(float x:{208.f,215.f,222.f})polygon({{x,24},{x+6,13},{x+10,13},{x+4,24}},line);
         label(r.shortName+L" "+r.digits+L"%",233,19,73,13,hot,true);
         for(int k=0;k<36;k++)box(14+8.11f*k,32,6.65f,14,k<int(std::round(r.value*.36))?hot:faded(line,50));
@@ -143,7 +162,7 @@ struct Painter {
         for(float x:{17.f,88.f,160.f,232.f,303.f}){
             stroke(x,232,x,272,faded(ice,60),.7f);stroke(x-4,252,x+4,252,ice);stroke(x,248,x,256,ice);
         }
-        label(r.shortName+L" / 30s",20,242,68,11,ice,false,L"Consolas");
+        label(r.shortName+config.tr(L" / 30s"),20,242,68,11,ice,false,L"Consolas");
         label(r.digits+L" "+r.unit,20,262,67,11,hot,false,L"Consolas");
         if(!series.empty()){
             double max=r.percent?100:std::max(1.,*std::max_element(series.begin(),series.end())*1.15);
@@ -181,7 +200,7 @@ struct Painter {
             for(float y:{236.f,252.f,268.f})stroke(14,y,19,y,ice,1.2f);
         }
         polygon({{24,233},{83,233},{79,245},{24,245}},accent);
-        label(launch.urgent?L"CAUTION":L"LAUNCH",28,239,52,10.3f,Color(24,10,4));
+        label(config.tr(launch.urgent?L"CAUTION":L"LAUNCH"),28,239,52,10.3f,Color(24,10,4));
         label(launch.provider,88,239,103,12.2f,accent);
         label(launch.countdown,192,239,104,13.4f,accent,true,L"Consolas");
         label(launch.description,24,253,launch.when.empty()?270:172,11.6f,accent);
@@ -196,7 +215,7 @@ struct Painter {
         else if(l.graph!=Count)trace();
         if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
         else if(config.mask&~(bit(Clock)|bit(Uptime))) {
-            label(config.on(Weather)?config.place.name+L"  /  WEATHER PENDING":L"AWAITING DATA",14,152,292,13,line);
+            label(config.on(Weather)?config.place.name+L"  /  "+config.tr(L"WEATHER PENDING"):config.tr(L"AWAITING DATA"),14,152,292,13,line);
         }
         float x=l.flip?215.f:14.f;
         float y=60+21*int(4-l.side.size());
@@ -212,7 +231,7 @@ struct Painter {
         bool clock=config.on(Clock),up=config.on(Uptime);
         if(clock||up){
             stroke(14,278,306,278,hot,1.6f);
-            label(l.held?L"Ⅱ HOLD":L"▶ AUTO",14,296,70,11,mint,false,L"Segoe UI");
+            label(config.tr(l.held?L"Ⅱ HOLD":L"▶ AUTO"),14,296,70,11,mint,false,L"Segoe UI");
         }
         if(clock){
             SYSTEMTIME t{};GetLocalTime(&t);
@@ -220,7 +239,7 @@ struct Painter {
         }
         if(up){
             auto mins=GetTickCount64()/60000;
-            auto text=mins>=1440?format(L"UP %llud %lluh",mins/1440,mins/60%24):format(L"UP %lluh %02llum",mins/60,mins%60);
+            auto text=mins>=1440?format(config.tr(L"UP %llud %lluh"),mins/1440,mins/60%24):format(config.tr(L"UP %lluh %02llum"),mins/60,mins%60);
             label(text,85,296,clock?115:221,11,ice,true,L"Consolas");
         }
     }

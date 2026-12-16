@@ -2,11 +2,13 @@
 
 Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, weather and optional rocket launch countdowns on a transparent grid. The HUD stays behind your windows. Individual readings move at a pace you choose while the clock stays put.
 
-[Quick start](#start-here) · [Readings](#readings) · [Weather](#weather) · [Nearby launches](#nearby-launches) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting)
+[Quick start](#start-here) · [Nearby launches](#nearby-launches) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting)
 
-| Processor and network activity | Weather in Tokyo |
+| Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
-| ![HUD showing CPU load, RAM, drive space, transfer rates and history](docs/windshield.png) | ![The same HUD with the columns swapped, Tokyo temperature on the left and the history graph above](docs/tokyo.png) |
+| ![SpaceX Falcon 9 launch from Vandenberg with a countdown, local time and distance](docs/launch-strip.png) | ![HUD showing CPU load, RAM, drive space, transfer rates and history](docs/windshield.png) |
+
+**Track upcoming rocket launches** in **Settings → Launches**. Select a city or ZIP code to see launches within 500 miles by default. A confirmed countdown turns red in the final ten minutes. The screenshot uses a simulated schedule.
 
 These captures use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
@@ -28,6 +30,12 @@ The clock ticks once per second. Between layout changes, the main reading, side 
 To watch one reading, right-click the tray icon and choose **Hold layout**. Use **Next reading** until the one you want appears. The numbers keep updating. Choose **Resume shuffle** to restart rotation.
 
 ## Customize the HUD
+
+### Language
+
+Use the **Language** menu at the bottom of any Settings tab. Choose English, 日本語, 한국어, 简体中文, Español, Deutsch or Français. The HUD, tray menu and Settings change immediately. The app remembers your choice.
+
+**Appearance → Decorative Japanese text** controls the extra Japanese captions on the main instrument and meter. It starts on. Switching it off leaves the selected language, city names and drive labels intact. Launch names stay in English as supplied by the feed. The system color picker follows Windows.
 
 ### Appearance
 
@@ -65,6 +73,8 @@ With **Local drives** enabled, the HUD cycles through readable drive letters in 
 ### Weather
 
 Weather starts in **Tokyo, Japan** in **°C**. The selected city's name appears next to the temperature. The bottom line shows conditions, the day's low and high, and the highest hourly precipitation probability when available.
+
+![Tokyo temperature on the left and the history graph above](docs/tokyo.png)
 
 ![Weather settings showing Tokyo, the location search box, unit switch and last forecast update](docs/weather.png)
 
@@ -135,7 +145,7 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check settings, placement, drive rotation, network formatting, launch filtering, alerts, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check all seven languages, saved preferences, placement, drive rotation, network formatting, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
 | ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated launch examples. Allow about 30 seconds for history |
@@ -147,6 +157,7 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 
 - [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay at the bottom of the application window stack. Optional placement behind icons uses [desktop.cpp](src/desktop.cpp) to detect Explorer's [desktop layers](https://github.com/lively-community/lively/issues/2074) and request a separate wallpaper layer through an undocumented Explorer message.
 - [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker.
+- [language.cpp](src/language.cpp) embeds the translations and checks their formatting arguments at compile time. Switching languages works offline.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds.
 - [data.cpp](src/data.cpp) handles preferences, city search, weather and launch downloads. WinHTTP requests run separately from rendering.
 - [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local times and controls countdowns, rotation and warnings.
@@ -158,7 +169,7 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 
 - **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In Appearance, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
-- **Missing Japanese characters** — Install Japanese supplemental fonts through Windows language settings. Numeric readings and English labels remain available.
+- **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in Appearance.
 - **No weather** — Check the Weather tab for status, confirm a city is selected and verify access to Open-Meteo. An offline build test does not require a network connection.
 - **No launch strip** — Open **Settings → Launches** and check the nearby count. Allow up to a minute for the first download. If the count is zero, confirm the launch city, widen the radius or turn off **SpaceX only**. With matches available, choose **Resume shuffle** if the layout is held. The graph shares the strip by default.
 - **Schedule unavailable** — The HUD retries in an hour. Local readings keep working. Turn off **Hide strip when no launches match** to see schedule messages on the desktop.

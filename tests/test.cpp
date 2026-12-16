@@ -41,6 +41,14 @@ static int testLaunches(){
     CHECK(!tr.display(c,40100,t-860,true,false).visible());
     auto warning=tr.display(c,50000,t-600,true,true);
     CHECK(warning.urgent && warning.countdown==L"T−00:10:00" && warning.site.find(L"Sample site")==0);
+    for(auto& locale:locales){
+        c.language=languageFromCode(locale.code);
+        auto translated=tr.display(c,50001,t-599,true,true);
+        CHECK(translated.urgent && translated.provider==L"SpaceX" && !translated.when.empty());
+        CHECK(translated.description==warning.description && translated.site.find(L"Sample site")==0);
+        CHECK(translated.status.find(c.tr(L"GO"))!=wstring::npos);
+    }
+    c.language=Language::English;
     CHECK(!tr.display(c,51000,t,true,false).visible());
     c.spaceXOnly=true;
     CHECK(tr.display(c,52000,t-601,false,false).provider==L"SpaceX" && tr.nearby==1);
@@ -112,6 +120,32 @@ int main(int argc,char** argv){
     CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
     CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
+    CHECK(c.language==Language::English && c.decorativeJapanese);
+    CHECK(languageFromCode(L"unsupported")==Language::English);
+    for(auto& locale:locales){
+        Config prefs;
+        prefs.language=languageFromCode(locale.code);
+        CHECK(wstring(prefs.locale().code)==locale.code);
+        for(bool show:{false,true}){
+            prefs.decorativeJapanese=show;
+            Config saved;
+            CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
+            CHECK(saved.language==prefs.language && saved.decorativeJapanese==show);
+            Sample data{};
+            traffic(data[Rx],1234,true);
+            data[Weather].title=L"WEATHER";data[Weather].detail=L"CLOUDY";data[Weather].digits=L"10";
+            Model display;
+            display.update(saved,data,1000);
+            CHECK(display.sample[Rx].decoration.empty()!=show);
+            CHECK(display.sample[Rx].title==saved.tr(L"RECEIVE") && display.sample[Rx].digits==L"1.23");
+            CHECK(display.sample[Weather].detail==saved.tr(L"CLOUDY"));
+            if(saved.language!=Language::English){
+                CHECK(display.sample[Rx].title!=L"RECEIVE" && wstring(saved.tr(L"Settings"))!=L"Settings");
+                CHECK(wstring(saved.tr(L"CAUTION"))!=L"CAUTION");
+            }
+        }
+    }
+    std::cout<<"Seven languages, independent captions and persisted preferences passed."<<std::endl;
     c.scale=150;c.mask|=bit(Audio);c.shuffle=false;c.place.name=L"東京";c.color=RGB(62,194,235);c.switchSeconds=120;
     c.behindIcons=true;
     CHECK(c.useDesktopLayer());
@@ -161,10 +195,10 @@ int main(int argc,char** argv){
     auto w=good.weather;
     Sample input{};
     applyWeather(input,w,c,w.fetched);
-    CHECK(input[Weather].jp==L"Tokyo" && input[Weather].digits==L"-4" && input[Weather].note.find(L"63%")!=wstring::npos);
+    CHECK(input[Weather].decoration.empty() && input[Weather].digits==L"-4" && input[Weather].note.find(L"63%")!=wstring::npos);
     c.fahrenheit=true;c.place.name=L"Osaka";
     applyWeather(input,w,c,w.fetched);
-    CHECK(input[Weather].jp==L"Osaka"&&input[Weather].digits==L"24");
+    CHECK(input[Weather].digits==L"24");
     applyWeather(input,w,c,w.fetched+7200000);
     CHECK(input[Weather].digits.empty());
     c=Config{};

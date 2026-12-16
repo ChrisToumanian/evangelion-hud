@@ -57,8 +57,7 @@ int render(){
     ok&=capture(s,L"docs/readings.png");
     auto report=forecast(config.place);
     if(!report.error.empty())return 2;
-    SYSTEMTIME time{};GetLocalTime(&time);
-    s.status=format(L"Forecast updated at %02d:%02d. Rain shows today's highest hourly chance.",time.wHour,time.wMinute);
+    GetLocalTime(&s.forecastTime);
     s.tab=2;s.build();
     ok&=capture(s,L"docs/weather.png");
     config.launches=true;

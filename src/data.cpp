@@ -55,6 +55,9 @@ bool loadConfig(const wstring& path, Config& c){
         return val>=lo&&val<=hi?int(val):def;
     };
     auto flag=[&](const char* key,bool& v){if(obj.get(key).is<bool>())v=obj.get(key).get<bool>();};
+    c.language=languageFromCode(str(obj,"language"));
+    c.decorativeJapanese=true;
+    flag("decorativeJapanese",c.decorativeJapanese);
     c.mask=integer("readings",c.mask,1,(1<<Count)-1);
     c.color=integer("primaryBGR",c.color,0,0xffffff);
     c.brightness=integer("brightness",100,20,100);
@@ -86,6 +89,8 @@ bool loadConfig(const wstring& path, Config& c){
 bool saveConfig(const wstring& path,const Config& c){
     if(path.empty())return false;
     picojson::object obj;
+    obj["language"]=Json(utf8(c.locale().code));
+    obj["decorativeJapanese"]=Json(c.decorativeJapanese);
     obj["readings"]=Json(double(c.mask));obj["primaryBGR"]=Json(double(c.color));
     obj["brightness"]=Json(double(c.brightness));obj["corner"]=Json(double(c.corner));
     obj["scale"]=Json(double(c.scale));obj["margin"]=Json(double(c.margin));
@@ -221,7 +226,6 @@ LaunchFeed parseLaunches(const string& body){
         auto& provider=row.get("launch_service_provider");
         event.provider=text(provider,"name");
         if(event.provider.size()>15 && !text(provider,"abbrev").empty())event.provider=text(provider,"abbrev");
-        if(event.provider.empty())event.provider=L"ORBITAL";
         auto& rocket=row.get("rocket");
         if(rocket.is<picojson::object>())event.vehicle=text(rocket.get("configuration"),"name");
         event.mission=text(row.get("mission"),"name");
@@ -240,8 +244,8 @@ LaunchFeed fetchLaunches(bool development){
     auto host=development?L"lldev.thespacedevs.com":L"ll.thespacedevs.com";
     return parseLaunches(download(host,L"/2.3.0/launches/upcoming/?mode=normal&format=json&limit=100&ordering=net&hide_recent_previous=true",true));
 }
-Report searchPlaces(wstring city){
-    wstring url=L"/v1/search?count=10&language=en&name=";
+Report searchPlaces(wstring city,Language language){
+    wstring url=wstring(L"/v1/search?count=10&language=")+locales[size_t(language)].code+L"&name=";
     for(unsigned char ch:utf8(city)){
         if((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='-')url+=wchar_t(ch);
         else url+=format(L"%%%02X",unsigned(ch));
@@ -260,11 +264,11 @@ void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick now){
     r={};
     if(!c.on(Weather)||!data.fetched||now-data.fetched>=7200000)return;
     auto degree=[&](double x){return int(std::round(c.fahrenheit?x*1.8+32:x));};
-    r.title=L"WEATHER";r.jp=c.place.name;r.shortName=L"WX";
+    r.title=L"WEATHER";r.shortName=L"WX";
     r.value=degree(data.temp);r.digits=std::to_wstring(int(r.value));
     r.unit=c.fahrenheit?L"°F":L"°C";
     r.detail=data.sky;
-    if(now-data.fetched>=1800000)r.detail=format(L"OLD %llum",(now-data.fetched)/60000);
+    if(now-data.fetched>=1800000)r.detail=format(c.tr(L"OLD %llum"),(now-data.fetched)/60000);
     r.note=format(L"%d° / %d°",degree(data.low),degree(data.high));
     if(data.rain>=0)r.note+=format(L"   %d%%",data.rain);
 }

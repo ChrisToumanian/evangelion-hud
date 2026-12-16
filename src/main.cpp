@@ -93,15 +93,21 @@ struct App {
         if(saveConfig(path,config)){dirty=false;return;}
         if(!saveFailed){
             saveFailed=true;
-            MessageBoxW(settings.window,L"Could not save settings. Changes will last until Quit.",L"Evangelion HUD",MB_OK|MB_ICONWARNING);
+            MessageBoxW(settings.window,config.tr(L"Could not save settings. Changes will last until Quit."),L"Evangelion HUD",MB_OK|MB_ICONWARNING);
         }
+    }
+    void tip(){
+        auto text=config.tr(L"Evangelion HUD  ·  Right-click for Settings");
+        if(!wcscmp(tray.szTip,text))return;
+        wcscpy_s(tray.szTip,text);
+        if(icon)Shell_NotifyIconW(NIM_MODIFY,&tray);
     }
     void addIcon(){
         tray.cbSize=sizeof(tray);tray.uID=1;tray.hWnd=host;
         tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;tray.uCallbackMessage=trayEvent;
         tray.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1));
         if(!tray.hIcon)tray.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
-        wcscpy_s(tray.szTip,L"Evangelion HUD  ·  Right-click for Settings");
+        tip();
         icon=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
         if(icon){tray.uVersion=NOTIFYICON_VERSION_4;modernTray=Shell_NotifyIconW(NIM_SETVERSION,&tray)!=FALSE;}
     }
@@ -264,7 +270,7 @@ struct App {
         present();
     }
     void update(bool record=false,bool next=false){
-        if(hidden)return;
+        if(hidden&&!settings.window)return;
         auto now=GetTickCount64();
         auto current=worker.latest();
         bool stagger=record && lastSample && now-lastSample>=800 && now-lastSample<2000;
@@ -281,11 +287,11 @@ struct App {
         model.strip=std::move(strip);
         if(config.launches){
             wstring message;
-            if(launchTask.valid())message=L"Checking the launch schedule…";
+            if(launchTask.valid())message=config.tr(L"Checking the launch schedule…");
             else if(!tracker.feed.ok||now-tracker.received>=2*LaunchTracker::hour)
-                message=L"Schedule unavailable. Retrying in an hour.";
-            else message=format(L"%u nearby  ·  %ls",
-                                unsigned(tracker.nearby),tracker.stale(now)?L"Cached schedule":L"Schedule up to date");
+                message=config.tr(L"Schedule unavailable. Retrying in an hour.");
+            else message=format(config.tr(L"%u nearby  ·  %ls"),
+                                unsigned(tracker.nearby),config.tr(tracker.stale(now)?L"Cached schedule":L"Schedule up to date"));
             if(settings.launchStatus!=message){settings.launchStatus=message;settings.sync();}
         }
         draw(move||changed,stagger,scroll);
@@ -310,8 +316,8 @@ struct App {
             if(samePlace()&&config.on(Weather)){
                 if(report.error.empty()){
                     weather=report.weather;refreshAt=now+1200000;retries=0;
-                    SYSTEMTIME t{};GetLocalTime(&t);
-                    settings.updateStatus(format(L"Forecast updated at %02d:%02d. Rain shows today's highest hourly chance.",t.wHour,t.wMinute));
+                    GetLocalTime(&settings.forecastTime);
+                    settings.updateStatus({});
                 }else{
                     refreshAt=now+60000u*(1u<<std::min(retries,4));retries++;
                     settings.updateStatus(L"Forecast unavailable. Retrying automatically.");
@@ -332,6 +338,7 @@ struct App {
         }
     }
     void change(){
+        tip();
         dirty=true;SetTimer(host,SaveSoon,400,nullptr);
         if(!config.on(Weather))settings.updateStatus(L"Weather is off.");
         web();place();update();
@@ -347,20 +354,20 @@ struct App {
     }
     void menu(){
         HMENU m=CreatePopupMenu(),corner=CreatePopupMenu();
-        for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,corners[i]);
-        AppendMenuW(m,MF_STRING,SettingsItem,L"&Settings…");
+        for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,config.tr(corners[i]));
+        AppendMenuW(m,MF_STRING,SettingsItem,config.tr(L"&Settings…"));
         SetMenuDefaultItem(m,SettingsItem,FALSE);
-        AppendMenuW(m,MF_POPUP,UINT_PTR(corner),L"&Corner");
-        AppendMenuW(m,MF_STRING|(config.passthrough?MF_CHECKED:0),ClickThrough,L"Click t&hrough");
+        AppendMenuW(m,MF_POPUP,UINT_PTR(corner),config.tr(L"&Corner"));
+        AppendMenuW(m,MF_STRING|(config.passthrough?MF_CHECKED:0),ClickThrough,config.tr(L"Click t&hrough"));
         AppendMenuW(m,MF_STRING|(config.useDesktopLayer() && !layerFailed?MF_CHECKED:0),
-                    BehindIcons,L"Behind desktop &icons (experimental)");
+                    BehindIcons,config.tr(L"Behind desktop &icons (experimental)"));
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(m,MF_STRING,Hold,model.layout.held?L"&Resume shuffle":L"&Hold layout");
-        AppendMenuW(m,MF_STRING,Next,L"&Next reading");
-        AppendMenuW(m,MF_STRING,Hide,hidden?L"S&how HUD":L"H&ide HUD");
+        AppendMenuW(m,MF_STRING,Hold,config.tr(model.layout.held?L"&Resume shuffle":L"&Hold layout"));
+        AppendMenuW(m,MF_STRING,Next,config.tr(L"&Next reading"));
+        AppendMenuW(m,MF_STRING,Hide,config.tr(hidden?L"S&how HUD":L"H&ide HUD"));
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(m,MF_STRING,Notice,L"&About && credits");
-        AppendMenuW(m,MF_STRING,Quit,L"&Quit");
+        AppendMenuW(m,MF_STRING,Notice,config.tr(L"&About && credits"));
+        AppendMenuW(m,MF_STRING,Quit,config.tr(L"&Quit"));
         POINT pt{};GetCursorPos(&pt);SetForegroundWindow(host);
         UINT cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,host,nullptr);
         PostMessageW(host,WM_NULL,0,0);DestroyMenu(m);
@@ -369,12 +376,16 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   Windshield   1.0\nWeather by Open-Meteo.com  ·  CC BY 4.0\nCity data by GeoNames\nLaunch Library 2 by The Space Devs  ·  thespacedevs.com\n\n";
+            wstring credits=L"Evangelion HUD   /   1.0\n";
+            credits+=config.tr(L"Weather by Open-Meteo.com");
+            credits+=L"  ·  CC BY 4.0\n";
+            credits+=config.tr(L"City data by GeoNames");
+            credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n\n";
             if(res){
                 auto p=static_cast<const char*>(LockResource(LoadResource(module,res)));
                 if(p)for(DWORD i=0;i<SizeofResource(module,res);i++)credits.push_back(p[i]);
             }
-            MessageBoxW(settings.window,credits.c_str(),L"About Evangelion HUD",MB_OK);
+            MessageBoxW(settings.window,credits.c_str(),config.tr(L"About Evangelion HUD"),MB_OK);
         }else if(cmd==Hide){
             if(hidden)showHud();
             else {hidden=true;cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
@@ -457,7 +468,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case changedMsg:a.change();return 0;
     case searchMsg:
         if(wp<a.cityTasks.size()&&!a.cityTasks[wp].valid())
-            a.cityTasks[wp]=std::async(std::launch::async,searchPlaces,a.settings.searches[wp].query);
+            a.cityTasks[wp]=std::async(std::launch::async,searchPlaces,a.settings.searches[wp].query,a.config.language);
         return 0;
     case WM_ENDSESSION:if(wp)a.save();return 0;
     case WM_DESTROY:

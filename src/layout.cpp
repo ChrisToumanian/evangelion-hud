@@ -121,6 +121,26 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
         }
     }
     if(!history[Cpu].empty())input[Cpu].note=format(L"%.0f%%",*std::max_element(history[Cpu].begin(),history[Cpu].end()));
+    // Translate the display copy only. Cached samples, hardware identifiers
+    // and user-assigned drive labels stay intact across language changes.
+    for(int i=0;i<Count;i++){
+        auto& r=input[i];
+        if(r.digits.empty())continue;
+        if(!c.decorativeJapanese)r.decoration.clear();
+        if(c.language==Language::English)continue;
+        r.title=c.tr(r.title);
+        if(i==Disk){
+            if(r.unnamedDrive)r.volumeName=c.tr(L"Local disk");
+            r.sideTitle=r.shortName+L" "+r.volumeName;
+            r.detail=r.shortName+L" "+c.tr(L"FREE");
+        }else{
+            r.shortName=c.tr(r.shortName);
+            r.sideTitle=c.tr(r.sideTitle);
+            r.detail=c.tr(r.detail);
+            r.note=c.tr(r.note);
+            if(i==Idle)r.unit=r.sideUnit=c.tr(r.unit);
+        }
+    }
     sample=std::move(input);
     return layout.update(c,sample,now,next)||driveChanged;
 }

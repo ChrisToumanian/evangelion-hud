@@ -9,8 +9,9 @@ constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),mute
 enum Control {
     Appearance=100, Readings, Forecast, LaunchTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, Imperial, City, Search, Matches, Selected, Status, DefaultColor,
-    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, MetricStart=400
+    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, MetricStart=400
 };
+constexpr UINT refreshLanguage=WM_APP+22;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
 void fill(HDC dc,RECT r,COLORREF color){
     SetDCBrushColor(dc,color);
@@ -47,6 +48,8 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         s->background=CreateSolidBrush(bg);s->input=CreateSolidBrush(panel);
         s->build();return 0;
     }
+    case refreshLanguage:
+        s->build();SetFocus(GetDlgItem(hwnd,LanguagePick));return 0;
     case WM_DPICHANGED:{
         auto r=reinterpret_cast<RECT*>(lp);
         SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
@@ -102,22 +105,23 @@ void Settings::open(HWND parent,Config& settings,bool show){
     if(!cfg->monitor.empty())for(auto& item:list)if(item.id==cfg->monitor)screen=item;
     dpi=int(screen.dpi);
     DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
-    RECT r{0,0,px(460),px(494)};
+    RECT r{0,0,px(460),px(540)};
     AdjustWindowRectExForDpi(&r,style,FALSE,0,dpi);
     int w=r.right-r.left,h=r.bottom-r.top;
     auto a=screen.work;
     int x=a.left+std::max(0L,(a.right-a.left-w)/2);
     int y=a.top+std::max(0L,(a.bottom-a.top-h)/2);
-    CreateWindowExW(0,settingsClass,L"Evangelion HUD   /   Settings",style,x,y,w,h,nullptr,nullptr,instance,this);
+    CreateWindowExW(0,settingsClass,L"Evangelion HUD",style,x,y,w,h,nullptr,nullptr,instance,this);
     if(window&&show){ShowWindow(window,SW_SHOWNORMAL);SetForegroundWindow(window);SetFocus(GetDlgItem(window,Appearance));}
 }
 void Settings::build(){
     SendMessageW(window,WM_SETREDRAW,FALSE,0);
+    SetWindowTextW(window,(wstring(L"Evangelion HUD   /   ")+cfg->tr(L"Settings")).c_str());
     while(HWND child=GetWindow(window,GW_CHILD))DestroyWindow(child);
     DeleteObject(ui);DeleteObject(heading);
     dpi=GetDpiForWindow(window);
-    ui=CreateFontW(-px(14),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    heading=CreateFontW(-px(14),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    ui=CreateFontW(-px(14),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,cfg->locale().font);
+    heading=CreateFontW(-px(14),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,cfg->locale().font);
     auto child=[&](const wchar_t* cls,int id,const wstring& label,int x,int y,int w,int h,DWORD style){
         auto handle=CreateWindowExW(0,cls,label.c_str(),WS_CHILD|WS_VISIBLE|style,
             px(x),px(y),px(w),px(h),window,HMENU(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
@@ -132,43 +136,44 @@ void Settings::build(){
     auto combo=[&](int id,int x,int y,int width){
         return child(L"COMBOBOX",id,L"",x,y,width,210,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST|CBS_HASSTRINGS);
     };
+    auto tr=[&](const wchar_t* key){return cfg->tr(key);};
     auto locationSearch=[&](int y){
         auto& lookup=searches[tab==3];
         auto input=child(L"EDIT",City,lookup.query,20,y,301,34,ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);
         SendMessageW(input,EM_SETLIMITTEXT,100,0);
-        button(Search,L"Search",331,y-1,109,36);
+        button(Search,tr(L"Search"),331,y-1,109,36);
         auto cities=combo(Matches,20,y+45,420);
-        populate(cities,lookup.results.empty()?L"Search to choose a new location":L"Choose a location");
+        populate(cities,tr(lookup.results.empty()?L"Search to choose a new location":L"Choose a location"));
         for(const auto& p:lookup.results)populate(cities,p.name+p.region);
         choose(cities,0);
     };
-    button(Appearance,L"Appearance",20,16,120);
-    button(Readings,L"Readings",140,16,100);
-    button(Forecast,L"Weather",240,16,96);
-    button(LaunchTab,L"Launches",336,16,104);
+    button(Appearance,tr(L"Appearance"),20,16,120);
+    button(Readings,tr(L"Readings"),140,16,100);
+    button(Forecast,tr(L"Weather"),240,16,96);
+    button(LaunchTab,tr(L"Launches"),336,16,104);
     if(tab==0){
-        text(L"Primary color",20,68,155);
-        button(ColorPick,L"Choose color",20,91,134,36);
-        button(DefaultColor,L"Reset",160,91,64,36);
-        text(L"Brightness",245,68,130);
+        text(tr(L"Primary color"),20,68,155);
+        button(ColorPick,tr(L"Choose color"),20,91,134,36);
+        button(DefaultColor,tr(L"Reset"),160,91,72,36);
+        text(tr(L"Brightness"),245,68,130);
         text(L"",398,68,48,22,Level);
         auto track=child(TRACKBAR_CLASSW,Bright,L"",240,94,204,32,WS_TABSTOP|TBS_HORZ|TBS_NOTICKS);
         SendMessageW(track,TBM_SETRANGE,TRUE,MAKELPARAM(20,100));
         SendMessageW(track,TBM_SETPOS,TRUE,cfg->brightness);
-        text(L"Monitor",20,140,180);text(L"Anchor corner",245,140,182);
+        text(tr(L"Monitor"),20,140,180);text(tr(L"Anchor corner"),245,140,182);
         displays=screens();
-        auto mon=combo(Monitor,20,163,204);populate(mon,L"Primary display");
+        auto mon=combo(Monitor,20,163,204);populate(mon,tr(L"Primary display"));
         int selected=0;
         for(size_t i=0;i<displays.size();i++){
             auto& s=displays[i];
-            populate(mon,format(L"Display %u   ·   %ld × %ld",unsigned(i+1),s.work.right-s.work.left,s.work.bottom-s.work.top));
+            populate(mon,format(tr(L"Display %u   ·   %ld × %ld"),unsigned(i+1),s.work.right-s.work.left,s.work.bottom-s.work.top));
             if(s.id==cfg->monitor)selected=int(i)+1;
         }
         choose(mon,selected);
         auto corner=combo(Corner,245,163,195);
-        for(auto label:corners)populate(corner,label);
+        for(auto label:corners)populate(corner,tr(label));
         choose(corner,cfg->corner);
-        text(L"HUD size",20,201,180);text(L"Edge margin",245,201,182);
+        text(tr(L"HUD size"),20,201,180);text(tr(L"Edge margin"),245,201,182);
         auto size=combo(Scale,20,224,204);
         int pos=0;
         for(auto scale:scales){
@@ -179,56 +184,61 @@ void Settings::build(){
         auto margin=combo(Margin,245,224,195);
         for(int v=0;v<=120;v+=5)populate(margin,format(L"%d px",v));
         choose(margin,cfg->margin/5);
-        text(L"Switching pace",20,271,204);
+        text(tr(L"Switching pace"),20,271,204);
         auto interval=combo(SwitchInterval,245,266,195);
         for(int i=0;i<int(std::size(switchIntervals));++i){
             int seconds=switchIntervals[i];
-            populate(interval,seconds==originalSwitchSeconds?L"~4 s per shuffle (original)":
-                     seconds<60?format(L"~%d s per shuffle",seconds):format(L"~%d min per shuffle",seconds/60));
+            populate(interval,seconds==originalSwitchSeconds?tr(L"~4 s per shuffle (original)"):
+                     seconds<60?format(tr(L"~%d s per shuffle"),seconds):format(tr(L"~%d min per shuffle"),seconds/60));
             if(seconds==cfg->switchSeconds)choose(interval,i);
         }
-        button(Shuffle,L"Shuffle sections",20,307,420);
-        button(Animate,L"Fade between readings",20,352,420);
-        button(Pass,L"Let clicks pass through the HUD",20,397,420);
+        button(Shuffle,tr(L"Shuffle sections"),20,307,420);
+        button(Animate,tr(L"Fade between readings"),20,352,420);
+        button(Pass,tr(L"Let clicks pass through the HUD"),20,397,420);
+        button(Decorative,tr(L"Decorative Japanese text"),20,442,420);
     }else if(tab==1){
-        text(L"Choose which readings can appear in the grid.",20,73,420);
-        for(int i=0;i<Weather;i++)button(MetricStart+i,names[i],20+215*(i%2),104+44*(i/2),205);
-        button(Meter,L"Segment meter",20,376,205);
-        button(Graph,L"History graph",235,376,205);
+        text(tr(L"Choose which readings can appear in the grid."),20,73,420);
+        for(int i=0;i<Weather;i++)button(MetricStart+i,tr(names[i]),20+215*(i%2),104+44*(i/2),205);
+        button(Meter,tr(L"Segment meter"),20,376,205);
+        button(Graph,tr(L"History graph"),235,376,205);
         text(L"",20,420,426,22,Warning);
     }else if(tab==2){
-        button(MetricStart+Weather,L"Show local weather",20,71,420);
-        text(L"Current location",20,126,125);
-        text(L"",150,126,290,22,Selected);
-        text(L"Find a city or postal code",20,168,414);
+        button(MetricStart+Weather,tr(L"Show local weather"),20,71,420);
+        text(tr(L"Current location"),20,126,155);
+        text(L"",178,126,262,22,Selected);
+        text(tr(L"Find a city or postal code"),20,168,414);
         locationSearch(193);
-        button(Imperial,L"Use Fahrenheit (°F)",20,288,420);
+        button(Imperial,tr(L"Use Fahrenheit (°F)"),20,288,420);
         text(L"",20,343,420,46,Status);
-        text(L"Weather data by Open-Meteo. Search sends your query, and forecasts use the selected city's coordinates.",20,388,420,53);
+        text(tr(L"Weather data by Open-Meteo. Search sends your query, and forecasts use the selected city's coordinates."),20,388,420,53);
     }else{
-        button(TrackLaunches,L"Show nearby launches",20,65,420);
-        text(L"City or ZIP code",20,113,132);
-        text(L"",155,113,285,22,Selected);
+        button(TrackLaunches,tr(L"Show nearby launches"),20,65,420);
+        text(tr(L"City or ZIP code"),20,113,155);
+        text(L"",178,113,262,22,Selected);
         locationSearch(139);
-        text(L"Search radius",20,227,155);
+        text(tr(L"Search radius"),20,227,155);
         auto radius=combo(Radius,178,222,262);
         for(int i=0;i<int(std::size(launchRadii));++i){
-            populate(radius,format(L"%d miles",launchRadii[i]));
+            populate(radius,format(tr(L"%d miles"),launchRadii[i]));
             if(cfg->launchRadius==launchRadii[i])choose(radius,i);
         }
-        button(SpaceXOnly,L"SpaceX only",20,261,420);
-        button(HideEmpty,L"Hide strip when no launches match",20,306,420);
+        button(SpaceXOnly,tr(L"SpaceX only"),20,261,420);
+        button(HideEmpty,tr(L"Hide strip when no launches match"),20,306,420);
         text(L"",20,353,420,39,LaunchStatus);
-        text(L"Hourly updates from The Space Devs. Times follow your PC clock. Red marks the final 10 minutes of a confirmed countdown.",20,394,420,50);
+        text(tr(L"Hourly updates from The Space Devs. Times follow your PC clock. Red marks the final 10 minutes of a confirmed countdown."),20,394,420,50);
     }
-    button(Done,L"Done",334,448,106,32);
-    text(L"Changes apply immediately",20,455,300);
+    text(tr(L"Language"),20,502,99);
+    auto language=combo(LanguagePick,120,497,190);
+    for(auto& item:locales)populate(language,item.name);
+    choose(language,int(cfg->language));
+    button(Done,tr(L"Done"),334,492,106,34);
     sync();
     SendMessageW(window,WM_SETREDRAW,TRUE,0);
     RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
 bool Settings::checked(int id)const{
     switch(id){
+    case Decorative:return cfg->decorativeJapanese;
     case Shuffle:return cfg->shuffle;
     case Animate:return cfg->animate;
     case Pass:return cfg->passthrough;
@@ -246,9 +256,15 @@ void Settings::sync(){
     title(window,Level,format(L"%d%%",cfg->brightness));
     auto& lookup=searches[tab==3];
     title(window,Selected,tab==3?cfg->launchPlace.name+cfg->launchPlace.region:cfg->place.name);
-    auto message=tab==3?(cfg->launches?launchStatus:L"Tracker off. Search for a city or ZIP code to enable it."):status;
-    if(!lookup.notice.empty())message=lookup.notice;
-    title(window,tab==3?LaunchStatus:Status,lookup.searching?L"Looking up cities…":message);
+    if(tab<2)return;
+    wstring message;
+    if(lookup.searching)message=cfg->tr(L"Looking up cities…");
+    else if(!lookup.notice.empty())message=cfg->tr(lookup.notice);
+    else if(tab==3)message=cfg->launches?launchStatus:cfg->tr(L"Tracker off. Search for a city or ZIP code to enable it.");
+    else if(!cfg->on(Weather))message=cfg->tr(L"Weather is off.");
+    else if(!status.empty())message=cfg->tr(status);
+    else if(forecastTime.wYear)message=format(cfg->tr(L"Forecast updated at %02d:%02d. Rain shows today's highest hourly chance."),forecastTime.wHour,forecastTime.wMinute);
+    title(window,tab==3?LaunchStatus:Status,message);
     if(auto button=GetDlgItem(window,Search))EnableWindow(button,!lookup.searching);
 }
 void Settings::updateStatus(wstring text){status=std::move(text);sync();}
@@ -260,7 +276,7 @@ void Settings::found(Report reply,bool forLaunches){
     if(window&&tab==(forLaunches?3:2)){
         auto list=GetDlgItem(window,Matches);
         SendMessageW(list,CB_RESETCONTENT,0,0);
-        populate(list,results.empty()?L"No results":L"Choose a location");
+        populate(list,cfg->tr(results.empty()?L"No results":L"Choose a location"));
         for(const auto& p:results)populate(list,p.name+p.region);
         choose(list,0);sync();
         if(!results.empty()&&GetForegroundWindow()==window){
@@ -280,6 +296,12 @@ void Settings::action(int id,int code){
         int selected=int(SendDlgItemMessageW(window,id,CB_GETCURSEL,0,0));
         if(selected<0)return;
         switch(id){
+        case LanguagePick:
+            if(selected>=int(std::size(locales))||selected==int(cfg->language))return;
+            cfg->language=Language(selected);
+            // Let the combo finish handling the selection before destroying it.
+            PostMessageW(window,refreshLanguage,0,0);
+            break;
         case Corner:cfg->corner=selected;break;
         case Scale:cfg->scale=scales[selected];break;
         case SwitchInterval:cfg->switchSeconds=switchIntervals[selected];break;
@@ -308,6 +330,7 @@ void Settings::action(int id,int code){
             cfg->color=c.rgbResult;break;
         }
         case DefaultColor:cfg->color=orange;break;
+        case Decorative:cfg->decorativeJapanese=!cfg->decorativeJapanese;break;
         case Shuffle:cfg->shuffle=!cfg->shuffle;break;
         case Animate:cfg->animate=!cfg->animate;break;
         case Pass:cfg->passthrough=!cfg->passthrough;break;
@@ -325,7 +348,7 @@ void Settings::action(int id,int code){
         default:
             if(id<MetricStart||id>=MetricStart+Count)return;
             if(cfg->mask==bit(Metric(id-MetricStart))){
-                wstring msg=L"Keep at least one reading on.";
+                wstring msg=cfg->tr(L"Keep at least one reading on.");
                 title(window,Warning,msg);title(window,Status,msg);return;
             }
             title(window,Warning,L"");
@@ -339,7 +362,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     auto dc=item.hDC;auto r=item.rcItem;
     int id=item.CtlID;
     bool tabButton=id>=Appearance&&id<=LaunchTab,active=tabButton&&id==Appearance+tab;
-    bool toggle=(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
+    bool toggle=id==Decorative||(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

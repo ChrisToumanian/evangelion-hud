@@ -17,16 +17,22 @@ SYSTEMTIME calendar(Tick utc,bool local){
 bool precise(const Launch& event){
     return event.precision==L"MIN"||event.precision==L"SEC";
 }
-wstring countdown(Tick left){
-    if(left>=86400)return format(L"T−%llud %02llu:%02llu",left/86400,left/3600%24,left/60%60);
+wstring countdown(Tick left,const Config& c){
+    if(left>=86400)return format(c.tr(L"T−%llud %02llu:%02llu"),left/86400,left/3600%24,left/60%60);
     return format(L"T−%02llu:%02llu:%02llu",left/3600,left/60%60,left%60);
 }
-wstring launchDate(const Launch& event){
+wstring launchDate(const Launch& event,const Config& c){
     static constexpr const wchar_t* months[]{L"JAN",L"FEB",L"MAR",L"APR",L"MAY",L"JUN",
                                             L"JUL",L"AUG",L"SEP",L"OCT",L"NOV",L"DEC"};
     bool exact=precise(event);
     auto t=calendar(event.utc,exact);
     auto date=format(L"%ls %02u",months[t.wMonth-1],unsigned(t.wDay));
+    if(c.language!=Language::English){
+        auto pattern=c.language==Language::Korean?L"M월 d일":
+                     (c.language==Language::Japanese||c.language==Language::Chinese)?L"M月d日":L"dd MMM";
+        wchar_t localized[32]{};
+        if(GetDateFormatEx(c.locale().code,0,&t,pattern,localized,32,nullptr))date=localized;
+    }
     // Placeholder times for a day or part of a day must not shift the date.
     return exact?date+format(L"  %02u:%02u",unsigned(t.wHour),unsigned(t.wMinute)):date+L" UTC";
 }
@@ -114,25 +120,25 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
     if(graphTurn&&graph)return strip;
     if(!nearby){
         strip.key=L"empty";
-        strip.provider=L"LAUNCHES";
-        strip.description=!usable?(old?L"SCHEDULE OFFLINE":L"LOADING SCHEDULE"):L"NO UPCOMING MATCHES";
-        strip.site=c.launchPlace.name+format(L"  ·  %d MI",c.launchRadius);
+        strip.provider=c.tr(L"LAUNCHES");
+        strip.description=c.tr(!usable?(old?L"SCHEDULE OFFLINE":L"LOADING SCHEDULE"):L"NO UPCOMING MATCHES");
+        strip.site=c.launchPlace.name+format(L"  ·  %d %ls",c.launchRadius,c.tr(L"MI"));
         return strip;
     }
     auto& e=*matches[index];
     strip.key=std::to_wstring(e.utc)+e.provider+e.mission+e.vehicle;
-    strip.provider=e.provider;
+    strip.provider=e.provider.empty()?c.tr(L"ORBITAL"):e.provider;
     strip.description=e.vehicle;
     if(!e.mission.empty())strip.description+=L"  /  "+e.mission;
-    strip.site=e.site+format(L"  ·  %.0f MI",distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon));
-    strip.when=launchDate(e);
+    strip.site=e.site+format(L"  ·  %.0f %ls",distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon),c.tr(L"MI"));
+    strip.when=launchDate(e,c);
     strip.urgent=urgent>=0;
     auto status=e.status==L"Go"?L"GO":e.status==L"Hold"?L"HOLD":e.status.c_str();
-    strip.status=format(L"%02u/%02u   %ls",unsigned(index+1),unsigned(nearby),status);
-    if(old)strip.countdown=L"CACHED";
-    else if(e.status==L"Hold")strip.countdown=L"ON HOLD";
-    else if(e.status==L"Go" && precise(e))strip.countdown=countdown(e.utc-utc);
-    else strip.countdown=e.status==L"TBC"?L"TENTATIVE":L"TIME TBD";
+    strip.status=format(L"%02u/%02u   %ls",unsigned(index+1),unsigned(nearby),c.tr(status));
+    if(old)strip.countdown=c.tr(L"CACHED");
+    else if(e.status==L"Hold")strip.countdown=c.tr(L"ON HOLD");
+    else if(e.status==L"Go" && precise(e))strip.countdown=countdown(e.utc-utc,c);
+    else strip.countdown=c.tr(e.status==L"TBC"?L"TENTATIVE":L"TIME TBD");
     return strip;
 }
 }

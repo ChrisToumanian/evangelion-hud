@@ -15,7 +15,7 @@ static wstring decimal(double x){
 }
 static void percent(Reading& r,double value,const wchar_t* name,const wchar_t* jp,const wchar_t* key,
                     wstring detail,wstring note){
-    r.title=name;r.jp=jp;r.shortName=key;r.unit=L"%";r.percent=true;
+    r.title=name;r.decoration=jp;r.shortName=key;r.unit=L"%";r.percent=true;
     r.value=std::clamp(value,0.,100.);
     r.digits=format(L"%.0f",r.value);
     r.detail=detail;r.note=note;r.sideTitle=name;r.sideValue=r.digits;r.sideUnit=L"%";
@@ -27,7 +27,7 @@ void traffic(Reading& r,double bytes,bool down){
         if(rate<999.5)break;
         rate/=1000;unit=u;
     }
-    r.title=down?L"RECEIVE":L"SEND";r.jp=down?L"受信速度":L"送信速度";r.shortName=down?L"RX":L"TX";
+    r.title=down?L"RECEIVE":L"SEND";r.decoration=down?L"受信速度":L"送信速度";r.shortName=down?L"RX":L"TX";
     // Three numeral slots at every scale. The decimal moves between slots
     // and a rounded 1000 promotes the value to the next unit.
     r.value=bytes;
@@ -76,6 +76,7 @@ static vector<Reading> localDrives(){
         Reading r;
         percent(r,100.*(1.-double(free.QuadPart)/total.QuadPart),L"DISK USED",L"",letter.c_str(),
                 letter+L" FREE",value+L" "+unit);
+        r.unnamedDrive=!name[0];
         r.volumeName=name[0]?name:L"Local disk";
         r.sideTitle=letter+L" "+r.volumeName;
         r.sideValue=value;r.sideUnit=unit;
@@ -199,7 +200,7 @@ Sample Sampler::poll(unsigned mask){
             CloseHandle(snapshot);
             if(count){
                 auto& r=s[Processes];
-                r.title=r.sideTitle=L"PROCESSES";r.jp=L"プロセス";r.shortName=L"PROC";r.value=count;
+                r.title=r.sideTitle=L"PROCESSES";r.decoration=L"プロセス";r.shortName=L"PROC";r.value=count;
                 r.digits=r.sideValue=std::to_wstring(count);r.detail=L"THREADS";r.note=std::to_wstring(threads);
             }
         }
@@ -211,7 +212,7 @@ Sample Sampler::poll(unsigned mask){
             DWORD sec=(GetTickCount()-li.dwTime)/1000;
             r.value=sec;r.digits=r.sideValue=std::to_wstring(sec<60?sec:sec<3600?sec/60:sec/3600);
             r.unit=r.sideUnit=sec<60?L"s":sec<3600?L"min":L"h";
-            r.title=r.sideTitle=L"IDLE TIME";r.jp=L"待機";r.shortName=L"IDLE";r.detail=L"SESSION";r.note=L"NO INPUT";
+            r.title=r.sideTitle=L"IDLE TIME";r.decoration=L"待機";r.shortName=L"IDLE";r.detail=L"SESSION";r.note=L"NO INPUT";
         }
     }
     return s;

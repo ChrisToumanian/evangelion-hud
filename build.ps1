@@ -15,10 +15,10 @@ try {
                '-Isrc','-isystem','third_party','-finput-charset=UTF-8','-fexec-charset=UTF-8')
     $libs = @('-static','-lgdiplus','-liphlpapi','-lwinhttp','-lpdh','-lcomctl32','-lcomdlg32',
               '-lshcore','-ldwmapi','-lgdi32','-lshell32','-lole32','-luuid','-lws2_32')
-    $common = @('build/layout.o','build/metrics.o','build/render.o','build/data.o','build/launch.o')
+    $common = @('build/layout.o','build/metrics.o','build/render.o','build/data.o','build/launch.o','build/language.o')
     & windres -I . src/hud.rc -O coff -o build/resources.o
     if ($LASTEXITCODE) { throw 'Windows resources failed to compile.' }
-    foreach ($file in 'layout','metrics','render','data','launch','settings','desktop','main') {
+    foreach ($file in 'layout','metrics','render','data','launch','language','settings','desktop','main') {
         Write-Host "Compiling $file.cpp"
         $options = $flags
         # GCC 12 warns on the inactive union in picojson's null value.

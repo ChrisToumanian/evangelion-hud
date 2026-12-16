@@ -42,6 +42,15 @@ constexpr const wchar_t* names[Count]{
 };
 constexpr const wchar_t* corners[]{L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
 
+enum class Language { English, Japanese, Korean, Chinese, Spanish, German, French };
+struct Locale { const wchar_t *code, *name, *font; };
+inline constexpr Locale locales[]{
+    {L"en",L"English",L"Segoe UI"}, {L"ja",L"日本語",L"Yu Gothic UI"},
+    {L"ko",L"한국어",L"Malgun Gothic"}, {L"zh",L"简体中文",L"Microsoft YaHei UI"},
+    {L"es",L"Español",L"Segoe UI"}, {L"de",L"Deutsch",L"Segoe UI"}, {L"fr",L"Français",L"Segoe UI"}
+};
+Language languageFromCode(const wstring& code);
+
 struct Place {
     wstring name;
     double lat=0, lon=0;
@@ -51,6 +60,11 @@ struct Place {
     }
 };
 struct Config {
+    Language language=Language::English;
+    bool decorativeJapanese=true;
+    const Locale& locale() const {return locales[size_t(language)];}
+    const wchar_t* tr(const wchar_t* key) const;
+    wstring tr(const wstring& key) const {return tr(key.c_str());}
     unsigned mask=defaults|bit(Weather);
     COLORREF color=orange;
     int brightness=100, corner=0, scale=defaultScale, margin=20;
@@ -80,7 +94,7 @@ struct Report {
     WeatherData weather;
     wstring error;
 };
-Report searchPlaces(wstring city);
+Report searchPlaces(wstring city,Language language=Language::English);
 Report forecast(Place place);
 Report parsePlaces(const std::string& body);
 Report parseWeather(const std::string& body);
@@ -117,11 +131,12 @@ struct LaunchTracker {
 };
 
 struct Reading {
-    wstring title, jp, shortName;
+    wstring title, decoration, shortName;
     double value=0; // History keeps native units even when display units change.
     wstring digits, unit, detail, note;
     wstring sideTitle, sideValue, sideUnit, volumeName;
     bool percent=false;
+    bool unnamedDrive=false;
     bool lowSpace() const {return !volumeName.empty() && value>95.0;}
 };
 struct Sample : std::array<Reading,Count> {
@@ -192,6 +207,7 @@ struct Settings {
     HWND owner=nullptr, window=nullptr;
     Config* cfg=nullptr;
     wstring status,launchStatus;
+    SYSTEMTIME forecastTime{};
     std::array<PlaceSearch,2> searches;
     int tab=0, dpi=96;
     HFONT ui=nullptr, heading=nullptr;
