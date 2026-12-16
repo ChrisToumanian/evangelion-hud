@@ -31,9 +31,10 @@ constexpr unsigned bit(Metric m) { return 1u << m; }
 constexpr unsigned defaults = bit(Cpu)|bit(Ram)|bit(Disk)|bit(Rx)|bit(Tx)|bit(Clock)|bit(Uptime);
 constexpr COLORREF orange = RGB(255,135,28);
 constexpr int scales[]{75,90,100,110,125,130,150,175,200};
+constexpr int defaultScale=125; // 400 logical pixels at the default size.
 constexpr int originalSwitchSeconds=4; // Average of the original 3–5 second grid timer.
 constexpr int switchIntervals[]{originalSwitchSeconds,5,10,15,20,30,45,60,120,300};
-constexpr int defaultSwitchSeconds=15;
+constexpr int defaultSwitchSeconds=20;
 constexpr const wchar_t* names[Count]{
     L"CPU load", L"Memory", L"System drive", L"Download", L"Upload", L"GPU load",
     L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather"
@@ -51,7 +52,7 @@ struct Place {
 struct Config {
     unsigned mask=defaults|bit(Weather);
     COLORREF color=orange;
-    int brightness=100, corner=0, scale=130, margin=20;
+    int brightness=100, corner=0, scale=defaultScale, margin=20;
     int switchSeconds=defaultSwitchSeconds;
     bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
     bool behindIcons=false;
@@ -118,6 +119,7 @@ struct Model {
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };
 struct Surface {
+    struct Part { unsigned delayMs; RECT area; };
     int size=0;
     HDC dc=nullptr;
     HBITMAP bitmap=nullptr;
@@ -129,7 +131,9 @@ struct Surface {
     Surface& operator=(const Surface&)=delete;
     ~Surface();
     bool resize(int width);
-    void render(const Model& m,const Config& c);
+    void render(const Model& m,const Config& c,uint32_t* output=nullptr);
+    vector<Part> changes(const Layout& layout,const vector<uint32_t>& frame) const;
+    void reveal(const Part& part,const vector<uint32_t>& frame);
 };
 RECT anchor(RECT work,int size,int corner,int margin);
 struct Screen {wstring id; RECT work; UINT dpi; bool primary;};

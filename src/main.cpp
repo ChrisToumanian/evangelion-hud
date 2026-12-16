@@ -13,7 +13,7 @@
 namespace hud {
 constexpr wchar_t hostName[]=L"EvangelionHUD.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
-enum : UINT { OneSecond=1,SaveSoon,Fade };
+enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal };
 enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,CornerFirst=20 };
 static UINT taskbarCreated;
 class Worker {
@@ -75,6 +75,9 @@ struct App {
     Tick refreshAt=0,lastSample=0;
     std::future<Report> forecastTask,cityTask;
     vector<uint32_t> oldFrame,newFrame;
+    vector<Surface::Part> pendingParts;
+    Tick stagedAt=0;
+    size_t nextPart=0;
     Tick transition=0;
     int retries=0;
 
@@ -137,6 +140,7 @@ struct App {
     void place(){
         if(placing)return;
         placing=true;
+        cancelReveal();
         syncWindow();
         auto list=screens();
         if(!hud||list.empty()){placing=false;return;}
@@ -197,10 +201,43 @@ struct App {
         }
         present();
     }
-    void draw(bool crossfade=false){
+    void cancelReveal(){
+        KillTimer(host,Reveal);
+        pendingParts.clear();
+        nextPart=0;
+    }
+    void reveal(){
+        if(hidden || newFrame.size()!=size_t(screen.size)*screen.size){
+            cancelReveal();
+            return;
+        }
+        // One timer for the next changed section. Combine overdue updates
+        // into a single presentation if Windows delayed the timer.
+        Tick elapsed=GetTickCount64()-stagedAt;
+        bool changed=false;
+        while(nextPart<pendingParts.size()){
+            auto& part=pendingParts[nextPart];
+            if(part.delayMs>elapsed && SetTimer(host,Reveal,UINT(part.delayMs-elapsed),nullptr))break;
+            screen.reveal(part,newFrame);
+            ++nextPart;
+            changed=true;
+        }
+        if(nextPart==pendingParts.size())cancelReveal();
+        if(changed)present();
+    }
+    void draw(bool crossfade=false,bool stagger=false){
         KillTimer(host,Fade);transition=0;
+        cancelReveal();
         if(hidden||!screen.pixels)return;
         const auto count=screen.size*screen.size;
+        if(stagger && !crossfade){
+            newFrame.resize(count);
+            screen.render(model,config,newFrame.data());
+            pendingParts=screen.changes(model.layout,newFrame);
+            stagedAt=GetTickCount64();
+            reveal();
+            return;
+        }
         if(crossfade&&anim)oldFrame.assign(screen.pixels,screen.pixels+count);
         screen.render(model,config);
         if(crossfade&&anim){
@@ -214,13 +251,14 @@ struct App {
         if(hidden)return;
         auto now=GetTickCount64();
         auto current=worker.latest();
+        bool stagger=record && lastSample && now-lastSample>=800 && now-lastSample<2000;
         if(record){
             if(now-lastSample>5000)for(auto& history:model.history)history.clear();
             lastSample=now;
         }
         applyWeather(current,weather,config,now);
         bool move=model.update(config,std::move(current),now,record,next);
-        draw(move);
+        draw(move,stagger);
     }
     static bool ready(std::future<Report>& task){
         return task.valid()&&task.wait_for(std::chrono::seconds(0))==std::future_status::ready;
@@ -303,7 +341,7 @@ struct App {
             MessageBoxW(settings.window,credits.c_str(),L"About Evangelion HUD",MB_OK);
         }else if(cmd==Hide){
             if(hidden)showHud();
-            else {hidden=true;if(hud)ShowWindow(hud,SW_HIDE);}
+            else {hidden=true;cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
         }else if(cmd==Hold){
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
@@ -365,6 +403,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(!a.hidden)a.worker.request(a.config.mask);
         }else if(wp==SaveSoon)a.save();
         else if(wp==Fade)a.frame();
+        else if(wp==Reveal)a.reveal();
         return 0;
     case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
         if(a.hud&&!a.placing){a.place();a.draw();}

@@ -20,6 +20,8 @@ These captures use a dark backdrop for readability. On the desktop, the spaces a
 
 The orange bracket marks the main reading. The four smaller readings can swap places, and the graph and meter can trade rows. Each section has its own label, so a graph marked **CPU / 30s** still shows processor history while the main reading shows the weather.
 
+The clock ticks once per second. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
+
 To watch one reading, right-click the tray icon and choose **Hold layout**. Use **Next reading** until the one you want appears. The numbers keep updating. Choose **Resume shuffle** to restart rotation.
 
 ## Customize the HUD
@@ -28,11 +30,11 @@ To watch one reading, right-click the tray icon and choose **Hold layout**. Use 
 
 Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The blue guides, green status indicator and red clock keep their own colors. Brightness only affects the overlay.
 
-![Appearance settings with the orange color picker, brightness, monitor, corner, size, edge margin and switching pace set to about 15 seconds per shuffle](docs/appearance.png)
+![Appearance settings with the orange color picker, brightness, monitor, corner, 400 px size, edge margin and a 20-second switching pace](docs/appearance.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
-- The default **130%** size is 416 × 416 logical pixels. Windows display scaling applies on top of that. Choose 100% for the compact 320 × 320 layout.
-- **Switching pace** controls four independent timers. Choose an average grid shuffle interval from 4 seconds to 5 minutes. The default is about **15 seconds**. At this pace the main reading changes about every 19–26 seconds, the meter every 30–45 seconds and the graph every 34–49 seconds. Choose the 4-second option for the original speed. Sensor updates and weather refreshes keep their usual cadence.
+- The default **125%** size is **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
+- **Switching pace** controls four independent timers. Choose an average grid shuffle interval from 4 seconds to 5 minutes. The default is about **20 seconds**. At this pace the main reading changes about every 25–35 seconds, the meter every 40–60 seconds and the graph every 45–65 seconds. Choose the 4-second option for the original speed. This setting leaves sensor and weather refresh rates unchanged.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
 - **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu. The HUD stays behind other applications either way.
 

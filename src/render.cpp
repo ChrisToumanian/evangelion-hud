@@ -186,10 +186,11 @@ struct Painter {
 };
 }
 
-void Surface::render(const Model& m,const Config& c){
-    if(!pixels)return;
+void Surface::render(const Model& m,const Config& c,uint32_t* output){
+    if(!output)output=pixels;
+    if(!output)return;
     {
-        Bitmap buffer(size,size,size*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(pixels));
+        Bitmap buffer(size,size,size*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
         Graphics g(&buffer);
         g.SetPageUnit(UnitPixel);
         g.Clear(Color(0,0,0,0));
@@ -203,8 +204,8 @@ void Surface::render(const Model& m,const Config& c){
     for(int y=0;y<size;y++){
         int sum=0;
         for(int x=-rad;x<size;x++){
-            if(x+rad<size)sum+=pixels[y*size+x+rad]>>24;
-            if(x>rad)sum-=pixels[y*size+x-rad-1]>>24;
+            if(x+rad<size)sum+=output[y*size+x+rad]>>24;
+            if(x>rad)sum-=output[y*size+x-rad-1]>>24;
             if(x>=0)blur[y*size+x]=sum;
         }
     }
@@ -214,11 +215,51 @@ void Surface::render(const Model& m,const Config& c){
             if(y+rad<size)sum+=blur[(y+rad)*size+x];
             if(y>rad)sum-=blur[(y-rad-1)*size+x];
             if(y<0)continue;
-            auto& pixel=pixels[y*size+x];
+            auto& pixel=output[y*size+x];
             unsigned alpha=pixel>>24;
             unsigned shadow=std::min(211,2*sum/(span*span));
             pixel+=((255-alpha)*shadow/255)<<24;
         }
+    }
+}
+
+// Render once per sample. Split on the gaps between instruments so each
+// number, label and unit reaches the screen together, even after a swap.
+vector<Surface::Part> Surface::changes(const Layout& l,const vector<uint32_t>& frame) const {
+    vector<Part> parts;
+    if(!pixels || frame.size()!=size_t(size)*size)return parts;
+    auto px=[&](int value){return MulDiv(value,size,320);};
+    auto add=[&](unsigned delay,int left,int top,int right,int bottom){
+        RECT r{px(left),px(top),px(right),px(bottom)};
+        for(int y=r.top;y<r.bottom;++y){
+            auto start=y*size+r.left;
+            if(!std::equal(pixels+start,pixels+y*size+r.right,frame.data()+start)){
+                parts.push_back({delay,r});
+                break;
+            }
+        }
+    };
+    add(0,0,275,320,320); // Clock and uptime
+    add(l.bands?535:305,0,0,320,53);
+    add(l.bands?305:535,0,229,320,275);
+    const int split=l.flip?211:109;
+    add(115,l.side.empty()||l.flip?0:split,53,l.side.empty()||!l.flip?320:split,229);
+    constexpr unsigned sideTimes[]{205,425,655,785};
+    const int count=int(l.side.size());
+    int top=53;
+    for(int i=0;i<count;i++){
+        int bottom=i+1==count?229:97+21*(4-count)+42*i;
+        add(sideTimes[i],l.flip?split:0,top,l.flip?320:split,bottom);
+        top=bottom;
+    }
+    std::sort(parts.begin(),parts.end(),[](const Part& a,const Part& b){return a.delayMs<b.delayMs;});
+    return parts;
+}
+void Surface::reveal(const Part& part,const vector<uint32_t>& frame){
+    auto& r=part.area;
+    for(int y=r.top;y<r.bottom;++y){
+        auto start=y*size+r.left;
+        std::copy_n(frame.data()+start,r.right-r.left,pixels+start);
     }
 }
 }

@@ -1,6 +1,6 @@
 # Evangelion desktop HUD
 
-**Design notes · Windows x64 · 416 × 416 logical pixels at the default 130% size**
+**Design notes · Windows x64 · 400 × 400 logical pixels at the default 125% size**
 
 The portable app uses **Windshield**. Its large instrument remains readable at a glance, while the narrow column and two horizontal strips give the smaller readings room to move. The artwork below explores three layouts with example values. See the [user guide](README.md) for screenshots, supported readings and build instructions.
 
@@ -53,7 +53,8 @@ The table below is a list of candidates for future versions, including ways to e
 - Default to the **upper left** with a 20-pixel inset at 100% Windows display scaling. Let users choose any corner on their preferred display. By default, keep the HUD behind application windows and let clicks reach desktop icons. Offer placement behind the icons as an experimental tray option.
 - Use a segmented rail, compact side column and dominant numeral inspired by a car HUD. Give the large digits seven-segment shapes. Keep regular-width Bahnschrift or Segoe UI for labels, Consolas for units, and a Japanese fallback where available. Use natural text widths and uniform digit scaling.
 - Primary orange `#FF871C` and its label shade `#FF741A` change together. Keep blue guides `#8FDCFA`, mint status `#9FEDBC` and red clock `#FF4127` independent. Brightness adjusts the HUD only. Adapt the fixed guide marks and moving signal in the [video around 0:03](https://www.youtube.com/watch?v=Y2hiCw8EnnE&t=3s) to real history.
-- Shuffle the grid about every **15 seconds** by default. Swap equal-size cells, exchange the wide rows, or promote a strip above the main number. Keep the clock fixed within the chosen design. Move label, value, unit, status and history together. Validate occupied cells first, skip the last move and serialize simultaneous changes.
+- Shuffle the grid about every **20 seconds** by default. Swap equal-size cells, exchange the wide rows, or promote a strip above the main number. Keep the clock fixed within the chosen design. Move label, value, unit, status and history together. Validate occupied cells first, skip the last move and serialize simultaneous changes.
+- Stagger the display of fresh values across 785 milliseconds. Render the sample once, keep the clock on the first tick, and schedule only sections that changed. Present an entire section at once so the value and its units stay together.
 - Use four independent timers. **Switching pace** scales their randomized delays together. At the original speed the grid changes every 3–5 seconds, the main instrument every 5–7 seconds, the meter every 8–12 seconds and the graph every 9–13 seconds. Select primary readings from a shuffled list without immediate repeats. Keep transitions under 200 ms. Reduced motion uses instant changes. Hold freezes placement and metric selection while data continues to update.
 - Future warning indicators could temporarily replace a reading with a short label and a contrasting accent for sustained low storage, memory or battery levels. Clear with a recovery margin. Avoid flashing and sounds.
 

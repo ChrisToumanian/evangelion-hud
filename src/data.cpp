@@ -59,8 +59,8 @@ bool loadConfig(const wstring& path, Config& c){
     c.color=integer("primaryBGR",c.color,0,0xffffff);
     c.brightness=integer("brightness",100,20,100);
     c.corner=integer("corner",0,0,3);
-    c.scale=integer("scale",130,75,200);
-    if(std::find(std::begin(scales),std::end(scales),c.scale)==std::end(scales))c.scale=130;
+    c.scale=integer("scale",defaultScale,75,200);
+    if(std::find(std::begin(scales),std::end(scales),c.scale)==std::end(scales))c.scale=defaultScale;
     c.margin=integer("margin",20,0,120);
     auto interval=num(obj,"switchSeconds",defaultSwitchSeconds);
     auto match=std::find(std::begin(switchIntervals),std::end(switchIntervals),interval);

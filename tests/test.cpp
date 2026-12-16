@@ -9,8 +9,8 @@ using namespace hud;
 
 int main(int argc,char** argv){
     Config c;
-    CHECK(c.scale==130 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
-    CHECK(c.switchSeconds==15 && c.passthrough && !c.useDesktopLayer());
+    CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
+    CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
     c.scale=150;c.mask|=bit(Audio);c.shuffle=false;c.place.name=L"東京";c.color=RGB(62,194,235);c.switchSeconds=120;
     c.behindIcons=true;
@@ -22,13 +22,20 @@ int main(int argc,char** argv){
     CHECK(read.switchSeconds==120 && read.useDesktopLayer());
     read.passthrough=false;
     CHECK(!read.useDesktopLayer());
+    for(auto json:{"{}",R"({"scale":127})",R"({"scale":0})"}){
+        auto f=_wfopen(path.c_str(),L"wb");
+        CHECK(f);
+        fputs(json,f);
+        fclose(f);
+        CHECK(loadConfig(path,read) && read.scale==125);
+    }
     for(auto json:{R"({"scale":150})",R"({"scale":150,"switchSeconds":-1})",R"({"scale":150,"switchSeconds":4.5})"}){
         auto f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
         fputs(json,f);
         fclose(f);
         read=Config{};
-        CHECK(loadConfig(path,read) && read.scale==150 && read.switchSeconds==15 && !read.useDesktopLayer());
+        CHECK(loadConfig(path,read) && read.scale==150 && read.switchSeconds==20 && !read.useDesktopLayer());
     }
     DeleteFileW(path.c_str());
     c=Config{};
@@ -49,8 +56,8 @@ int main(int argc,char** argv){
     CHECK(input[Weather].digits.empty());
     c=Config{};
     for(int corner=0;corner<4;corner++){
-        RECT work{-1920,-100,0,960};auto p=anchor(work,416,corner,20);
-        CHECK(p.left==((corner&1)?-436:-1900));CHECK(p.top==((corner&2)?524:-80));
+        RECT work{-1920,-100,0,960};auto p=anchor(work,320*c.scale/100,corner,20);
+        CHECK(p.left==((corner&1)?-420:-1900));CHECK(p.top==((corner&2)?540:-80));
     }
     {
         Sampler collector;
@@ -118,8 +125,31 @@ int main(int argc,char** argv){
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     {
         Surface frame;
-        for(int width:{240,320,416,640,832}){
+        for(int width:{240,320,400,416,640,832}){
             CHECK(frame.resize(width));
+            // Each layout must partition the entire surface without holes
+            // or overlaps, then become idle once all regions are current.
+            vector<uint32_t> target(width*width,0xff112233);
+            for(int n=0;n<=4;++n)for(int flags=0;flags<4;++flags){
+                Layout layout;
+                layout.side.resize(n);
+                layout.flip=flags&1;layout.bands=flags&2;
+                std::fill_n(frame.pixels,width*width,0);
+                auto parts=frame.changes(layout,target);
+                CHECK(parts.size()==size_t(4+n) && parts.front().delayMs==0);
+                int area=0;
+                for(size_t i=0;i<parts.size();++i){
+                    const auto& p=parts[i];
+                    CHECK(p.delayMs<800 && (i==0 || parts[i-1].delayMs<p.delayMs));
+                    area+=(p.area.right-p.area.left)*(p.area.bottom-p.area.top);
+                    frame.reveal(p,target);
+                }
+                CHECK(area==width*width && std::equal(target.begin(),target.end(),frame.pixels));
+                CHECK(frame.changes(layout,target).empty());
+                frame.pixels[width/2]=0;
+                auto single=frame.changes(layout,target);
+                CHECK(single.size()==1 && single.front().delayMs==(layout.bands?535u:305u));
+            }
             for(int i=0;i<6;i++){
                 m.update(c,input,710000+i*1000,true,true);
                 frame.render(m,c);
@@ -142,5 +172,5 @@ int main(int argc,char** argv){
         CHECK(live.error.empty()&&live.weather.fetched>0);
         std::cout<<"Tokyo location lookup and current forecast passed."<<std::endl;
     }
-    std::cout<<"Settings, independent timers, monitors, live sampling, shuffled layouts, weather and transparency passed."<<std::endl;
+    std::cout<<"Settings, independent timers, monitors, live sampling, staggered updates, shuffled layouts, weather and transparency passed."<<std::endl;
 }
