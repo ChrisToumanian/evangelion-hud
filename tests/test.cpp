@@ -7,6 +7,28 @@
 using namespace hud;
 #define CHECK(test) do{if(!(test)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#test<<std::endl;return 1;}}while(false)
 
+static int testStartup(){
+    // Isolate shortcut operations beside the tests, never in a Startup folder.
+    wchar_t exe[MAX_PATH]{};
+    CHECK(GetModuleFileNameW(nullptr,exe,MAX_PATH));
+    StartupShortcut shortcut{settingsPath(false)+format(L".startup test %lu.lnk",GetCurrentProcessId()),exe};
+    CHECK(GetFileAttributesW(shortcut.path.c_str())==INVALID_FILE_ATTRIBUTES);
+    CHECK(!shortcut.enabled() && shortcut.setEnabled(true));
+    CHECK(shortcut.enabled() && shortcut.setEnabled(true));
+    auto moved=shortcut;
+    moved.executable=wstring(exe).substr(0,wstring(exe).find_last_of(L"\\")+1)+L"EvangelionHUD.exe";
+    CHECK(!moved.enabled() && !moved.setEnabled(false));
+    CHECK(shortcut.enabled() && moved.setEnabled(true) && moved.enabled());
+    CHECK(!shortcut.enabled() && moved.setEnabled(false) && !moved.enabled());
+    CHECK(moved.setEnabled(false));
+    auto foreign=CreateFileW(shortcut.path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    CHECK(foreign!=INVALID_HANDLE_VALUE);
+    CloseHandle(foreign);
+    CHECK(!shortcut.setEnabled(true) && !shortcut.setEnabled(false));
+    CHECK(DeleteFileW(shortcut.path.c_str()));
+    return 0;
+}
+
 static int testLaunches(){
     const Tick t=parseLaunchTime(L"2030-05-05T14:00:00Z");
     CHECK(t!=0 && parseLaunchTime(L"2030-05-05T14:00:00.100+00:00")==t);
@@ -112,6 +134,8 @@ static int testDrivesAndRates(){
 }
 
 int main(int argc,char** argv){
+    CHECK(testStartup()==0);
+    std::cout<<"Startup shortcut creation, relocation, removal and conflict checks passed."<<std::endl;
     CHECK(testLaunches()==0 && testDrivesAndRates()==0);
     std::cout<<"Launch filtering, countdowns, alerts, drive rotation and network digits passed."<<std::endl;
     Config c;

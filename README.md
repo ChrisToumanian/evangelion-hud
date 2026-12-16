@@ -1,10 +1,10 @@
 # Evangelion HUD
 
-Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, weather and nearby rocket launch countdowns on a transparent grid. The HUD stays behind your windows. Individual readings move at a pace you choose while the clock stays put.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, weather for any city and nearby rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the clock stays put.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Nearby launches](#nearby-launches) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting)
+[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Nearby launches](#nearby-launches) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -45,13 +45,21 @@ Use the **Language** menu at the bottom of any Settings tab. Choose English, 日
 
 Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock and lower divider follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
 
-![Appearance settings with the orange color picker, brightness, monitor, corner, 400 px size, edge margin and a 20-second switching pace](docs/appearance.png)
+![Appearance settings with the orange color picker, brightness, monitor, corner, 400 px size, edge margin, a 20-second switching pace and Run at startup turned off](docs/appearance.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
 - The default **125%** size is **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
 - **Switching pace** controls four independent timers. Choose an average grid shuffle interval from 4 seconds to 5 minutes. The default is about **20 seconds**. At this pace the main reading changes about every 25–35 seconds, the meter every 40–60 seconds and the graph every 45–65 seconds. Choose the 4-second option for the original speed. This setting leaves sensor and weather refresh rates unchanged.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
-- **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu. The HUD stays behind other applications either way.
+- **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.
+
+### Run at startup
+
+Open **Settings → Appearance** and turn on **Run at startup** to launch the HUD when you sign in to Windows. It starts off. Choose a permanent folder for the executable first.
+
+The switch creates `Evangelion HUD.lnk` in [your Windows Startup folder](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows). Turning it off removes that shortcut. This setting belongs to your Windows account and stays out of the portable JSON file.
+
+If you move the executable, turn the switch back on from its new location. If Windows has disabled the entry, check **Task Manager → Startup apps**. You can inspect the shortcut by pressing **Win + R** and entering `shell:startup`.
 
 ### Readings
 
@@ -135,7 +143,7 @@ The tracker requests up to 100 upcoming launches from [Launch Library 2](https:/
 | **About & credits** | View data sources and third-party notices |
 | **Quit** | Remove the overlay and tray icon and close the process |
 
-Preferences are saved in `EvangelionHUD.json` beside the executable after a change. If the folder is read-only, the fallback is `%LOCALAPPDATA%\EvangelionHUD.json`. To move your settings, copy the JSON file with the executable. To reset them, quit and rename the settings file. To uninstall, quit and remove the executable and its preferences.
+Preferences are saved in `EvangelionHUD.json` beside the executable after a change. If the folder is read-only, the fallback is `%LOCALAPPDATA%\EvangelionHUD.json`. To move your settings, copy the JSON file with the executable. To reset them, quit and rename the settings file. To uninstall, turn off **Run at startup**, quit and remove the executable and its preferences.
 
 ## Build from source
 
@@ -151,7 +159,7 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check all seven languages, saved preferences, placement, drive rotation, network formatting, launch alerts, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
 | ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated launch examples. Allow about 30 seconds for history |
@@ -162,7 +170,7 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 ### How it works
 
 - [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay at the bottom of the application window stack. Optional placement behind icons uses [desktop.cpp](src/desktop.cpp) to detect Explorer's [desktop layers](https://github.com/lively-community/lively/issues/2074) and request a separate wallpaper layer through an undocumented Explorer message.
-- [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker.
+- [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker. [startup.cpp](src/startup.cpp) manages the optional per-user sign-in shortcut.
 - [language.cpp](src/language.cpp) embeds the translations and checks their formatting arguments at compile time. Switching languages works offline.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds.
 - [data.cpp](src/data.cpp) handles preferences, city search, weather and launch downloads. WinHTTP requests run separately from rendering.

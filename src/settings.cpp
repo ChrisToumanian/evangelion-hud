@@ -9,7 +9,7 @@ constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),mute
 enum Control {
     Appearance=100, Readings, Forecast, LaunchTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, Imperial, City, Search, Matches, Selected, Status, DefaultColor,
-    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, MetricStart=400
+    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, MetricStart=400
 };
 constexpr UINT refreshLanguage=WM_APP+22;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -48,6 +48,12 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         s->background=CreateSolidBrush(bg);s->input=CreateSolidBrush(panel);
         s->build();return 0;
     }
+    case WM_ACTIVATE:
+        if(LOWORD(wp)!=WA_INACTIVE && s->tab==0){
+            s->runAtStartup=s->startup.enabled();
+            if(auto control=GetDlgItem(hwnd,Startup))InvalidateRect(control,nullptr,FALSE);
+        }
+        break;
     case refreshLanguage:
         s->build();SetFocus(GetDlgItem(hwnd,LanguagePick));return 0;
     case WM_DPICHANGED:{
@@ -192,10 +198,12 @@ void Settings::build(){
                      seconds<60?format(tr(L"~%d s per shuffle"),seconds):format(tr(L"~%d min per shuffle"),seconds/60));
             if(seconds==cfg->switchSeconds)choose(interval,i);
         }
-        button(Shuffle,tr(L"Shuffle sections"),20,307,420);
-        button(Animate,tr(L"Fade between readings"),20,352,420);
-        button(Pass,tr(L"Let clicks pass through the HUD"),20,397,420);
-        button(Decorative,tr(L"Decorative Japanese text"),20,442,420);
+        button(Shuffle,tr(L"Shuffle sections"),20,300,420,32);
+        button(Animate,tr(L"Fade between readings"),20,338,420,32);
+        button(Pass,tr(L"Let clicks pass through the HUD"),20,376,420,32);
+        button(Decorative,tr(L"Decorative Japanese text"),20,414,420,32);
+        runAtStartup=startup.enabled();
+        button(Startup,tr(L"Run at startup"),20,452,420,32);
     }else if(tab==1){
         text(tr(L"Choose which readings can appear in the grid."),20,73,420);
         for(int i=0;i<Weather;i++)button(MetricStart+i,tr(names[i]),20+215*(i%2),104+44*(i/2),205);
@@ -240,6 +248,7 @@ void Settings::build(){
 }
 bool Settings::checked(int id)const{
     switch(id){
+    case Startup:return runAtStartup;
     case Decorative:return cfg->decorativeJapanese;
     case Shuffle:return cfg->shuffle;
     case Animate:return cfg->animate;
@@ -332,6 +341,16 @@ void Settings::action(int id,int code){
             cfg->color=c.rgbResult;break;
         }
         case DefaultColor:cfg->color=orange;break;
+        case Startup:{
+            const bool requested=!runAtStartup;
+            const bool changed=startup.setEnabled(requested);
+            runAtStartup=startup.enabled();
+            InvalidateRect(GetDlgItem(window,Startup),nullptr,FALSE);
+            if(!changed || runAtStartup!=requested)
+                MessageBoxW(window,cfg->tr(L"Could not update the startup shortcut. Check Evangelion HUD.lnk in shell:startup."),
+                            L"Evangelion HUD",MB_OK|MB_ICONWARNING);
+            return;
+        }
         case Decorative:cfg->decorativeJapanese=!cfg->decorativeJapanese;break;
         case Shuffle:cfg->shuffle=!cfg->shuffle;break;
         case Animate:cfg->animate=!cfg->animate;break;
@@ -364,7 +383,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     auto dc=item.hDC;auto r=item.rcItem;
     int id=item.CtlID;
     bool tabButton=id>=Appearance&&id<=LaunchTab,active=tabButton&&id==Appearance+tab;
-    bool toggle=id==Decorative||(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
+    bool toggle=id==Startup||id==Decorative||(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

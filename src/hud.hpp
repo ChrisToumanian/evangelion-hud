@@ -203,9 +203,17 @@ struct PlaceSearch {
     vector<Place> results;
     bool searching=false;
 };
+struct StartupShortcut {
+    wstring path,executable;
+    static StartupShortcut currentUser();
+    bool enabled() const;
+    bool setEnabled(bool enable) const;
+};
 struct Settings {
     HWND owner=nullptr, window=nullptr;
     Config* cfg=nullptr;
+    StartupShortcut startup;
+    bool runAtStartup=false;
     wstring status,launchStatus;
     SYSTEMTIME forecastTime{};
     std::array<PlaceSearch,2> searches;

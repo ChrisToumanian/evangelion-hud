@@ -483,6 +483,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 
 static int run(HINSTANCE module,bool settings){
     App a;
+    a.settings.startup=StartupShortcut::currentUser();
     a.path=settingsPath(false);
     if(!loadConfig(a.path,a.config)){
         Config user;
@@ -513,7 +514,7 @@ static int run(HINSTANCE module,bool settings){
 int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
     HANDLE single=CreateMutexW(nullptr,FALSE,L"Local\\EvangelionHUD.Windshield.v1");
     if(single&&GetLastError()==ERROR_ALREADY_EXISTS){
-        if(HWND other=FindWindowW(hud::hostName,nullptr)){
+        if(HWND other=FindWindowW(hud::hostName,nullptr);other && !wcsstr(args,L"--startup")){
             DWORD pid=0;GetWindowThreadProcessId(other,&pid);AllowSetForegroundWindow(pid);
             PostMessageW(other,hud::openSettings,0,0);
         }
