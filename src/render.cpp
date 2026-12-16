@@ -186,7 +186,7 @@ struct Painter {
         const auto* mono=L"Consolas";
         polygon({{7,7},{83,7},{76,25},{7,25}},line);
         bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
-        auto title=wstring(config.tr(sample.cachedWeek?L"CACHED":L"7-DAY"))+(config.fahrenheit?L" °F":L" °C");
+        auto title=wstring(config.tr(sample.cachedWeek?L"CACHED":L"7-DAY"))+L" "+config.temperatureUnit();
         label(title,11,16,64,11.4f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
         label(config.place.name,84,16,95,12.6f,ice,true,L"Segoe UI",true);
         for(size_t i=0;i<sample.week.size()&&i<7;++i){
@@ -562,6 +562,90 @@ struct Painter {
         }
         g.Restore(saved);
     }
+    void networkStrip(){
+        const auto& adapter=model.sample.adapter;
+        auto saved=g.Save();
+        if(l.bands)g.TranslateTransform(0,-221);
+        float left=l.left(),right=l.right(),mid=(left+right)/2;
+        for(float y:{231.f,273.f})stroke(left,y,right,y,faded(ice,105),.7f);
+        polygon({{left,233},{left+74,233},{left+69,245},{left,245}},line);
+        label(config.tr(L"ADAPTER"),left+4,239,62,10.4f,Color(24,10,4),false,L"Bahnschrift",true);
+        label(adapter.name,left+79,239,right-left-161,12,hot);
+        label(adapter.speed,right-81,239,78,11.8f,mint,true,L"Consolas",true);
+        const auto& local=adapter.localIp;
+        wstring remote=config.publicIp && !adapter.publicIp.empty()?adapter.publicIp:L"—";
+        bool stacked=local.size()>15 || remote.size()>15;
+        if(!stacked){
+            stroke(mid,248,mid,270,faded(ice,120),.8f);
+            stroke(mid-2,259,mid+2,259,ice);
+        }
+        for(int i=0;i<2;++i){
+            const auto& value=i?remote:local;
+            auto title=config.tr(i?L"PUBLIC IP":L"LOCAL IP");
+            if(stacked){
+                float y=252+13.f*i;
+                label(title,left+3,y,62,10.2f,ice,false,L"Bahnschrift",true);
+                label(value,left+70,y,right-left-73,11.4f,hot,false,L"Consolas",true);
+            }else{
+                float x=i?mid+12:left+3;
+                label(title,x,251,mid-left-15,10.1f,ice,false,L"Bahnschrift",true);
+                label(value,x,264,mid-left-15,14.1f,hot,false,L"Consolas",true);
+            }
+        }
+        g.Restore(saved);
+    }
+    void coolingStrip(){
+        const auto visible=model.sample.cooling.visible(model.coolingStep);
+        if(visible.empty())return;
+        auto saved=g.Save();
+        if(l.bands)g.TranslateTransform(0,-221);
+        float left=l.left(),right=l.right(),width=(right-left)/visible.size();
+        for(float y:{231.f,273.f})stroke(left,y,right,y,faded(ice,105),.7f);
+        for(size_t i=0;i<visible.size();++i){
+            const auto& s=visible[i];
+            bool temperature=s.unit==Sensor::Celsius;
+            const bool alert=s.highTemp();
+            const auto ink=alert?red:hot;
+            float start=left+width*i;
+            if(i){
+                stroke(start,237,start,267,faded(ice,90),.7f);
+                stroke(start-2,252,start+2,252,ice);
+            }
+            float x=start+(width-92)/2;
+            auto icon=g.Save();
+            g.TranslateTransform(x+14,252);
+            if(temperature){
+                const PointF outline[]={{-4,2},{-4,-9},{-2,-11},{0,-11},{2,-9},{2,2},
+                                        {4,4},{4,8},{1,11},{-3,11},{-6,8},{-6,4}};
+                Pen rim(ice,1.1f);
+                g.DrawPolygon(&rim,outline,int(std::size(outline)));
+                stroke(-1,-5,-1,6,ink,2.4f);
+                polygon({{-4,5},{-2,3},{0,3},{2,5},{2,7},{0,9},{-2,9},{-4,7}},ink);
+                stroke(4,-8,9,-8,ice);stroke(4,-4,7,-4,ice);stroke(4,0,9,0,ice);
+            }else{
+                SolidBrush rotor(hot);
+                g.FillEllipse(&rotor,-1.9f,-1.9f,3.8f,3.8f);
+                GraphicsPath blade;
+                blade.AddBezier(-1.5f,-2.7f,-3.f,-6.f,-1.2f,-10.8f,4.8f,-8.4f);
+                blade.AddBezier(4.8f,-8.4f,7.f,-7.5f,7.7f,-4.5f,5.2f,-4.5f);
+                blade.AddBezier(5.2f,-4.5f,3.5f,-4.5f,2.1f,-3.8f,1.3f,-2.7f);
+                blade.CloseFigure();
+                for(int j=0;j<4;++j){
+                    g.FillPath(&rotor,&blade);
+                    g.RotateTransform(90);
+                }
+            }
+            g.Restore(icon);
+            auto digits=std::to_wstring(s.displayValue(config));
+            float numberWidth=temperature?40.f:37.f;
+            label(config.tr(s.label),x+29,242,alert?48:60,11.1f,alert?red:line,false,L"Bahnschrift",true);
+            if(alert)label(L"!",x+79,242,10,13,red,false,L"Consolas");
+            label(digits,x+28,259,numberWidth,18.5f,ink,false,L"Bahnschrift",true);
+            float offset=std::min(numberWidth,11.f*digits.size()+1.f);
+            label(s.displayUnit(config),x+31+offset,261,23,temperature?12.f:10.6f,alert?red:ice,false,L"Consolas",true);
+        }
+        g.Restore(saved);
+    }
     void launches(){
         const auto& launch=model.strip;
         auto saved=g.Save();
@@ -599,13 +683,20 @@ struct Painter {
             if(l.meter!=Count)forReading(model.sample[l.meter]).meter();
             if(model.strip.visible())launches();
             else if(model.showSong&&model.sample.song.available())player();
+            else if(model.showCooling && model.sample.cooling.available())coolingStrip();
+            else if(model.showNetwork && model.sample.adapter.available())networkStrip();
             else if(l.graph!=Count)trace(l.graph);
         }
         if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
-        else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)))) {
+        else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)|bit(Temperatures)|bit(Fans)|bit(Adapter)))) {
             auto message=config.tr(model.sample.weatherUnavailable?L"Forecast unavailable":L"WEATHER PENDING");
             label(config.wantsWeather()?config.place.name+L"  /  "+message:config.tr(L"AWAITING DATA"),14,152,292,13,line);
         }
+        else if(lead && (config.on(Temperatures)||config.on(Fans)) && !model.sample.cooling.available()){
+            label(config.tr(L"No compatible sensors"),14,152,292,13,line);
+        }
+        else if(lead && config.on(Adapter) && !model.sample.adapter.available())
+            label(config.tr(L"AWAITING DATA"),14,152,292,13,line);
         float x=l.sideLeft(),width=l.sideWidth();
         float y=60+21*(4-l.sideCount());
         for(auto id:l.side){
@@ -659,6 +750,9 @@ struct Painter {
 void Surface::render(const Model& m,const Config& c,uint32_t* output){
     if(!output)output=pixels;
     if(!output)return;
+    const auto& arranged=m.layout.grid;
+    if(arranged.columns==grid.columns && arranged.rows==grid.rows)grid.stacks=arranged.stacks;
+    else grid.stacks.strips=0;
     {
         Bitmap buffer(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
         Graphics g(&buffer);
@@ -674,7 +768,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
         for(int i=0;i<grid.capacity() && i<(panels.empty()?1:int(panels.size()));++i){
             auto origin=grid.origin(i);
             const Panel& panel=panels.empty()?static_cast<const Panel&>(m.layout):panels[i];
-            if(!panels.empty())instruments[i].record(panel.focus,panel.mainLeft());
+            if(!panels.empty())instruments[i].record(panel.focus,panel.mainLeft(),origin.y);
             auto saved=g.Save();
             g.TranslateTransform(float(origin.x/size*320),float(origin.y)*320/size);
             Painter(g,*this,m,c,panel,origin).draw(i==0);
@@ -682,16 +776,19 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
         }
         for(int i=0;i<int(m.layout.strips.size()) && i<grid.columns*grid.lanes();++i){
             const auto& bar=m.layout.strips[i];
-            bands[i].record(bar.launch?2*Count:bar.music?2*Count+1:bar.graph!=Count?Count+bar.graph:int(bar.meter));
-            int lane=i/grid.columns;
-            int x=(i%grid.columns)*320;
-            int center=(grid.laneTop(lane)+grid.laneBottom(lane))/2;
+            int lane=i/grid.columns,col=i%grid.columns;
+            int x=col*320;
+            int center=(grid.laneTop(lane,col)+grid.laneBottom(lane,col))/2;
+            bands[i].record(bar.launch?2*Count:bar.music?2*Count+1:bar.cooling?2*Count+2:
+                            bar.network?2*Count+3:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
             int y=center-(bar.meter==Count?252:31);
             auto saved=g.Save();
             g.TranslateTransform(float(x),float(y));
             Painter row(g,*this,m,c,bar,{grid.px(x),grid.px(y)});
             if(bar.launch)row.launches();
             else if(bar.music)row.player();
+            else if(bar.cooling)row.coolingStrip();
+            else if(bar.network)row.networkStrip();
             else if(bar.graph!=Count)row.trace(bar.graph);
             else if(bar.meter!=Count)row.forReading(m.sample[bar.meter]).meter();
             g.Restore(saved);
@@ -730,14 +827,18 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
     if(grid.capacity()==1)shade(0,0,size,grid.height());
     else{
         // Process adjacent rows together without a screen-sized blur buffer.
-        for(int i=0;i<grid.rows;++i){
-            int logical=grid.bodyTop(i);
-            if((grid.corner&2?grid.rows-1-i:i)*grid.columns>=int(m.layout.panels.size()))continue;
-            shade(0,grid.px(logical),pitch,grid.px(logical+176)-grid.px(logical));
-        }
-        for(int i=0;i<grid.lanes() && i*grid.columns<int(m.layout.strips.size());++i){
-            int top=grid.px(grid.laneTop(i)),end=grid.px(grid.laneBottom(i));
-            shade(0,top,pitch,end-top);
+        int columns=grid.stacks.strips?grid.columns:1;
+        int width=pitch/columns;
+        for(int col=0;col<columns;++col){
+            for(int i=0;i<grid.rows;++i){
+                int logical=grid.bodyTop(i,col);
+                if((grid.corner&2?grid.rows-1-i:i)*grid.columns>=int(m.layout.panels.size()))continue;
+                shade(col*width,grid.px(logical),width,grid.px(logical+176)-grid.px(logical));
+            }
+            for(int i=0;i<grid.lanes() && i*grid.columns+col<int(m.layout.strips.size());++i){
+                int top=grid.px(grid.laneTop(i,col)),end=grid.px(grid.laneBottom(i,col));
+                shade(col*width,top,width,end-top);
+            }
         }
         if(grid.showFooter && c.footerEnabled())shade(0,grid.px(grid.footer()),pitch,grid.height()-grid.px(grid.footer()));
     }
@@ -782,8 +883,8 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
     };
     if(grid.showFooter)add(0,{0,grid.px(grid.footer()),grid.width(),grid.height()});
     for(int lane=0;lane<grid.lanes();++lane){
-        int top=grid.laneTop(lane),bottom=grid.laneBottom(lane);
         for(int col=0;col<grid.columns;++col){
+            int top=grid.laneTop(lane,col),bottom=grid.laneBottom(lane,col);
             unsigned delay=grid.capacity()==1?((layout.bands!=bool(lane))?535:305):
                            90+(lane*197+col*113+200)%690;
             int i=lane*grid.columns+col;
@@ -792,18 +893,20 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
         }
     }
     for(int row=0;row<grid.rows;++row){
-        int top=grid.bodyTop(row);
         int first=(grid.corner&2?grid.rows-1-row:row)*grid.columns;
         int count=std::clamp(std::max(1,int(layout.panels.size()))-first,0,grid.columns);
+        int top=grid.bodyTop(row);
         auto y=[&](int logical){return logical==53 && top<=8?0:grid.px(top+logical-53);};
         if(!count)add(0,{0,y(53),grid.width(),y(229)});
         int left=0;
         for(int col=0;col<count;++col){
+            top=grid.bodyTop(row,col);
             int index=first+(grid.corner&1?count-1-col:col);
             auto origin=grid.origin(index);
             const Panel& p=layout.panels.empty()?static_cast<const Panel&>(layout):layout.panels[index];
             int right=col+1==count?grid.width():origin.x+px(p.shift+
                 (p.sideCount()?p.right():p.left()+Panel::instrument)+Panel::gap/2);
+            if(grid.stacks.strips)right=(col+1)*size;
             if(index<int(instruments.size()) && instruments[index].moving){
                 add(0,{left,y(53),right,y(229)},true);
                 left=right;

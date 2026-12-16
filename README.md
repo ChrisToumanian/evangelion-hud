@@ -1,10 +1,10 @@
 # Evangelion HUD
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, music playback, weather for any city, nearby aircraft, orbiting satellites and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft, orbiting satellites and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -45,9 +45,11 @@ Choose **Hold layout** to keep the summary visible while the list scrolls. Turn 
 
 ## Customize the HUD
 
-### Language
+### Language and temperature units
 
 Use the **Language** menu at the bottom of any Settings tab. Choose English, 日本語, 한국어, 简体中文, Español, Deutsch or Français. The HUD, tray menu and Settings change immediately. The app remembers your choice.
+
+Choose **°C** or **°F** beside **Language** to set the units for PC temperatures, current weather and the weekly forecast. The change takes effect immediately and saves automatically. New installations start in °C. Upgrades keep your previous weather setting.
 
 **Appearance → Decorative Japanese text** controls the extra Japanese captions on the main instrument and meter. It starts on. Switching it off leaves the selected language, city names and drive labels intact. Launch names stay in English as supplied by the feed. The system color picker follows Windows.
 
@@ -62,10 +64,18 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 - Set **Width** and **Height** independently from **1× to 10×**. For example, choose 2× width and 1× height for two instruments side by side, or 1× width and 2× height to stack them. Each block keeps its original text size. Both sliders start at 1× and save automatically.
 - The HUD grows inward from your chosen corner. Only whole blocks that fit on the selected monitor appear. A readout like **6× → 4× · 1600 px** means the HUD saved six columns and can currently fit four. Reduce **HUD size** to fit more.
 - Expanded grids group each large reading with related details, such as network peaks and averages, drive space or nearby call signs. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one footer across the bottom.
-- Stacked rows share the space for meters, graphs, launches and music. The height slider counts rows. At 400 px per block a 5×2 layout measures 2,000 × 569 px at 100% Windows scaling. Unused space stays transparent.
+- Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. The height slider counts rows. At 400 px per block a 5×2 layout measures 2,000 × 569 px at 100% Windows scaling. Unused space stays transparent.
 - **Switching pace** ranges from 4 seconds to 5 minutes. At the default 20-second pace, an expanded grid swaps one pair of groups every 10–15 seconds, swaps two horizontal strips every 20–30 seconds, and cycles one large reading every 25–35 seconds if another reading is available. The meter and history graph change sources about every 40–60 and 45–65 seconds respectively. When timers coincide, the HUD spaces out the changes. Live readings keep updating on their own schedule.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
 - **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.
+
+A full **2×2** grid fits two large instruments and two horizontal strips in each column. The large instrument and its tall side column can trade sides independently. Whole groups swap mostly left to right and sometimes vertically. Individual strips can trade places with neighboring instruments, leaving the footer in place. When a row packs several narrow instruments together, the columns stay aligned to avoid overlap. **Hold layout** pauses these moves.
+
+![2×2 example with cooling, network addresses, music and launch strips at different heights](docs/stacks.png)
+
+[Watch the 24-second grid demo](docs/stacks.gif) with accelerated swaps and sample readings. In the second screenshot, the forecast and its tall column have traded sides, the music strip has moved up and a simulated CPU temperature warning is active.
+
+![Rearranged 2×2 HUD with a simulated red temperature alert](docs/stacks-alert.png)
 
 ![Two columns with a system summary, flight grid, sample music and launch strips, and a shared date and clock footer](docs/expanded.png)
 
@@ -89,6 +99,9 @@ Use **Readings → Rocket launches** to show or hide the launch strip. **Launche
 
 | Reading | What it shows |
 | --- | --- |
+| PC temperatures | GPU and drive temperatures in °C or °F, plus CPU temperature when a supported monitor provides it |
+| Network adapter | Active adapter, receive link speed, local IP and optional public IP |
+| Fan speeds | Measured RPM when available, or a labeled GPU fan setting in percent |
 | Now playing | Track title, artist, playback progress and recent output levels when available |
 | Flight grid | The nearest ten aircraft reported within 25 miles of your selected city, shown in the large block |
 | Satellite grid | Up to ten nearby satellites above the horizon, estimated distance, elevation and purpose when known |
@@ -108,9 +121,43 @@ The **segment meter** shows a percentage. The **history graph** shows up to 30 r
 
 With **Local drives** enabled, the HUD cycles through readable drive letters in alphabetical order. The side column shows free space. The main instrument and meter show percent used. Empty media readers, disconnected devices and network shares are skipped. Drive labels and capacity refresh every 30 seconds. **Hold layout** pauses drive rotation.
 
+### Network adapter
+
+**Settings → Readings → Network adapter** shows the adapter Windows selects for outbound traffic, its receive link speed and its local address. This is the connection speed reported by the adapter. The separate **Download** and **Upload** readings measure actual traffic. The HUD checks the route every five seconds, preferring IPv4 and using IPv6 when needed. Long IPv6 addresses get separate lines.
+
+![Adapter and link speed with example local and public IP addresses](docs/network.png)
+
+**Public IP** adds the address seen by [ipify](https://www.ipify.org/). A VPN or proxy can change this address. A dash means it is hidden, pending or unavailable. Turn off **Public IP** to stop lookups and keep local details. Turn off **Network adapter** to hide both addresses before sharing your screen. On upgrade, the adapter strip starts on if either Download or Upload was enabled.
+
+### Temperatures and fans
+
+In **Settings → Readings**, switch **PC temperatures** and **Fan speeds** on or off independently. Both start on for new installations. In the 1×1 widget, a horizontal strip rotates with the history graph, network adapter, music and launches. In an expanded grid, the strip gets its own slot. It shows up to three values at once and cycles through extra sensors every five seconds.
+
+![Sample horizontal strip with CPU and GPU temperatures and measured GPU fan RPM](docs/cooling.png)
+
+The screenshot uses example values. Sensor availability varies by hardware, driver and permissions. The HUD reads local sensors without installing a driver, changing fan settings or uploading measurements.
+
+- **GPU** and **GPU F1 / F2** show the GPU temperature and individual fan speeds on supported NVIDIA cards. Other graphics drivers may expose temperature and main fan RPM through Windows. A reported **0 RPM** is valid. **GPU SET** in percent is the driver's requested fan speed.
+- **C:** and other drive letters show the physical drive temperature. The HUD checks supported fixed disks every 30 seconds and uses one letter per disk, even when several partitions share it.
+- **CPU** uses a package or control temperature from [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) or [Open Hardware Monitor](https://openhardwaremonitor.org/) when running and exposing local WMI sensors. **CPU MAX** is the highest available CPU core temperature when no package sensor is available. These optional programs can also supply fan speeds. Allow up to 30 seconds for detection.
+
+GPU and hardware monitor readings refresh about every five seconds. The HUD skips unavailable sensors and leaves the strip out of the rotation if none report data. Select **°C** or **°F** at the bottom of Settings to change hardware and weather temperatures together.
+
+**High temperature warnings** turn the affected label, number, unit and thermometer fill red and add an exclamation mark. A hot sensor takes the first temperature slot while the strip is visible. The check uses Celsius internally, so switching to °F preserves the same warning point.
+
+| Sensor | When the warning appears |
+| --- | --- |
+| CPU or CPU MAX | 90°C (194°F) |
+| GPU | The driver’s reported temperature limit, with 85°C (185°F) as a fallback |
+| Local drive | The lower available device warning or upper threshold. If neither is available, 70°C (158°F) for detected solid-state drives and 60°C (140°F) for other drives |
+
+These are display warnings. Operating limits vary by model. Check the manufacturer’s specifications for your hardware. The HUD never controls cooling or changes device limits.
+
+![Simulated high CPU temperature with normal GPU temperature and fan speed](docs/heat-warning.png)
+
 ### Now playing
 
-Play a track and look for the **Now playing** strip. It shares the horizontal row with the history graph and nearby rocket launches. It rotates about every 20 seconds at the default pace. Pause or stop playback and the other readings get the row back. To turn it off, open **Settings → Readings → Now playing**.
+Play a track and look for the **Now playing** strip. It shares the horizontal row with the history graph, hardware sensors, network adapter and nearby rocket launches. It rotates about every 20 seconds at the default pace. Pause or stop playback and the other readings get the row back. To turn it off, open **Settings → Readings → Now playing**.
 
 ![Simulated track with orange level bars, title, blue artist line, progress and elapsed time](docs/now-playing.png)
 
@@ -134,7 +181,7 @@ The weekly forecast rotates into the large block. To see it immediately once dat
 
 1. Enter a city or postal code and click **Search**.
 2. Choose the correct city and region from the results. Changing the location updates the enabled readings. Any readings you turned off stay off.
-3. Turn on **Use Fahrenheit** to change both displays to °F. The date and clock in the footer stay on your PC's local time.
+3. Choose **°C** or **°F** beside **Language** for weather and PC temperatures. The date and clock in the footer stay on your PC's local time.
 
 Current conditions and the full week share **one request per hour at most** for the selected city. The HUD waits at least an hour even after a failed request. Restarting the widget, switching units and opening the forecast reuse the saved data.
 
@@ -174,7 +221,7 @@ The launch tracker starts on and uses the shared location. The strip stays hidde
 
 1. Open **Settings → Launches** and enable **Show nearby launches**. Choose **Change location** to open the shared location settings.
 2. Choose a **Search radius** from 100 to 2,000 miles. The default covers all providers within **500 miles**. Turn on **SpaceX only** to narrow the results.
-3. Watch the horizontal history strip. It scrolls through nearby events in time order and shares that space with the history graph and music. Turn off **History graph** and **Now playing** in Readings for a dedicated launch strip. Turn off **Hide strip when no launches match** to see an empty or offline message.
+3. Watch the horizontal history strip. It scrolls through nearby events in time order and shares that space with the history graph, hardware sensors, network adapter and music. In a 1×1 layout, turn off **History graph**, **PC temperatures**, **Fan speeds**, **Network adapter** and **Now playing** in Readings for a dedicated launch strip. Turn off **Hide strip when no launches match** to see an empty or offline message.
 
 ![Launch settings with a 500-mile search and all providers enabled](docs/launches.png)
 
@@ -195,6 +242,8 @@ The feed refreshes hourly. A last-minute delay may reach the HUD after the count
 
 ### Network and privacy
 
+**Network adapter** and **Public IP** start on. The HUD requests a plain-text IP address from [ipify](https://www.ipify.org/) over HTTPS when a route is available. It refreshes every 30 minutes, retries after five minutes on failure and checks again when the adapter or local address changes. The request contains no adapter name, local IP or sensor data. Addresses stay in memory and the HUD never writes them to its settings file.
+
 **Now playing** reads playback details and output levels locally. It does not record audio, save a listening history, send track details to a service or require a streaming account connection. The title and artist are visible to anyone who can see your desktop.
 
 Weather is enabled on first run. [Open-Meteo](https://open-meteo.com/) receives the selected city's coordinates for forecasts and the text you explicitly search for. The app does not look up your physical location or send system readings. Turn off both **Show local weather** and **Weekly forecast** to stop automatic forecast requests.
@@ -211,7 +260,7 @@ The satellite grid requests the global active satellite catalog from [CelesTrak]
 
 | Command | Effect |
 | --- | --- |
-| **Settings** | Open Appearance, Readings, Weather, Launches and Aircraft |
+| **Settings** | Open Appearance, Readings, Location, Launches, Aircraft and Satellites |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Click through** | Change whether lit areas accept clicks |
 | **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |
@@ -241,8 +290,9 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, satellite positions and filtering, cache backoff, footer controls, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, satellite positions and filtering, cache backoff, footer controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
+| ` .\build\tests.exe --network ` | Check the active adapter and live public IP lookup without printing either address |
 | ` .\build\tests.exe --aircraft ` | After a test build, check the live Tokyo aircraft feed over HTTPS |
 | ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
 | ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated playback, aircraft, satellite and launch examples. Allow about 30 seconds for history |
@@ -257,7 +307,8 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 - [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker. [startup.cpp](src/startup.cpp) manages the optional per-user sign-in shortcut.
 - [language.cpp](src/language.cpp) embeds the translations and checks their formatting arguments at compile time. Switching languages works offline.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds. [system.cpp](src/system.cpp) queries Windows and display details locally. The worker caches those details for a minute and refreshes them when you change monitors or display mode.
-- [data.cpp](src/data.cpp) handles preferences, city search, weather, aircraft, orbit and launch downloads. WinHTTP requests run separately from rendering.
+- [cooling.cpp](src/cooling.cpp) reads GPU and drive sensors and checks for optional hardware monitors on the sampling thread. Disabling both sensor switches stops these queries.
+- [data.cpp](src/data.cpp) handles preferences, city search, public IP lookup, weather, aircraft, orbit and launch downloads. WinHTTP requests run separately from rendering.
 - [aircraft.cpp](src/aircraft.cpp) manages snapshot expiry, rate limits and local flight highlighting.
 - [satellites.cpp](src/satellites.cpp) uses [SGP4](https://celestrak.org/software/tutorials/sgp4.php) to estimate positions on a background thread. A full scan once a minute finds nearby candidates. The five-second updates recalculate their directions and distances. Changing the location or the Starlink filter starts a new local scan.
 - [media.cpp](src/media.cpp) reads Windows media metadata and timing on the sensor worker. It uses MinGW’s WinRT interfaces and the system runtime through `-lruntimeobject`.
@@ -290,6 +341,8 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 | Satellite orbits and names | [CelesTrak](https://celestrak.org/) · [General Perturbations data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) | Active satellites in CSV format, including six-digit catalog numbers. All positions and distances are estimates calculated locally. |
 | Upcoming rocket launches | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) | Mission names, launch providers, pads, schedules and status. The HUD computes distances, countdowns and the ten-minute warning locally. |
 | Now playing | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) | The active player supplies the metadata. Windows provides the output level. |
+| Network adapter | [Windows IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page) · [ipify](https://www.ipify.org/) | Windows provides the interface, speed and local IP. The optional HTTPS lookup supplies the public IP. |
+| Temperatures and fans | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Windows GPU performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) · [Windows drive temperatures](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ns-ntddstor-_storage_temperature_info) | Local sensor data and supported [GPU warning levels](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdatacaps) and [drive warnings](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ns-ntddstor-_storage_temperature_data_descriptor). Optional WMI sensor sources are listed [above](#temperatures-and-fans). |
 | System info and PC readings | [Microsoft Windows APIs](https://learn.microsoft.com/en-us/windows/win32/) | Windows supplies hardware details, performance counters, drive capacity, network activity, audio, power, date and time on your PC. |
 
 Open-Meteo provides weather data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Review its [API service terms](https://open-meteo.com/en/pricing) before commercial use.

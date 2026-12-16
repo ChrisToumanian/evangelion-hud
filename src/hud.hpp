@@ -26,7 +26,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
     return buf;
 }
 
-enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Count };
+enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Count };
 constexpr unsigned bit(Metric m) { return 1u << m; }
 constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
@@ -39,7 +39,7 @@ constexpr int defaultSwitchSeconds=20;
 constexpr int launchRadii[]{100,250,500,750,1000,2000};
 constexpr const wchar_t* names[Count]{
     L"CPU load", L"Memory", L"Local drives", L"Download", L"Upload", L"GPU load",
-    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid", L"Satellite grid", L"Date"
+    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid", L"Satellite grid", L"Date", L"PC temperatures", L"Fan speeds", L"Network adapter"
 };
 constexpr const wchar_t* corners[]{L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
 
@@ -79,10 +79,12 @@ struct Config {
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
     bool hideStarlink=false;
+    bool publicIp=true;
     bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return (mask & bit(m))!=0; }
     bool wantsWeather() const { return on(Weather)||on(Weekly); }
     int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
+    const wchar_t* temperatureUnit() const {return fahrenheit?L"°F":L"°C";}
 };
 wstring settingsPath(bool fallback);
 bool loadConfig(const wstring& path, Config& c);
@@ -207,13 +209,13 @@ struct LaunchTracker {
     static constexpr Tick hour=3600000;
     LaunchFeed feed;
     Tick received=0,refreshAt=0,rotateAt=0;
-    enum class Band { Launch, Graph, Music };
+    enum class Band { Launch, Graph, Music, Cooling, Network };
     Band band=Band::Launch;
     bool failed=false,hadMusic=false;
     size_t index=0,nearby=0;
     void accept(LaunchFeed result,Tick now);
     bool stale(Tick now) const {return failed || (feed.ok && now-received>=hour);}
-    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music=false);
+    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music=false,bool cooling=false,bool network=false);
 };
 
 struct Song {
@@ -250,7 +252,52 @@ struct SystemSummary {
 };
 SystemSummary querySystemSummary(const wstring& monitor);
 wstring compactDeviceName(wstring name);
+struct Sensor {
+    enum Unit { Celsius, RPM, Percent };
+    wstring label;
+    int value=0;
+    Unit unit=Celsius;
+    int warningC=0;
+    bool highTemp() const {return unit==Celsius && warningC>0 && value>=warningC;}
+    static constexpr int cpuWarning=90;
+    static int gpuWarning(int reported=0);
+    static int driveWarning(int warning,int over,bool solidState);
+    int displayValue(const Config& c) const {return unit==Celsius?c.degrees(value):value;}
+    const wchar_t* displayUnit(const Config& c) const {
+        return unit==Celsius?c.temperatureUnit():unit==RPM?L"RPM":L"%";
+    }
+};
+struct Cooling {
+    vector<Sensor> temps,fans;
+    bool available() const {return !temps.empty() || !fans.empty();}
+    void filter(unsigned mask);
+    vector<Sensor> visible(size_t step) const;
+};
+// Read-only OS/driver telemetry. This object lives on the sampling thread.
+struct CoolingReader {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+    CoolingReader();
+    ~CoolingReader();
+    Cooling poll(unsigned mask,Tick now);
+};
+struct AdapterInfo {
+    wstring name,localIp,speed,publicIp;
+    Tick id=0;
+    bool available() const {return !localIp.empty();}
+};
+AdapterInfo activeAdapter();
+wstring parseAddress(const std::string& body,bool ipv6);
+wstring fetchAddress(bool ipv6);
+struct PublicAddress {
+    Tick id=0,due=0;
+    wstring local,address;
+    bool select(const AdapterInfo& adapter,Tick now);
+    void accept(wstring value,Tick now);
+};
 struct Sample : std::array<Reading,Count> {
+    AdapterInfo adapter;
+    Cooling cooling;
     Song song;
     vector<Reading> drives;
     SystemSummary info;
@@ -272,16 +319,22 @@ struct Grid {
     int cell=0,columns=1,rows=1,corner=0;
     bool showFooter=true;
     int width() const {return cell*columns;}
-    // Stack instrument rows around shared, single-column strips. A 5×2
-    // layout fits all four strip types in just one lane between the rows.
+    // A column can put each strip before, between or after the instruments.
+    // Entries stay sorted, so moving one strip only displaces its neighbor.
+    struct Stacks {
+        int strips=0;
+        std::array<std::array<uint8_t,maxGrid>,maxGrid> before{};
+    } stacks{};
     int lanes() const {return rows==1?2:std::max(rows-1,(4+columns-1)/columns);}
-    int beforeLane(int lane) const {return ((lane+1)*rows+(lanes()+1)/2)/(lanes()+1);}
-    int laneTop(int lane) const {return rows==1?(lane?229:0):8+176*beforeLane(lane)+50*lane;}
-    int laneBottom(int lane) const {return rows==1?(lane?275:53):laneTop(lane)+50;}
-    int bodyTop(int row) const {
+    int beforeLane(int lane,int col) const {
+        return stacks.strips?stacks.before[col][lane]:((lane+1)*rows+(lanes()+1)/2)/(lanes()+1);
+    }
+    int laneTop(int lane,int col=0) const {return rows==1?(lane?229:0):8+176*beforeLane(lane,col)+50*lane;}
+    int laneBottom(int lane,int col=0) const {return rows==1?(lane?275:53):laneTop(lane,col)+50;}
+    int bodyTop(int row,int col=0) const {
         if(rows==1)return 53;
         int y=8+row*176;
-        for(int i=0;i<lanes() && beforeLane(i)<=row;++i)y+=50;
+        for(int i=0;i<lanes() && beforeLane(i,col)<=row;++i)y+=50;
         return y;
     }
     int footer() const {return rows==1?275:8+176*rows+50*lanes();}
@@ -290,7 +343,8 @@ struct Grid {
     int capacity() const {return columns*rows;}
     POINT origin(int index) const {
         int x=index%columns,y=index/columns;
-        return {cell*((corner&1)?columns-1-x:x),px(bodyTop((corner&2)?rows-1-y:y)-53)};
+        if(corner&1)x=columns-1-x;
+        return {cell*x,px(bodyTop((corner&2)?rows-1-y:y,x)-53)};
     }
 };
 Grid fitGrid(const Screen& screen,const Config& config);
@@ -301,7 +355,7 @@ struct Panel {
     struct Detail {wstring title,value,unit;};
     vector<Detail> details;
     int sideCount() const {return int(side.size()+details.size());}
-    bool flip=false, bands=false, launch=false, music=false;
+    bool flip=false, bands=false, launch=false, music=false, cooling=false, network=false;
     bool innerLeft=false,innerRight=false;
     // Share one gutter at each seam. Only the small readout's rule and
     // alignment grow. Glyphs and the large instrument retain their size.
@@ -314,7 +368,7 @@ struct Panel {
     float sideLeft() const {return shift+(flip?left()+instrument+gap:left());}
     float sideWidth() const {return right()-left()-instrument-gap;}
     float split() const {return flip?sideLeft()-gap/2:mainLeft()-gap/2;}
-    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music;}
+    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music && !cooling && !network;}
 };
 struct Layout : Panel {
     vector<Metric> queue;
@@ -325,8 +379,12 @@ struct Layout : Panel {
     vector<Metric> sources;
     vector<vector<Metric>> companions;
     vector<int> order,stripOrder;
+    std::array<bool,maxGrid*maxGrid> reversed{};
     size_t cycleSlot=0;
-    Tick stripAt=0,quietUntil=0;
+    bool preferGraph=false;
+    Tick stripAt=0,stackAt=0,sideAt=0,quietUntil=0;
+    void arrangeStacks(bool shuffle);
+    bool moveStrip();
     bool shows(Metric id) const;
     Tick moveAt=0, focusAt=0, graphAt=0, meterAt=0;
     int intervalSeconds=0;
@@ -341,7 +399,9 @@ struct Layout : Panel {
 struct Model {
     Sample sample;
     LaunchStrip strip;
-    bool showSong=false;
+    bool showSong=false,showCooling=false,showNetwork=false;
+    size_t coolingStep=0;
+    Tick coolingAt=0;
     Tick songSince=0;
     std::deque<float> levels;
     FlightGrid air;
@@ -366,11 +426,12 @@ struct Surface {
     // Keep lightweight identities, independent of live values and artwork.
     struct Slot {
         int kind=-1;
+        int y=0;
         float x=0;
         bool moving=false;
-        void record(int next,float left=0){
-            moving=kind>=0 && (kind!=next || x!=left);
-            kind=next;x=left;
+        void record(int next,float left=0,int top=0){
+            moving=kind>=0 && (kind!=next || x!=left || y!=top);
+            kind=next;x=left;y=top;
         }
     };
     vector<Slot> instruments,bands;

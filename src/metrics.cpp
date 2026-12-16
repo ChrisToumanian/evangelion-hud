@@ -9,6 +9,58 @@
 #include <map>
 
 namespace hud {
+// Ask Windows which interface and source address it would route through.
+// This lookup only reads the routing table. No packets go to the test address.
+AdapterInfo activeAdapter(){
+    for(int family:{AF_INET,AF_INET6}){
+        SOCKADDR_INET dest{},src{};
+        dest.si_family=ADDRESS_FAMILY(family);
+        if(family==AF_INET)InetPtonW(family,L"1.1.1.1",&dest.Ipv4.sin_addr);
+        else InetPtonW(family,L"2606:4700:4700::1111",&dest.Ipv6.sin6_addr);
+        MIB_IPFORWARD_ROW2 route{};
+        if(GetBestRoute2(nullptr,0,nullptr,&dest,0,&route,&src)!=NO_ERROR || src.si_family!=family)continue;
+        MIB_IF_ROW2 row{};
+        row.InterfaceLuid=route.InterfaceLuid;
+        if(GetIfEntry2(&row)!=NO_ERROR || row.OperStatus!=IfOperStatusUp || row.Type==IF_TYPE_SOFTWARE_LOOPBACK)continue;
+        wchar_t local[INET6_ADDRSTRLEN]{};
+        auto address=family==AF_INET?static_cast<void*>(&src.Ipv4.sin_addr):static_cast<void*>(&src.Ipv6.sin6_addr);
+        if(!InetNtopW(family,address,local,INET6_ADDRSTRLEN))continue;
+        AdapterInfo info;
+        info.id=row.InterfaceLuid.Value;
+        info.name=*row.Alias?row.Alias:row.Description;
+        info.localIp=local;
+        const auto rate=row.ReceiveLinkSpeed;
+        if(rate && rate!=ULONGLONG(-1)){
+            if(rate>=1000000000)info.speed=format(L"%.3g Gbps",rate/1.e9);
+            else if(rate>=1000000)info.speed=format(L"%.0f Mbps",rate/1.e6);
+            else info.speed=format(L"%.0f Kbps",rate/1.e3);
+        }
+        return info;
+    }
+    return {};
+}
+
+wstring parseAddress(const std::string& body,bool ipv6){
+    if(body.empty() || body.size()>64 || body.find('\0')!=std::string::npos)return {};
+    auto last=body.find_last_not_of(" \t\r\n");
+    if(last==std::string::npos)return {};
+    auto value=body.substr(0,last+1);
+    int family=ipv6?AF_INET6:AF_INET;
+    IN6_ADDR binary{};
+    wchar_t address[INET6_ADDRSTRLEN]{};
+    if(InetPtonA(family,value.c_str(),&binary)!=1 || !InetNtopW(family,&binary,address,INET6_ADDRSTRLEN))return {};
+    return address;
+}
+bool PublicAddress::select(const AdapterInfo& adapter,Tick now){
+    if(id==adapter.id && local==adapter.localIp)return false;
+    id=adapter.id;local=adapter.localIp;address.clear();due=now;
+    return true;
+}
+void PublicAddress::accept(wstring value,Tick now){
+    address=std::move(value);
+    due=now+(address.empty()?5:30)*60000;
+}
+
 static Tick ticks(FILETIME t) {return (Tick(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
 static wstring decimal(double x){
     return x>=99.95? format(L"%.0f",x) : format(L"%.1f",x);
@@ -102,7 +154,8 @@ static vector<Reading> localDrives(){
 }
 struct Sampler::Impl {
     Tick time=0,idle=0,kernel=0,user=0,diskDue=0,gpuRetry=0;
-    Tick infoDue=0;
+    Tick infoDue=0,adapterDue=0;
+    AdapterInfo adapter;
     wstring monitor;
     SystemSummary info;
     std::map<Tick,std::pair<Tick,Tick>> counters;
@@ -110,8 +163,9 @@ struct Sampler::Impl {
     PDH_HCOUNTER engines=nullptr;
     vector<Reading> drives;
     std::unique_ptr<MediaReader> player;
+    std::unique_ptr<CoolingReader> cooling;
     Impl(){CoInitializeEx(nullptr,COINIT_MULTITHREADED);}
-    ~Impl(){player.reset();if(query)PdhCloseQuery(query);CoUninitialize();}
+    ~Impl(){cooling.reset();player.reset();if(query)PdhCloseQuery(query);CoUninitialize();}
     void graphics(Reading& r,Tick now){
         if(now<gpuRetry)return;
         if(!query){
@@ -174,6 +228,13 @@ Sample Sampler::poll(unsigned mask,const wstring& monitor,bool displayChanged,bo
     const auto now=GetTickCount64(),elapsed=now-a.time;
     a.time=now;
     Sample s{};
+    if(mask&bit(Adapter)){
+        if(now>=a.adapterDue || elapsed>5000){
+            a.adapter=activeAdapter();
+            a.adapterDue=now+5000;
+        }
+        s.adapter=a.adapter;
+    }else {a.adapter={};a.adapterDue=0;}
     if(elapsed>5000){a.kernel=0;a.counters.clear();a.diskDue=0;}
     FILETIME idle,kernel,user;
     if((mask&bit(Cpu))&&GetSystemTimes(&idle,&kernel,&user)){
@@ -224,6 +285,10 @@ Sample Sampler::poll(unsigned mask,const wstring& monitor,bool displayChanged,bo
             percent(s[Battery],p.BatteryLifePercent,L"BATTERY",L"電源",L"BAT",L"POWER",
                     p.BatteryFlag&8?L"CHARGING":p.ACLineStatus==1?L"AC":L"BATTERY");
     }
+    if(mask&(bit(Temperatures)|bit(Fans))){
+        if(!a.cooling)a.cooling=std::make_unique<CoolingReader>();
+        s.cooling=a.cooling->poll(mask,now);
+    }else a.cooling.reset();
     if(nowPlaying){
         if(!a.player)a.player=std::make_unique<MediaReader>();
         s.song=a.player->poll(now);

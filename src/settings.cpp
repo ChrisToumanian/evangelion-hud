@@ -8,9 +8,9 @@ namespace {
 constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),muted=RGB(176,182,191);
 enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
-    Shuffle, Animate, Pass, Meter, Graph, Imperial, City, Search, Matches, Selected, Status, DefaultColor,
+    Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, MetricStart=400
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, PublicIp, MetricStart=400
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -242,19 +242,23 @@ void Settings::build(){
         runAtStartup=startup.enabled();
         button(Startup,tr(L"Run at startup"),20,452,420,32);
     }else if(tab==1){
-        text(tr(L"Choose which readings can appear in the grid."),20,65,420);
+        auto option=[&](int id,const wchar_t* key,int col,int row){
+            button(id,tr(key),20+215*col,60+31*row,205,28);
+        };
         auto reading=[&](Metric id,int col,int row){
-            button(MetricStart+id,tr(names[id]),20+215*col,86+34*row,205,30);
+            option(MetricStart+id,names[id],col,row);
         };
         reading(Aircraft,0,0);reading(Satellites,1,0);
         reading(SystemInfo,0,1);reading(Weekly,1,1);
         for(int i=0;i<Weather;i++)reading(Metric(i),i%2,2+i/2);
         reading(LocalDate,0,8);
-        button(NowPlaying,tr(L"Now playing"),235,358,205,30);
+        option(NowPlaying,L"Now playing",1,8);
         reading(Weather,0,9);
-        button(TrackLaunches,tr(L"Rocket launches"),235,392,205,30);
-        button(Meter,tr(L"Segment meter"),20,426,205,30);
-        button(Graph,tr(L"History graph"),235,426,205,30);
+        option(TrackLaunches,L"Rocket launches",1,9);
+        reading(Temperatures,0,10);reading(Fans,1,10);
+        reading(Adapter,0,11);option(PublicIp,L"Public IP",1,11);
+        option(Meter,L"Segment meter",0,12);
+        option(Graph,L"History graph",1,12);
         text(L"",20,464,426,22,Warning);
     }else if(tab==2){
         text(tr(L"Current location"),20,65,155);
@@ -265,8 +269,7 @@ void Settings::build(){
         text(L"",20,233,420,46,Status);
         button(MetricStart+Weather,tr(L"Show local weather"),20,282,420,34);
         button(MetricStart+Weekly,tr(names[Weekly]),20,323,420,34);
-        button(Imperial,tr(L"Use Fahrenheit (°F)"),20,364,420,34);
-        text(tr(L"Open-Meteo receives searches and forecast coordinates. The flight grid sends coordinates to adsb.lol. Launch and satellite distances are calculated on this PC."),20,408,420,80);
+        text(tr(L"Open-Meteo receives searches and forecast coordinates. The flight grid sends coordinates to adsb.lol. Launch and satellite distances are calculated on this PC."),20,378,420,110);
     }else if(tab==4 || tab==5){
         Metric id=tab==4?Aircraft:Satellites;
         button(MetricStart+id,tr(names[id]),20,65,420,34);
@@ -298,10 +301,12 @@ void Settings::build(){
         text(L"",20,353,420,39,LaunchStatus);
         text(tr(L"Hourly updates from The Space Devs. Times follow your PC clock. Red marks the final 10 minutes of a confirmed countdown."),20,394,420,50);
     }
-    text(tr(L"Language"),20,502,99);
-    auto language=combo(LanguagePick,120,497,190);
+    text(tr(L"Language"),20,502,76);
+    auto language=combo(LanguagePick,98,497,116);
     for(auto& item:locales)populate(language,item.name);
     choose(language,int(cfg->language));
+    button(UnitC,L"°C",230,492,42,34);
+    button(UnitF,L"°F",274,492,42,34);
     button(Done,tr(L"Done"),334,492,106,34);
     sync();
     if(visible){
@@ -313,13 +318,15 @@ bool Settings::checked(int id)const{
     switch(id){
     case Startup:return runAtStartup;
     case NowPlaying:return cfg->nowPlaying;
+    case PublicIp:return cfg->publicIp && cfg->on(Adapter);
     case Decorative:return cfg->decorativeJapanese;
     case Shuffle:return cfg->shuffle;
     case Animate:return cfg->animate;
     case Pass:return cfg->passthrough;
     case Meter:return cfg->meter;
     case Graph:return cfg->graph;
-    case Imperial:return cfg->fahrenheit;
+    case UnitC:return !cfg->fahrenheit;
+    case UnitF:return cfg->fahrenheit;
     case HideStarlink:return cfg->hideStarlink;
     case TrackLaunches:return cfg->launches;
     case SpaceXOnly:return cfg->spaceXOnly;
@@ -343,6 +350,7 @@ void Settings::sync(){
     }
     const auto& place=cfg->place;
     title(window,Selected,place.name+place.region);
+    if(tab==1)EnableWindow(GetDlgItem(window,PublicIp),cfg->on(Adapter));
     if(tab<2)return;
     wstring message;
     if(tab==2 && lookup.searching)message=cfg->tr(L"Looking up cities…");
@@ -433,7 +441,11 @@ void Settings::action(int id,int code){
         case Meter:cfg->meter=!cfg->meter;break;
         case Graph:cfg->graph=!cfg->graph;break;
         case NowPlaying:cfg->nowPlaying=!cfg->nowPlaying;break;
-        case Imperial:cfg->fahrenheit=!cfg->fahrenheit;break;
+        case PublicIp:cfg->publicIp=!cfg->publicIp;break;
+        case UnitC:case UnitF:
+            if(checked(id))return;
+            cfg->fahrenheit=id==UnitF;
+            break;
         case HideStarlink:cfg->hideStarlink=!cfg->hideStarlink;break;
         case TrackLaunches:cfg->launches=!cfg->launches;break;
         case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
@@ -460,7 +472,8 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     auto dc=item.hDC;auto r=item.rcItem;
     int id=item.CtlID;
     bool tabButton=id>=Appearance&&id<=SatelliteTab,active=tabButton&&id==Appearance+tab;
-    bool toggle=id==HideStarlink||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
+    if(id==UnitC||id==UnitF)active=checked(id);
+    bool toggle=id==PublicIp||id==HideStarlink||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);
@@ -469,7 +482,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     roundBox(dc,r,px(7),color);
     auto old=SelectObject(dc,solid||active?heading:ui);
     SetBkMode(dc,TRANSPARENT);
-    SetTextColor(dc,solid?bg:active?accent:tabButton?muted:fg);
+    SetTextColor(dc,(item.itemState&ODS_DISABLED)?muted:solid?bg:active?accent:tabButton?muted:fg);
     auto label=caption(item.hwndItem);
     UINT flags=DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_CENTER;
     if(toggle){

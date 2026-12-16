@@ -29,7 +29,7 @@ void Model::details(Panel& p,const Config& c) const {
             day.low=std::min(day.low,d.low);
             day.rain=std::max(day.rain,d.rain);
         }
-        auto unit=c.fahrenheit?L"°F":L"°C";
+        auto unit=c.temperatureUnit();
         add(id==Weekly?L"7d HIGH":L"HIGH",std::to_wstring(c.degrees(day.high)),unit);
         add(id==Weekly?L"7d LOW":L"LOW",std::to_wstring(c.degrees(day.low)),unit);
         if(day.rain>=0)add(id==Weekly?L"7d RAIN":L"RAIN",std::to_wstring(day.rain),L"%");
@@ -75,9 +75,10 @@ void Model::details(Panel& p,const Config& c) const {
 void Model::arrange(const Config& c){
     auto& cells=layout.panels;
     auto& bars=layout.strips;
-    const auto grid=layout.grid;
+    const auto& grid=layout.grid;
     cells.clear();bars.clear();
     if(grid.capacity()<=1){
+        layout.grid.stacks.strips=0;
         layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
         layout.companions.clear();layout.cycleSlot=0;
         return;
@@ -146,10 +147,23 @@ void Model::arrange(const Config& c){
         else bar.graph=source;
         return true;
     };
-    addBar(true);
-    addBar(false);
-    if(c.launches && strip.visible())bars.emplace_back().launch=true;
-    if(c.nowPlaying && sample.song.available())bars.emplace_back().music=true;
+    const bool launch=c.launches && strip.visible();
+    const bool music=c.nowPlaying && sample.song.available();
+    const bool cooling=sample.cooling.available();
+    const bool network=c.on(Adapter) && sample.adapter.available();
+    // Reserve one slot for each available dedicated strip. Use remaining
+    // slots for the meter and graph without extending the grid.
+    int slots=grid.columns*grid.lanes()-int(launch)-int(music)-int(cooling)-int(network);
+    if(slots==1){
+        if(!addBar(!layout.preferGraph))addBar(layout.preferGraph);
+    }else if(slots>=2){
+        addBar(true);
+        addBar(false);
+    }
+    if(launch)bars.emplace_back().launch=true;
+    if(music)bars.emplace_back().music=true;
+    if(cooling)bars.emplace_back().cooling=true;
+    if(network)bars.emplace_back().network=true;
     while(grid.rows>1 && int(bars.size())<grid.columns){
         bool preferMeter=(bars.size()%2)==0;
         if(!addBar(preferMeter) && !addBar(!preferMeter))break;
@@ -193,6 +207,7 @@ void Model::arrange(const Config& c){
         p.compact=true;
         if(grid.capacity()>2)details(p,c);
         p.flip=layout.flip!=bool(i%2);
+        if(c.shuffle && layout.reversed[i])p.flip=!p.flip;
         int x=int(i)%grid.columns;
         if(grid.corner&1)x=grid.columns-1-x;
         p.innerLeft=x>0;
@@ -212,6 +227,48 @@ void Model::arrange(const Config& c){
             offset+=saved;
         }
     }
+    layout.arrangeStacks(c.shuffle);
+}
+void Layout::arrangeStacks(bool shuffle){
+    auto& stacks=grid.stacks;
+    // Packed instruments can cross a column boundary. Leave those rows
+    // aligned, and preserve the two fixed rails of a single-height HUD.
+    if(!shuffle || grid.rows==1 || int(panels.size())<grid.capacity() ||
+       std::any_of(panels.begin(),panels.end(),[](const Panel& p){return p.shift!=0;})){
+        stacks.strips=0;
+        return;
+    }
+    if(stacks.strips==int(strips.size()))return;
+    stacks.strips=int(strips.size());
+    for(int col=0;col<grid.columns;++col){
+        const int n=(stacks.strips+grid.columns-1-col)/grid.columns;
+        auto& positions=stacks.before[col];
+        positions.fill(grid.rows);
+        for(int i=0;i<n;++i){
+            if(n>grid.rows)positions[i]=(2*i+1)*(grid.rows+1)/(2*n);
+            else positions[i]=(i+(col%2))*grid.rows/n;
+        }
+    }
+}
+bool Layout::moveStrip(){
+    auto& stacks=grid.stacks;
+    if(!stacks.strips)return false;
+    struct Move {int col,lane,row;};
+    vector<Move> choices;
+    for(int i=0;i<stacks.strips;++i){
+        int col=i%grid.columns,lane=i/grid.columns;
+        const auto& positions=stacks.before[col];
+        // Leave an instrument between strips whenever there is room.
+        int gap=grid.lanes()<=grid.rows+1?1:0;
+        int lo=lane?positions[lane-1]+gap:0;
+        int hi=i+grid.columns<stacks.strips?positions[lane+1]-gap:grid.rows;
+        if(positions[lane]>lo)choices.push_back({col,lane,positions[lane]-1});
+        if(positions[lane]<hi)choices.push_back({col,lane,positions[lane]+1});
+    }
+    if(choices.empty())return false;
+    auto move=choices[random(int(choices.size()))];
+    stacks.before[move.col][move.lane]=move.row;
+    return true;
 }
 Metric Layout::choose(const vector<Metric>& pool,Metric old){
     if(pool.empty()) return Count;
@@ -226,7 +283,7 @@ Metric Layout::choose(const vector<Metric>& pool,Metric old){
 void Layout::settle(Tick now) {
     moveAt=now+delay(grid.capacity()>1?2:3);focusAt=now+delay(5);
     graphAt=now+delay(10);meterAt=now+delay(8);
-    stripAt=now+delay(4);quietUntil=0;
+    stripAt=now+delay(4);stackAt=now+delay(3);sideAt=now+delay(1);quietUntil=0;
 }
 bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     vector<Metric> pool,percent,live,small;
@@ -252,7 +309,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     }
     if(!contains(percent,meter))meter=percent.empty()?Count:percent.front();
     if(!contains(live,graph))graph=live.empty()?Count:live.front();
-    if(!c.shuffle) {flip=bands=false;side.clear();}
+    if(!c.shuffle) {flip=bands=false;side.clear();reversed.fill(false);}
     side.erase(std::remove_if(side.begin(),side.end(),[&](Metric id){return !contains(small,id);}),side.end());
     for(Metric id:{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle})
         if(side.size()<4 && contains(small,id) && !contains(side,id))side.push_back(id);
@@ -267,9 +324,18 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         if(expanded)quietUntil=now+std::min<Tick>(3000,delay(1));
         return true;
     };
-    auto swapPair=[&](vector<int>& slots){
+    auto swapPair=[&](vector<int>& slots,bool instruments=false){
         int count=int(slots.size()),a=random(count);
         int b=(a+1+random(count-1))%count;
+        if(instruments && grid.columns>1 && grid.rows>1){
+            int first=a/grid.columns*grid.columns;
+            int width=std::min(grid.columns,count-first);
+            int col=a%grid.columns,height=1+(count-1-col)/grid.columns;
+            if(width>1 && (height==1 || random(3)!=0))
+                b=first+(a-first+1+random(width-1))%width;
+            else if(height>1)
+                b=col+grid.columns*((a/grid.columns+1+random(height-1))%height);
+        }
         std::swap(slots[a],slots[b]);
     };
     if(next || now>=focusAt) {
@@ -277,7 +343,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         if(expanded && !sources.empty()){
             pool.erase(std::remove_if(pool.begin(),pool.end(),[&](Metric id){return contains(sources,id);}),pool.end());
             if(pool.empty()){
-                if(next && order.size()>1){swapPair(order);return changed();}
+                if(next && order.size()>1){swapPair(order,true);return changed();}
                 return false;
             }
         }else if(pool.size()<2)return false;
@@ -298,7 +364,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         if(expanded){
             moveAt=now+delay(2+random(2));
             if(order.size()<2)return false;
-            swapPair(order);
+            swapPair(order,true);
             return changed();
         }
         moveAt=now+delay(3+random(3));
@@ -322,8 +388,25 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         }
         return true;
     }
+    if(c.shuffle && grid.stacks.strips && now>=stackAt){
+        stackAt=now+delay(5+random(3));
+        if(moveStrip())return changed();
+    }
+    if(expanded && c.shuffle && now>=sideAt){
+        sideAt=now+delay(3+random(2));
+        vector<int> pairs;
+        for(int i=0;i<int(panels.size());++i)
+            if(panels[i].sideCount())pairs.push_back(i);
+        if(pairs.size()>1)pairs.erase(std::remove(pairs.begin(),pairs.end(),lastMove),pairs.end());
+        if(!pairs.empty()){
+            lastMove=pairs[random(int(pairs.size()))];
+            reversed[lastMove]=!reversed[lastMove];
+            return changed();
+        }
+    }
     if(now>=meterAt) {
         meterAt=now+delay(8+random(5));
+        if(expanded)preferGraph=!preferGraph;
         auto old=meter;meter=choose(percent,meter);
         return old!=meter && changed();
     }
@@ -412,6 +495,16 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
             r.note=c.tr(r.note);
             if(i==Idle)r.unit=r.sideUnit=c.tr(r.unit);
         }
+    }
+    if(!c.on(Adapter))input.adapter={};
+    if(!c.publicIp)input.adapter.publicIp.clear();
+    input.cooling.filter(c.mask);
+    if(!input.cooling.available() || !sample.cooling.available()){
+        coolingStep=0;
+        coolingAt=now+5000;
+    }else if(now>=coolingAt){
+        ++coolingStep;
+        coolingAt=now+5000;
     }
     if(!c.nowPlaying)input.song={};
     if(!input.song.available() || sample.song.title!=input.song.title || sample.song.artist!=input.song.artist){

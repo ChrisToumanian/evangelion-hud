@@ -34,6 +34,13 @@ static int testHiddenSettings(){
             dialog.build();
             CHECK(!IsWindowVisible(dialog.window));
             CHECK(GetWindow(dialog.window,GW_CHILD));
+            auto celsius=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"°C");
+            auto fahrenheit=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"°F");
+            CHECK(celsius && fahrenheit);
+            CHECK(dialog.checked(GetDlgCtrlID(celsius))==!config.fahrenheit);
+            CHECK(dialog.checked(GetDlgCtrlID(fahrenheit))==config.fahrenheit);
+            SendMessageW(fahrenheit,BM_CLICK,0,0);
+            CHECK(config.fahrenheit && !dialog.checked(GetDlgCtrlID(celsius)));
         }
         auto toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Flight grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
@@ -42,6 +49,9 @@ static int testHiddenSettings(){
         CHECK(!FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
         dialog.tab=5;dialog.build();
         CHECK(!IsWindowVisible(dialog.window));
+        CHECK(config.fahrenheit);
+        SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",L"°C"),BM_CLICK,0,0);
+        CHECK(!config.fahrenheit);
         toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Satellite grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         SendMessageW(toggle,BM_CLICK,0,0);
@@ -68,8 +78,24 @@ static int testHiddenSettings(){
             CHECK(!FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
         }
         dialog.tab=1;dialog.build();
+        auto adapter=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Network adapter");
+        auto ip=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Public IP");
+        CHECK(adapter && ip && dialog.checked(GetDlgCtrlID(ip)));
+        SendMessageW(ip,BM_CLICK,0,0);
+        CHECK(!config.publicIp && config.on(Adapter));
+        SendMessageW(adapter,BM_CLICK,0,0);
+        CHECK(!config.on(Adapter) && !IsWindowEnabled(ip));
+        SendMessageW(adapter,BM_CLICK,0,0);
+        CHECK(config.on(Adapter) && IsWindowEnabled(ip) && !config.publicIp);
+        SendMessageW(ip,BM_CLICK,0,0);
         for(auto key:{L"Flight grid",L"Satellite grid"})
             SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",key),BM_CLICK,0,0);
+        for(auto id:{Temperatures,Fans}){
+            auto sensor=FindWindowExW(dialog.window,nullptr,L"BUTTON",names[id]);
+            CHECK(sensor && config.on(id));
+            SendMessageW(sensor,BM_CLICK,0,0);CHECK(!config.on(id));
+            SendMessageW(sensor,BM_CLICK,0,0);CHECK(config.on(id));
+        }
         auto date=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Date");
         CHECK(date && dialog.checked(GetDlgCtrlID(date)));
         SendMessageW(date,BM_CLICK,0,0);
@@ -529,6 +555,165 @@ static int testSatellites(){
     return 0;
 }
 
+static int testNetwork(){
+    CHECK(parseAddress("203.0.113.42\r\n",false)==L"203.0.113.42");
+    CHECK(parseAddress("2001:db8::a",true)==L"2001:db8::a");
+    CHECK(parseAddress("2001:db8::1",false).empty() && parseAddress("123.1.1.256",false).empty());
+    CHECK(parseAddress("<html>",true).empty() && parseAddress(std::string("1.1.1.1\0x",9),false).empty());
+    AdapterInfo lan{L"Ethernet",L"192.168.1.2",L"1 Gbps",L"203.0.113.9",42};
+    PublicAddress ip;
+    CHECK(ip.select(lan,1000) && ip.due==1000);
+    ip.accept(lan.publicIp,1100);
+    CHECK(!ip.select(lan,2000) && ip.due==1801100 && ip.address==lan.publicIp);
+    ++lan.id;
+    CHECK(ip.select(lan,3000) && ip.address.empty() && ip.due==3000);
+    ip.accept(L"",3100);
+    CHECK(ip.due==303100);
+    lan.localIp=L"192.168.1.3";
+    CHECK(ip.select(lan,4000) && ip.select({},4100) && ip.local.empty());
+    Config c;
+    c.launches=false;
+    LaunchTracker tracker;
+    using Band=LaunchTracker::Band;
+    auto choose=[&](Tick t,bool network,bool hold=false){
+        tracker.display(c,t,utcSeconds(),true,hold,false,true,network);
+        return tracker.band;
+    };
+    CHECK(choose(1000,true)==Band::Cooling && choose(21000,true)==Band::Network);
+    CHECK(choose(42000,true,true)==Band::Network && choose(62000,true)==Band::Graph);
+    CHECK(choose(82000,true)==Band::Cooling && choose(102000,true)==Band::Network);
+    CHECK(choose(102001,false,true)==Band::Cooling);
+    c.mask=bit(Adapter);
+    Sample sample;sample.adapter=lan;
+    Model m;m.update(c,sample,1000);m.showNetwork=true;
+    Surface frame;
+    CHECK(frame.resize(Grid{400,1,1,0,false}));
+    frame.render(m,c);
+    vector<uint32_t> original(frame.pixels,frame.pixels+frame.pixelCount());
+    c.publicIp=false;m.update(c,sample,2000);
+    CHECK(m.sample.adapter.publicIp.empty() && m.sample.adapter.localIp==lan.localIp);
+    frame.render(m,c);
+    CHECK(!std::equal(original.begin(),original.end(),frame.pixels));
+    c.mask=bit(Clock);m.update(c,sample,3000);
+    CHECK(!m.sample.adapter.available());
+    return 0;
+}
+static int testCooling(){
+    Cooling sensors;
+    CHECK(!sensors.available() && sensors.visible(0).empty());
+    sensors.temps={{L"GPU",48},{L"C:",37},{L"F:",42}};
+    sensors.fans={{L"GPU F1",0,Sensor::RPM},{L"GPU F2",1230,Sensor::RPM}};
+    auto shown=sensors.visible(0);
+    CHECK(shown.size()==3 && shown[0].label==L"GPU" && shown[1].label==L"C:");
+    CHECK(shown[2].value==0 && shown[2].unit==Sensor::RPM);
+    shown=sensors.visible(1);
+    CHECK(shown[0].label==L"GPU" && shown[1].label==L"F:" && shown[2].value==1230);
+    Config units;
+    CHECK(shown[0].displayValue(units)==48 && wstring(shown[0].displayUnit(units))==L"°C");
+    units.fahrenheit=true;
+    CHECK(shown[0].displayValue(units)==118 && wstring(shown[0].displayUnit(units))==L"°F");
+    CHECK(shown[1].displayValue(units)==108 && shown[1].value==42);
+    CHECK(shown[2].displayValue(units)==1230 && wstring(shown[2].displayUnit(units))==L"RPM");
+    Sensor fanSet{L"GPU SET",65,Sensor::Percent};
+    CHECK(fanSet.displayValue(units)==65 && wstring(fanSet.displayUnit(units))==L"%");
+    CHECK(sensors.fans[0].displayValue(units)==0);
+    CHECK(Sensor::gpuWarning(92)==92 && Sensor::gpuWarning(0)==85);
+    CHECK(Sensor::driveWarning(75,79,true)==75 && Sensor::driveWarning(77,68,true)==68);
+    CHECK(Sensor::driveWarning(-32768,0,true)==70 && Sensor::driveWarning(0,32767,false)==60);
+    for(int limit:{Sensor::cpuWarning,Sensor::gpuWarning(),Sensor::driveWarning(0,0,false)}){
+        Sensor temp{L"Test",limit-1,Sensor::Celsius,limit};
+        CHECK(!temp.highTemp());
+        ++temp.value;
+        CHECK(temp.highTemp() && temp.displayValue(units)==units.degrees(limit));
+        temp.unit=Sensor::RPM;
+        CHECK(!temp.highTemp());
+    }
+    auto hotDrive=sensors;
+    hotDrive.temps.back().warningC=42;
+    hotDrive.filter(defaults);
+    CHECK(hotDrive.visible(0)[0].highTemp() && hotDrive.visible(1)[0].label==L"F:");
+    auto fans=sensors;
+    fans.filter(bit(Fans));
+    CHECK(fans.temps.empty() && fans.visible(4).size()==2);
+    auto temps=sensors;
+    temps.filter(bit(Temperatures));
+    CHECK(temps.fans.empty() && temps.visible(1).size()==3);
+
+    using Band=LaunchTracker::Band;
+    Config c;
+    LaunchTracker tracker;
+    const Tick t=100000,utc=utcSeconds();
+    Launch event;event.lat=c.place.lat;event.lon=c.place.lon;
+    event.utc=utc+3600;event.precision=L"MIN";event.status=L"Go";
+    tracker.accept({{event},true},t);
+    auto band=[&](Tick elapsed,bool held=false){
+        tracker.display(c,t+elapsed,utc,true,held,true,true);
+        return tracker.band;
+    };
+    CHECK(band(0)==Band::Music);
+    CHECK(band(20000)==Band::Launch);
+    CHECK(band(40000)==Band::Graph);
+    CHECK(band(60000)==Band::Cooling && band(80000,true)==Band::Cooling);
+    CHECK(tracker.display(c,t+80001,event.utc-20,true,true,true,true).urgent);
+    CHECK(tracker.band==Band::Launch);
+    LaunchTracker standalone;
+    c.launches=false;
+    standalone.display(c,t,utc,true,false,false,true);
+    CHECK(standalone.band==Band::Cooling);
+    standalone.display(c,t+1000,utc,true,true,false,false);
+    CHECK(standalone.band==Band::Graph);
+    c.launches=true;
+
+    Sample data;
+    data.cooling=sensors;
+    data.adapter={L"Ethernet",L"192.168.1.2",L"1 Gbps",L"203.0.113.9"};
+    data.song={L"Song",L"Artist",1,120,.2f};
+    data.info.rows.resize(5);data.week.resize(7);
+    for(auto id:{Cpu,Ram,Gpu,Rx,Tx,Audio}){
+        data[id].digits=L"45";data[id].percent=id!=Rx && id!=Tx;
+    }
+    for(auto grid:{Grid{400,1,2},Grid{400,2,1},Grid{400,2,2},Grid{400,5,2}}){
+        Model m;m.layout.grid=grid;
+        m.strip.key=L"Example";m.strip.urgent=true;
+        m.update(c,data,t);
+        auto count=[&](bool Panel::*flag){
+            return std::count_if(m.layout.strips.begin(),m.layout.strips.end(),[&](const auto& p){return p.*flag;});
+        };
+        CHECK(count(&Panel::cooling)==1 && count(&Panel::music)==1 && count(&Panel::launch)==1);
+        CHECK(count(&Panel::network)==1);
+        CHECK(int(m.layout.strips.size())<=grid.columns*grid.lanes());
+        CHECK(m.coolingStep==0);
+        m.update(c,data,t+5000);CHECK(m.coolingStep==1);
+        Surface frame;
+        CHECK(frame.resize(grid));
+        frame.render(m,c);
+        c.mask&=~(bit(Temperatures)|bit(Fans));
+        m.update(c,data,t+6000);
+        CHECK(!m.sample.cooling.available() && !count(&Panel::cooling));
+        c.mask=defaults;
+    }
+    for(bool top:{false,true}){
+        Model m;m.layout.bands=top;m.showCooling=true;m.sample.cooling=sensors;
+        Config only;only.mask=bit(Temperatures)|bit(Fans);
+        Surface surface;CHECK(surface.resize(Grid{400,1,1,0,false}));
+        surface.render(m,only);
+        auto start=surface.pixels+(top?0:surface.grid.px(229))*400;
+        auto end=surface.pixels+surface.grid.px(top?53:275)*400;
+        CHECK(std::any_of(start,end,[](auto p){return p!=0;}));
+        m.sample.cooling=hotDrive;
+        only.fahrenheit=top;
+        surface.render(m,only);
+        int warningPixels=0;
+        for(auto pixel=start;pixel!=end;++pixel){
+            if((*pixel&0xffffff)!=0xff4127)continue;
+            CHECK((pixel-surface.pixels)%400<140);
+            ++warningPixels;
+        }
+        CHECK(warningPixels>12);
+    }
+    return 0;
+}
+
 static int testFooter(){
     Surface frame;
     Config config;
@@ -563,6 +748,94 @@ static int testFooter(){
     return 0;
 }
 
+static int testStacks(){
+    // Test both axes, independent side columns and the clip regions used
+    // for delayed updates. Use sample addresses only.
+    Config c;c.mask=bit(Cpu)|bit(Ram)|bit(Gpu)|bit(Audio)|bit(Adapter)|bit(Temperatures);
+    Sample data;
+    for(auto id:{Cpu,Ram,Gpu,Audio}){
+        data[id].digits=L"40";data[id].value=40;data[id].percent=true;
+        data[id].title=names[id];data[id].unit=L"%";
+    }
+    data[Ram].capacityGiB=32;
+    data.cooling.temps={{L"GPU",88,Sensor::Celsius,85}};
+    data.adapter={L"Wi-Fi",L"192.168.1.42",L"100 Mbps",L"203.0.113.27"};
+    data.song={L"A long scrolling title for the movement check",L"Artist",1,200,.4f};
+    for(int corner=0;corner<4;++corner){
+        Model m;auto& l=m.layout;l.rng.seed(57);
+        l.grid=Grid{321,2,2,corner,false};m.strip.key=L"launch";
+        m.update(c,data,1000);m.update(c,data,2000);
+        CHECK(l.grid.stacks.strips==4 && l.panels.size()==4 && l.strips.size()==4);
+        Surface frame;CHECK(frame.resize(l.grid));
+        frame.render(m,c);
+        vector<uint32_t> image(frame.pixelCount());
+        const auto order=l.order,stripOrder=l.stripOrder;
+        auto starts=l.grid.stacks.before;
+        CHECK(m.update(c,data,6000));
+        CHECK(l.order==order && l.stripOrder==stripOrder && l.grid.stacks.before==starts);
+        CHECK(std::count(l.reversed.begin(),l.reversed.end(),true)==1);
+        frame.render(m,c,image.data());
+        auto changes=frame.changes(l,image);
+        CHECK(std::count_if(changes.begin(),changes.end(),[](const auto& p){return p.moving;})==1);
+        for(const auto& p:changes)frame.reveal(p,image);
+        CHECK(std::equal(image.begin(),image.end(),frame.pixels));
+        CHECK(m.update(c,data,11000) && l.order!=order);
+        frame.render(m,c);
+        CHECK(m.update(c,data,16000));
+        int moved=0;
+        for(int x=0;x<2;++x)for(int i=0;i<2;++i)moved+=l.grid.beforeLane(i,x)!=starts[x][i];
+        CHECK(moved==1);
+        frame.render(m,c,image.data());
+        changes=frame.changes(l,image);
+        CHECK(std::count_if(changes.begin(),changes.end(),[](const auto& p){return p.moving;})==2);
+        for(const auto& p:changes)frame.reveal(p,image);
+        CHECK(std::equal(image.begin(),image.end(),frame.pixels));
+        const auto frozen=l.grid.stacks.before;
+        const auto sides=l.reversed;
+        l.held=true;m.update(c,data,90000);
+        CHECK(l.grid.stacks.before==frozen && l.reversed==sides);
+        l.held=false;
+        int horizontal=0,vertical=0;
+        for(Tick t=91000;t<=1891000;t+=1000){
+            auto before=l.order;
+            m.update(c,data,t);
+            if(before==l.order)continue;
+            vector<int> changed;
+            for(int i=0;i<4;++i)if(l.order[i]!=before[i])changed.push_back(i);
+            CHECK(changed.size()==2);
+            if(changed[0]/2==changed[1]/2)++horizontal;
+            else {CHECK(changed[0]%2==changed[1]%2);++vertical;}
+        }
+        CHECK(horizontal>vertical && vertical>0);
+        c.shuffle=false;
+        m.update(c,data,1892000);
+        CHECK(!l.grid.stacks.strips && std::count(l.reversed.begin(),l.reversed.end(),true)==0);
+        c.shuffle=true;
+    }
+    for(int cols=1;cols<=maxGrid;++cols)for(int rows=2;rows<=maxGrid;++rows){
+        Layout l;l.rng.seed(23);l.grid=Grid{400,cols,rows};
+        l.panels.resize(l.grid.capacity());
+        l.strips.resize(std::min(cols*l.grid.lanes(),std::max(4,cols)));
+        l.arrangeStacks(true);
+        for(int n=0;n<30;++n){
+            l.moveStrip();
+            for(int x=0;x<cols;++x){
+                int body=0,lane=0,y=8;
+                while(body<rows || lane<l.grid.lanes()){
+                    if(lane<l.grid.lanes() && l.grid.beforeLane(lane,x)==body){
+                        CHECK(l.grid.laneTop(lane,x)==y);
+                        y+=50;++lane;
+                    }else{
+                        CHECK(body<rows && l.grid.bodyTop(body,x)==y);
+                        y+=176;++body;
+                    }
+                }
+                CHECK(y==l.grid.footer());
+            }
+        }
+    }
+    return 0;
+}
 static int testGrid(){
     Config c;
     // Large-to-small, small-to-small and large-to-large gaps must match
@@ -720,7 +993,7 @@ static int testGrid(){
             frame.render(m,c);
             CHECK(frame.titles.size()==1);
             int slot=int(std::find_if(l.strips.begin(),l.strips.end(),[](const Panel& p){return p.music;})-l.strips.begin());
-            POINT pos{(slot%dimensions.columns)*240,dimensions.px(dimensions.laneTop(slot/dimensions.columns))};
+            POINT pos{(slot%dimensions.columns)*240,dimensions.px(l.grid.laneTop(slot/dimensions.columns,slot%dimensions.columns))};
             auto r=frame.titles.front().area;
             CHECK(r.left>=pos.x && r.top>=pos.y && r.right<=pos.x+240 && r.bottom<=pos.y+43);
             CHECK(frame.scrollTitles(m.songSince+7000));
@@ -798,8 +1071,15 @@ int main(int argc,char** argv){
     {
         Config custom,restored;
         custom.launches=false;custom.nowPlaying=false;custom.mask=bit(Battery)|bit(Cpu);
+        custom.fahrenheit=true;
+        custom.publicIp=false;
         CHECK(saveConfig(path,custom) && loadConfig(path,restored));
+        CHECK(restored.fahrenheit && !restored.publicIp && !restored.on(Adapter));
+        custom.fahrenheit=false;
         CHECK(!restored.launches && !restored.nowPlaying && restored.mask==custom.mask);
+        custom.mask=defaults & ~bit(Fans);
+        CHECK(saveConfig(path,custom) && loadConfig(path,restored) && restored.mask==custom.mask);
+        CHECK(!restored.fahrenheit);
         custom.mask=defaults & ~bit(SystemInfo);
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && !restored.on(SystemInfo));
         custom.mask=defaults & ~bit(Weekly);
@@ -904,7 +1184,8 @@ int main(int argc,char** argv){
     CHECK(input[Weather].decoration.empty() && input[Weather].digits==L"-4" && input[Weather].note.find(L"63%")!=wstring::npos);
     c.fahrenheit=true;c.place.name=L"Osaka";
     applyWeather(input,w,c,w.fetched);
-    CHECK(input[Weather].digits==L"24");
+    CHECK(input[Weather].digits==L"24" && input[Weather].unit==L"°F");
+    CHECK(input[Weather].note.find(L"19° / 54°")!=wstring::npos);
     applyWeather(input,w,c,w.fetched+2*WeatherCache::hour);
     CHECK(input[Weather].digits.empty());
     c=Config{};
@@ -924,7 +1205,9 @@ int main(int argc,char** argv){
         std::cout<<"Detected "<<input.drives.size()<<" readable local volumes."<<std::endl;
         CHECK(!input[Processes].digits.empty()&&input[Idle].value>=0);
         std::cout<<"Live CPU "<<input[Cpu].value<<"%, memory "<<input[Ram].value<<"%, drive "<<input[Disk].value<<"%"<<std::endl;
+        std::cout<<"Live temperature readings: "<<input.cooling.temps.size()<<", fan readings: "<<input.cooling.fans.size()<<std::endl;
         auto onlyRam=collector.poll(bit(Ram));
+        CHECK(!onlyRam.cooling.available());
         for(int i=0;i<Count;i++)CHECK((i==Ram)==!onlyRam[i].digits.empty());
     }
     applyWeather(input,w,c,w.fetched);
@@ -978,8 +1261,14 @@ int main(int argc,char** argv){
     c=Config{};
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
+    CHECK(testNetwork()==0);
+    std::cout<<"Adapter rotation, address parsing, privacy switches and cache invalidation passed."<<std::endl;
+    CHECK(testCooling()==0);
+    std::cout<<"Temperature and fan rotation, sensor toggles, full lanes and launch priority passed."<<std::endl;
     CHECK(testFooter()==0);
     std::cout<<"Individual footer controls, compact height and corner anchoring passed."<<std::endl;
+    CHECK(testStacks()==0);
+    std::cout<<"Independent side swaps, both movement axes and footer alignment passed."<<std::endl;
     CHECK(testGrid()==0);
     {
         Surface frame;
@@ -1088,6 +1377,13 @@ int main(int argc,char** argv){
         }
     }
     Gdiplus::GdiplusShutdown(token);
+    if(argc>1 && std::string(argv[1])=="--network"){
+        auto adapter=activeAdapter();
+        CHECK(adapter.available() && !adapter.name.empty());
+        std::cout<<"Active adapter and local address available."<<std::endl;
+        CHECK(!fetchAddress(adapter.localIp.find(L':')!=wstring::npos).empty());
+        std::cout<<"Public address validated. Addresses omitted."<<std::endl;
+    }
     if(argc>1 && std::string(argv[1])=="--launches"){
         auto feed=fetchLaunches(true);
         CHECK(feed.ok && !feed.items.empty());

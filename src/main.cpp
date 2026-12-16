@@ -89,6 +89,9 @@ struct App {
     Tick lastSample=0;
     std::future<Report> forecastTask;
     std::future<Report> cityTask;
+    std::future<wstring> addressTask;
+    PublicAddress publicAddress;
+    bool discardAddress=false;
     std::future<AircraftFeed> aircraftTask;
     Place aircraftRequest;
     LaunchTracker tracker;
@@ -182,6 +185,8 @@ struct App {
                 oldFrame={};newFrame={};
                 oldFrame.shrink_to_fit();newFrame.shrink_to_fit();
             }
+            if(model.layout.grid.columns==grid.columns && model.layout.grid.rows==grid.rows)
+                grid.stacks=model.layout.grid.stacks;
             model.layout.grid=grid;
             model.arrange(config);
             auto dest=anchor(a,grid.width(),grid.height(),config.corner,MulDiv(config.margin,target.dpi,96));
@@ -339,10 +344,24 @@ struct App {
         }
         present();
     }
+    void updateAddress(AdapterInfo& adapter,Tick now){
+        if(!config.on(Adapter))adapter={};
+        if(publicAddress.select(config.publicIp?adapter:AdapterInfo{},now))discardAddress=true;
+        if(ready(addressTask)){
+            auto reply=addressTask.get();
+            if(!discardAddress)publicAddress.accept(std::move(reply),now);
+        }
+        if(!hidden && !publicAddress.local.empty() && !addressTask.valid() && now>=publicAddress.due){
+            discardAddress=false;
+            addressTask=std::async(std::launch::async,fetchAddress,publicAddress.local.find(L':')!=wstring::npos);
+        }
+        adapter.publicIp=publicAddress.address;
+    }
     void update(bool record=false,bool next=false){
         if(hidden&&!settings.window)return;
         auto now=GetTickCount64();
         auto current=worker.latest();
+        updateAddress(current.adapter,now);
         bool stagger=record && lastSample && now-lastSample>=800 && now-lastSample<2000;
         if(record){
             if(now-lastSample>5000)for(auto& history:model.history)history.clear();
@@ -361,9 +380,16 @@ struct App {
         // Extra cells have space for launch, music and history simultaneously.
         const bool expanded=model.layout.grid.capacity()>1;
         auto strip=tracker.display(config,now,utcSeconds(),!expanded && model.layout.graph!=Count,
-                                   model.layout.held,!expanded && model.sample.song.available());
+                                   model.layout.held,!expanded && model.sample.song.available(),
+                                   !expanded && model.sample.cooling.available(),
+                                   !expanded && model.sample.adapter.available());
         const bool music=expanded?model.sample.song.available():tracker.band==LaunchTracker::Band::Music;
-        bool changed=music!=model.showSong || strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
+        const bool cooling=!expanded && tracker.band==LaunchTracker::Band::Cooling;
+        const bool network=!expanded && tracker.band==LaunchTracker::Band::Network;
+        bool changed=network!=model.showNetwork || cooling!=model.showCooling || music!=model.showSong ||
+                     strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
+        model.showCooling=cooling;
+        model.showNetwork=network;
         if(music&&!model.showSong)model.songSince=now;
         model.showSong=music;
         bool scroll=!expanded && changed && bands==model.layout.bands && !strip.urgent && !model.strip.urgent;
@@ -514,6 +540,7 @@ struct App {
             credits+=config.tr(L"City data by GeoNames");
             credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n";
             credits+=L"CelesTrak  ·  celestrak.org  ·  SGP4  ·  github.com/aholinch/sgp4\n";
+            credits+=config.tr(L"Public IP");credits+=L"  ·  ipify.org\n";
             credits+=L"adsb.lol  ·  ODbL 1.0  ·  opendatacommons.org/licenses/odbl/1-0/\n\n";
             if(res){
                 auto p=static_cast<const char*>(LockResource(LoadResource(module,res)));

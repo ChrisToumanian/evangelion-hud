@@ -81,6 +81,63 @@ bool captureSatellites(){
     m.satellites.index=3;
     return captureHud(m,c,L"docs/satellites.png");
 }
+bool captureCooling(Model example,const Config& c){
+    // Use illustrative values even on a machine without thermal sensors.
+    example.showSong=false;example.showCooling=true;example.strip={};
+    example.layout.bands=false;example.coolingStep=0;
+    example.sample.cooling.temps={{L"CPU",54,Sensor::Celsius,Sensor::cpuWarning},
+                                  {L"GPU",47,Sensor::Celsius,Sensor::gpuWarning()}};
+    example.sample.cooling.fans={{L"GPU FAN",1230,Sensor::RPM}};
+    if(!captureHud(example,c,L"docs/cooling.png"))return false;
+    example.sample.cooling.temps.front().value=94;
+    Config alert=c;alert.fahrenheit=true;
+    return captureHud(example,alert,L"docs/heat-warning.png");
+}
+bool captureStacks(){
+    Config c;c.columns=c.rows=2;c.fahrenheit=true;c.launchRadius=750;
+    Model m;
+    auto& l=m.layout;
+    l.grid=Grid{400,2,2};l.focus=Cpu;l.sources={Cpu,Weather,Weekly,Ram};
+    auto& cpu=m.sample[Cpu];
+    cpu.title=L"CPU LOAD";cpu.decoration=L"演算負荷";cpu.unit=L"%";cpu.digits=L"24";
+    cpu.value=24;cpu.percent=true;cpu.detail=L"30s PEAK";cpu.note=L"47%";
+    m.history[Cpu]={12,34,47,16,24,21,24};
+    auto& ram=m.sample[Ram];
+    ram.title=L"MEMORY";ram.decoration=L"メモリ";ram.unit=L"%";ram.digits=L"42";
+    ram.value=42;ram.percent=true;ram.capacityGiB=32;ram.detail=L"USED";ram.note=L"13.4 / 32.0 GiB";
+    WeatherData w;w.temp=17;w.low=10;w.high=19;w.rain=0;w.sky=L"CLEAR";w.fetched=utcSeconds();
+    for(int d=0;d<7;++d){
+        ForecastDay row;row.date={2026,12,0,WORD(16+d),0,0,0,0};
+        row.high=19-d;row.low=10-d;row.rain=d*10;row.code=d<4?d:61;
+        w.days.push_back(row);
+    }
+    applyWeather(m.sample,w,c,w.fetched);
+    m.sample.adapter={L"Ethernet",L"192.168.1.42",L"2.5 Gbps",L"203.0.113.27"};
+    m.sample.cooling.temps={{L"CPU",54,Sensor::Celsius,Sensor::cpuWarning},
+                            {L"GPU",47,Sensor::Celsius,Sensor::gpuWarning()}};
+    m.sample.cooling.fans={{L"GPU FAN",1230,Sensor::RPM}};
+    m.sample.song={L"Neon Overpass",L"Midnight Signal",93,264,.36f};
+    m.songSince=GetTickCount64();
+    m.levels={.02f,.13f,.46f,.25f,.08f,.62f,.87f,.45f,.39f,.08f,.02f,.09f};
+    m.strip={L"demo",L"JAXA",L"H3  /  Demo flight",L"Tanegashima  ·  650 MI",
+             L"DEC 17  19:42",L"T−03:14:12",L"01/03   GO",false};
+    m.arrange(c);
+    if(!captureHud(m,c,L"docs/stacks.png"))return false;
+    l.rng.seed(11);
+    if(!l.moveStrip())return false;
+    std::swap(l.order[0],l.order[1]);
+    l.reversed[2]=true;
+    m.sample.cooling.temps.front().value=94;
+    m.arrange(c);
+    return captureHud(m,c,L"docs/stacks-alert.png");
+}
+bool captureAdapter(Model example,const Config& config){
+    // Only use documentation addresses, even when the capture PC is online.
+    example.strip={};example.showSong=false;example.showCooling=false;
+    example.showNetwork=true;example.layout.bands=false;
+    example.sample.adapter={L"Ethernet",L"192.168.1.42",L"2.5 Gbps",L"203.0.113.27"};
+    return captureHud(example,config,L"docs/network.png");
+}
 bool captureMusic(Model& m,const Config& config){
     // Never use the PC's actual listening history in documentation.
     m.showSong=true;
@@ -155,10 +212,11 @@ int render(){
     Sampler sampler;
     Model m;
     m.layout.held=true;
-    sampler.poll(config.mask);
+    const auto captureMask=config.mask&~bit(Adapter);
+    sampler.poll(captureMask);
     for(int i=0;i<30;i++){
         Sleep(1000);
-        auto data=sampler.poll(config.mask);
+        auto data=sampler.poll(captureMask);
         const auto now=GetTickCount64();
         applyWeather(data,report.weather,config,utcSeconds());
         m.update(config,std::move(data),now);
@@ -169,6 +227,9 @@ int render(){
     disk.volumeName=L"System";disk.sideTitle=disk.shortName+L" System";
     m.layout.focus=Cpu;
     ok&=captureHud(m,config,L"docs/windshield.png");
+    ok&=captureCooling(m,config);
+    ok&=captureAdapter(m,config);
+    ok&=captureStacks();
     ok&=captureMusic(m,config);
     // Never include the owner's hardware inventory in public examples.
     m.sample.info={L"x64",{{L"OS",L"Windows 11 25H2"},{L"RES",L"2560 × 1440"},

@@ -77,11 +77,14 @@ bool loadConfig(const wstring& path, Config& c){
     c.mask=integer("readings",c.mask,1,(1<<Count)-1);
     // Upgrade the former default selection without expanding a custom selection.
     auto savedCount=num(obj,"readingCount",0);
-    if(savedCount<=SystemInfo && c.mask==(defaults & ~(bit(SystemInfo)|bit(Weekly)|bit(Aircraft)|bit(Satellites)|bit(LocalDate))))c.mask|=bit(SystemInfo);
+    if(savedCount<=SystemInfo && c.mask==(defaults & (bit(SystemInfo)-1)))c.mask|=bit(SystemInfo);
     if(savedCount<=Weekly && c.on(Weather))c.mask|=bit(Weekly);
     if(savedCount<=Aircraft)c.mask|=bit(Aircraft);
     if(savedCount<=Satellites && c.on(Aircraft))c.mask|=bit(Satellites);
     if(savedCount<=LocalDate && (c.on(Clock)||c.on(Uptime)))c.mask|=bit(LocalDate);
+    if(savedCount<=Temperatures && (c.on(Cpu)||c.on(Gpu)||c.on(Disk)))c.mask|=bit(Temperatures)|bit(Fans);
+    if(savedCount<=Adapter && (c.on(Rx)||c.on(Tx)))c.mask|=bit(Adapter);
+    flag("publicIp",c.publicIp);
     c.color=integer("primaryBGR",c.color,0,0xffffff);
     c.brightness=integer("brightness",100,20,100);
     c.corner=integer("corner",0,0,3);
@@ -130,6 +133,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["launches"]=Json(c.launches);obj["spaceXOnly"]=Json(c.spaceXOnly);
     obj["hideEmptyLaunches"]=Json(c.hideEmptyLaunches);obj["launchRadius"]=Json(double(c.launchRadius));
     obj["graph"]=Json(c.graph);obj["meter"]=Json(c.meter);obj["fahrenheit"]=Json(c.fahrenheit);
+    obj["publicIp"]=Json(c.publicIp);
     obj["name"]=Json(utf8(c.place.name));obj["latitude"]=Json(c.place.lat);obj["longitude"]=Json(c.place.lon);
     obj["region"]=Json(utf8(c.place.region));
     obj["hideStarlink"]=Json(c.hideStarlink);
@@ -288,6 +292,9 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     }
     return {};
 }
+wstring fetchAddress(bool ipv6){
+    return parseAddress(download(ipv6?L"api6.ipify.org":L"api.ipify.org",L"/"),ipv6);
+}
 std::string fetchOrbits(){
     return download(L"celestrak.org",L"/NORAD/elements/gp.php?GROUP=active&FORMAT=csv");
 }
@@ -402,7 +409,7 @@ void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc){
     if(!c.on(Weather)||age>=2*WeatherCache::hour)return;
     r.title=L"WEATHER";r.shortName=L"WX";
     r.value=c.degrees(data.temp);r.digits=std::to_wstring(int(r.value));
-    r.unit=c.fahrenheit?L"°F":L"°C";
+    r.unit=c.temperatureUnit();
     r.detail=data.sky;
     if(age>=WeatherCache::hour)r.detail=format(c.tr(L"OLD %llum"),age/60);
     r.note=format(L"%d° / %d°",c.degrees(data.low),c.degrees(data.high));
