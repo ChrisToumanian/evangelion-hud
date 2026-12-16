@@ -12,7 +12,7 @@ The portable app uses **Windshield**. Its large instrument remains readable at a
 
 ## Readings and ideas for future versions
 
-**First run** includes a fixed local clock, uptime, CPU load, memory, local volumes, network traffic and a single history graph. Weather starts in Tokyo with the city name, temperature in °C, sky conditions, daily low and high, and rain probability. Settings has switches for additional readings including battery status and a nearby launch schedule with its own location.
+**First run** enables every reading except battery status. Weather and nearby rocket launches both start in Tokyo and use independent locations. The Readings tab has switches for both feeds. Weather shows the city name, temperature in °C, sky conditions, daily low and high, and rain probability.
 
 The table below is a list of candidates for future versions, including ways to extend existing readings. The suggested refresh intervals still need benchmarking.
 

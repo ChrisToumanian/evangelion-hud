@@ -1,6 +1,6 @@
 # Evangelion HUD
 
-Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, weather and optional rocket launch countdowns on a transparent grid. The HUD stays behind your windows. Individual readings move at a pace you choose while the clock stays put.
+Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, weather and nearby rocket launch countdowns on a transparent grid. The HUD stays behind your windows. Individual readings move at a pace you choose while the clock stays put.
 
 [Quick start](#start-here) · [Nearby launches](#nearby-launches) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting)
 
@@ -51,9 +51,11 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 
 ### Readings
 
-Turn switches on to include readings in the rotation. An orange switch is on. Keep at least one reading enabled. The clock and uptime have reserved positions along the bottom.
+**Every reading except Battery starts on**, including weather and rocket launches. An orange switch is on. Existing installations keep their saved choices. The clock and uptime have reserved positions along the bottom.
 
-![Readings settings with separate switches for twelve readings, the segmented meter and the history graph](docs/readings.png)
+Use **Readings → Rocket launches** to show or hide the launch strip. **Launches → Show nearby launches** controls the same setting. Weather works the same way. Keep at least one system or weather reading enabled.
+
+![Readings with Weather and Rocket launches enabled and Battery off](docs/readings.png)
 
 | Reading | What it shows |
 | --- | --- |
@@ -86,7 +88,7 @@ The HUD refreshes the forecast about every 20 minutes. If a refresh fails, it re
 
 ### Nearby launches
 
-The launch tracker is off by default. You can track launches near Los Angeles while keeping the weather set to Tokyo.
+The launch tracker starts on, centered on Tokyo. The strip stays hidden when no launches match. You can track launches near Los Angeles while keeping the weather set to Tokyo.
 
 1. Open **Settings → Launches**, enter a city or ZIP code, click **Search** and select a match. This turns on **Show nearby launches**. If you're upgrading, the launch location starts with your saved weather city. The two locations save independently.
 2. Choose a **Search radius** from 100 to 2,000 miles. The default covers all providers within **500 miles**. Turn on **SpaceX only** to narrow the results.
@@ -113,7 +115,7 @@ The feed refreshes hourly. A last-minute delay may reach the HUD after the count
 
 Weather is enabled on first run. [Open-Meteo](https://open-meteo.com/) receives the selected city's coordinates for forecasts and the text you explicitly search for. The app does not look up your physical location or send system readings. Turn off **Show local weather** to stop automatic forecast requests.
 
-When enabled, the tracker requests one page of up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) each hour. Both location searches use Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
+The tracker requests up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) at startup and hourly while enabled. Turn off **Rocket launches** to stop these requests. Both location searches use Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
 
 ## Tray shortcuts
 

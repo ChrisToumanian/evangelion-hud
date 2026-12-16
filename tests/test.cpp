@@ -31,6 +31,7 @@ static int testLaunches(){
     CHECK(tr.refreshAt==3600100);
     Config c;
     c.launchPlace={L"Example",0,0};
+    c.launches=false;
     CHECK(!tr.display(c,100,t-601,true,false).visible());
     c.launches=true;
     auto first=tr.display(c,100,t-900,true,false);
@@ -114,12 +115,19 @@ int main(int argc,char** argv){
     CHECK(testLaunches()==0 && testDrivesAndRates()==0);
     std::cout<<"Launch filtering, countdowns, alerts, drive rotation and network digits passed."<<std::endl;
     Config c;
-    CHECK(!c.launches && !c.spaceXOnly && c.launchRadius==500 && c.hideEmptyLaunches);
+    CHECK(c.launches && !c.spaceXOnly && c.launchRadius==500 && c.hideEmptyLaunches);
+    for(int i=0;i<Count;i++)CHECK(c.on(Metric(i))==(i!=Battery));
     c.launches=true;c.spaceXOnly=true;c.launchRadius=750;c.hideEmptyLaunches=false;
     c.launchPlace={L"Orlando",28.54,-81.38,L", Florida, US"};
     CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
     CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
+    {
+        Config custom,restored;
+        custom.launches=false;custom.mask=bit(Battery)|bit(Cpu);
+        CHECK(saveConfig(path,custom) && loadConfig(path,restored));
+        CHECK(!restored.launches && restored.mask==custom.mask);
+    }
     CHECK(c.language==Language::English && c.decorativeJapanese);
     CHECK(languageFromCode(L"unsupported")==Language::English);
     for(auto& locale:locales){

@@ -199,9 +199,11 @@ void Settings::build(){
     }else if(tab==1){
         text(tr(L"Choose which readings can appear in the grid."),20,73,420);
         for(int i=0;i<Weather;i++)button(MetricStart+i,tr(names[i]),20+215*(i%2),104+44*(i/2),205);
-        button(Meter,tr(L"Segment meter"),20,376,205);
-        button(Graph,tr(L"History graph"),235,376,205);
-        text(L"",20,420,426,22,Warning);
+        button(MetricStart+Weather,tr(L"Weather"),20,368,205);
+        button(TrackLaunches,tr(L"Rocket launches"),235,368,205);
+        button(Meter,tr(L"Segment meter"),20,420,205);
+        button(Graph,tr(L"History graph"),235,420,205);
+        text(L"",20,464,426,22,Warning);
     }else if(tab==2){
         button(MetricStart+Weather,tr(L"Show local weather"),20,71,420);
         text(tr(L"Current location"),20,126,155);
@@ -337,7 +339,7 @@ void Settings::action(int id,int code){
         case Meter:cfg->meter=!cfg->meter;break;
         case Graph:cfg->graph=!cfg->graph;break;
         case Imperial:cfg->fahrenheit=!cfg->fahrenheit;break;
-        case TrackLaunches:lookup.notice.clear();cfg->launches=!cfg->launches;break;
+        case TrackLaunches:searches[1].notice.clear();cfg->launches=!cfg->launches;break;
         case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
         case HideEmpty:cfg->hideEmptyLaunches=!cfg->hideEmptyLaunches;break;
         case Search:

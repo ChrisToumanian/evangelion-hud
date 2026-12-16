@@ -28,7 +28,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, Count };
 constexpr unsigned bit(Metric m) { return 1u << m; }
-constexpr unsigned defaults = bit(Cpu)|bit(Ram)|bit(Disk)|bit(Rx)|bit(Tx)|bit(Clock)|bit(Uptime);
+constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
 constexpr int scales[]{75,90,100,110,125,130,150,175,200};
 constexpr int defaultScale=125; // 400 logical pixels at the default size.
@@ -65,13 +65,13 @@ struct Config {
     const Locale& locale() const {return locales[size_t(language)];}
     const wchar_t* tr(const wchar_t* key) const;
     wstring tr(const wstring& key) const {return tr(key.c_str());}
-    unsigned mask=defaults|bit(Weather);
+    unsigned mask=defaults;
     COLORREF color=orange;
     int brightness=100, corner=0, scale=defaultScale, margin=20;
     int switchSeconds=defaultSwitchSeconds;
     bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
     bool behindIcons=false;
-    bool launches=false, spaceXOnly=false, hideEmptyLaunches=true;
+    bool launches=true, spaceXOnly=false, hideEmptyLaunches=true;
     int launchRadius=500;
     bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;

@@ -122,6 +122,7 @@ constexpr Row strings[]{
     {L"RX / DOWN",L"RX / 受信",L"RX / 수신",L"RX / 接收",L"RX / BAJADA",L"RX / EMPFANG",L"RX / ENTRÉE"},
     {L"Readings",L"計測項目",L"측정 항목",L"读数",L"Lecturas",L"Messwerte",L"Mesures"},
     {L"Reset",L"初期化",L"초기화",L"重置",L"Restaurar",L"Standard",L"Défaut"},
+    {L"Rocket launches",L"ロケット打ち上げ",L"로켓 발사",L"火箭发射",L"Lanzamientos",L"Raketenstarts",L"Tirs de fusées"},
     {L"S&how HUD",L"HUD を表示(&D)",L"HUD 표시(&D)",L"显示 HUD(&D)",L"&Mostrar HUD",L"HUD ein&blenden",L"&Montrer le HUD"},
     {L"SCHEDULE OFFLINE",L"予定を取得できません",L"일정 오프라인",L"计划暂不可用",L"SIN CONEXIÓN",L"STARTPLAN OFFLINE",L"CALENDRIER HORS LIGNE"},
     {L"SEND",L"送信",L"송신",L"发送",L"ENVIAR",L"SENDEN",L"ENVOI"},
