@@ -387,11 +387,6 @@ struct App {
     void preview(Metric id){
         if(!extra(id)||!config.on(id))return;
         if(hidden)showHud();
-        if(!inMode(config.mode,id)){
-            config.mode=AllMode;
-            change();
-            if(settings.window)settings.build();
-        }
         board.show(model,id,GetTickCount64());
         update();
     }
@@ -609,12 +604,12 @@ struct App {
         // Open after the tray menu has released focus and its message loop has unwound.
         if(cmd==SettingsItem)PostMessageW(host,menuEvent,SettingsItem,0);
         else if(cmd==Quit)DestroyWindow(host);
-        else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.mode=Mode(cmd-ModeFirst);change();if(settings.window)settings.build();}
+        else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.selectMode(Mode(cmd-ModeFirst));change();if(settings.window)settings.build();}
         else if(cmd>100+Count && cmd<100+EndMetric)preview(Metric(cmd-100));
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.4.2\n";
+            wstring credits=L"Evangelion HUD   /   1.5.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
@@ -626,7 +621,7 @@ struct App {
             credits+=config.tr(L"Public IP");credits+=L"  ·  ipify.org\n";
             credits+=L"Astronomy Engine  ·  Don Cross  ·  github.com/cosinekitty/astronomy\n";
             credits+=L"HearHam  ·  OurAirports  ·  GeoNames CC BY 4.0  ·  Natural Earth\n";
-            credits+=L"NOAA  ·  NASA  ·  USGS  ·  RainViewer  ·  CAMS / Open-Meteo\n";
+            credits+=L"NOAA  ·  NASA  ·  USGS  ·  NIFC WFIGS  ·  RainViewer  ·  CAMS / Open-Meteo\n";
             credits+=L"TeleGeography  ·  submarinecablemap.com  ·  IODA  ·  CAISO\n";
             credits+=L"Additional sources and licenses in INSTRUMENTS.md\n";
             credits+=L"Open Waters AIS  ·  openwaters.io/ais/  ·  Data: AISHub contributors  ·  www.aishub.net\n";
@@ -644,7 +639,7 @@ struct App {
             model.layout.settle(GetTickCount64());draw();
         }else if(cmd==ShowInfo||cmd==ShowWeek||cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine){
             auto target=cmd==ShowMarine?Marine:cmd==ShowSat?Satellites:cmd==ShowAir?Aircraft:cmd==ShowWeek?Weekly:SystemInfo;
-            if(!inMode(config.mode,target)){config.mode=AllMode;change();if(settings.window)settings.build();}
+            if(!config.on(target))return;
             board.requested=Count;
             if(hidden)showHud();
             if(cmd==ShowMarine)model.showMarine(GetTickCount64());

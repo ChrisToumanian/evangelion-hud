@@ -14,15 +14,19 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.4.2](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.4.2)** · [Settings](#general) now has smoother buttons, switches and sliders. The orange track shows each slider’s value, and a focus ring marks the handle when you use the keyboard.
+**New in [v1.5.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.5.0)** · Track reported US wildfires and containment, see color-coded air quality, and save a different mix of readings for each [operating mode](INSTRUMENTS.md#operating-modes).
 
 ## Choose what rotates
 
-**Auto** rotates through everything you enable. Each of the ten other [operating modes](INSTRUMENTS.md#operating-modes) matches one [Readings category](READINGS.md). **Traffic** shows ships and aircraft. **Local** includes trains and roads. To build a custom rotation, choose **Auto** in **Settings → Readings**, click **Clear all** and enable the readings you want.
+In **Settings → Readings**, each of the ten named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Each named mode remembers your switches across restarts. Returning to **Auto** turns every reading on, including optional inputs.
 
-The [instrument guide](INSTRUMENTS.md) covers 69 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+The [instrument guide](INSTRUMENTS.md) covers 70 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
-Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu. **Operating mode** narrows the rotation without clearing your choices.
+Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu.
+
+**Environment** has separate switches for satellite **Fire hotspots** and **Active fires**. The [active fire map](INSTRUMENTS.md#environment) shows nearby US incidents, acreage, reported containment and update times. **Air quality** adds a color-coded US AQI label. The examples below use simulated reports.
+
+![Simulated wildfire with red caution frame and containment](docs/fire-alert.png) ![Simulated air quality reading with green Good label](docs/air-good.png)
 
 ![Moon phase, local earthquakes, amateur repeaters, day and night, solar activity and airports](docs/instrument-preview.png)
 
@@ -32,7 +36,7 @@ Select **Instruments → Space → Deep Space Network** from the tray menu to se
 
 ![A NASA DSN snapshot showing ACE and the DSS26 antenna at Goldstone](docs/dsn.png)
 
-The HUD checks [NASA DSN Now](https://eyes.nasa.gov/apps/dsn-now/) every five minutes while enabled in **Auto** or **Space**. The card cycles through contacts from that snapshot every four seconds. A history graph appears under the signal meter after the same link reports power twice.
+The HUD checks [NASA DSN Now](https://eyes.nasa.gov/apps/dsn-now/) every five minutes while enabled. The card cycles through contacts from that snapshot every four seconds. A history graph appears under the signal meter after the same link reports power twice.
 
 ### Planets
 
@@ -54,7 +58,7 @@ The two examples use predicted positions at different times. **PJ** gives the ne
 
 ## Adaptive layout
 
-The HUD closes up empty rows automatically. Only enabled readings take up space. In Auto and Time and place, the optional footer sits below the last reading. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
+The HUD closes up empty rows automatically. Only enabled readings take up space. The optional footer sits below the last reading. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
 
 Both examples use **2×2** in **Settings → General**. Traffic fits two maps into one row. Space uses both rows for four instruments. The previews use sample data.
 
@@ -141,13 +145,13 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 **The original Readings switches start on except Battery**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
-The footer is available in **Auto** and **Time and place**. To hide it, turn off **Date**, **Local clock** (or **UTC clock**) and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
+You can add the footer to any mode. To hide it, turn off **Date**, **Local clock** (or **UTC clock**) and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
 
 **Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus.
 
-**Clear all** above the category list switches off readings in every category. The HUD goes transparent and stays in the tray. Enable just the readings you want, or click **Turn all on** to enable everything, including optional readings such as public IP, process names, audio spectrum and network latency. Both actions save automatically and preserve your mode, location, map options and filters.
+**Clear all** above the category list switches off every reading in the current mode. The HUD goes transparent and stays in the tray. Enable just the readings you want, or click **Turn all on** to enable everything, including optional readings such as public IP, process names, audio spectrum and network latency. Both actions save automatically and preserve your mode, location, map options and filters.
 
-Choose an [operating mode](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. Switching modes preserves your individual switches. Return to **Auto** to combine readings from different categories.
+Choose an [operating mode](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. Switches show the active selection. Map options and filters are dimmed while the corresponding reading is off.
 
 Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and footer controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
 
@@ -327,7 +331,7 @@ The feed refreshes hourly. A last-minute delay may reach the HUD after the count
 
 ### Network and privacy
 
-The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). Audio spectrum, top processes, latency probes, local inference, APRS, UPS and battery health are opt-in.
+The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). Audio spectrum, top processes, latency probes, local inference, APRS, UPS and battery health start off. Selecting their category mode, returning to **Auto** or choosing **Turn all on** can enable these readings.
 
 **Network adapter** and **Public IP** start on. The HUD requests a plain-text IP address from [ipify](https://www.ipify.org/) over HTTPS when a route is available. It refreshes every 30 minutes, retries after five minutes on failure and checks again when the adapter or local address changes. The request contains no adapter name, local IP or sensor data. Addresses stay in memory and the HUD never writes them to its settings file.
 

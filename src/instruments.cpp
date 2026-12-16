@@ -30,16 +30,32 @@ void Config::setAllReadings(bool on){
     if(on)for(const auto& ch:channels)enabled.set(ch.id);
     launches=nowPlaying=graph=meter=publicIp=on;
 }
-Config Config::active() const{
-    Config result=*this;
-    if(mode!=AllMode){
-        for(int i=0;i<Count;i++)if(!inMode(mode,Metric(i)))result.mask&=~bit(Metric(i));
-        for(auto& ch:channels)if(!inMode(mode,ch.id))result.enabled.reset(ch.id);
-        if(mode!=SpaceMode)result.launches=result.satelliteMap=false;
-        if(mode!=SystemMode)result.nowPlaying=result.graph=result.meter=false;
-        if(mode!=TrafficMode)result.aircraftMap=result.marineMap=false;
-        if(mode!=NetworkMode)result.publicIp=false;
+void Config::limitToCategory(){
+    if(mode==AllMode)return;
+    for(int i=0;i<Count;i++)if(!inMode(mode,Metric(i)))mask&=~bit(Metric(i));
+    for(auto& ch:channels)if(!inMode(mode,ch.id))enabled.reset(ch.id);
+    if(mode!=SpaceMode)launches=false;
+    if(mode!=SystemMode)nowPlaying=graph=meter=false;
+    if(mode!=NetworkMode)publicIp=false;
+}
+void Config::selectMode(Mode next){
+    if(next<AllMode || next>=ModeCount || next==mode)return;
+    if(mode!=AllMode)customModes[mode]=static_cast<const ReadingSelection&>(*this);
+    mode=next;
+    if(mode!=AllMode && customModes[mode]){
+        static_cast<ReadingSelection&>(*this)=*customModes[mode];
+    }else{
+        setAllReadings(true);
+        limitToCategory();
     }
+}
+Config Config::active() const{
+    // Switches are the actual selection. The category only seeds a new mode.
+    Config result=*this;
+    if(!on(Satellites))result.satelliteMap=false;
+    if(!on(Aircraft))result.aircraftMap=false;
+    if(!on(Marine))result.marineMap=false;
+    if(!on(Adapter))result.publicIp=false;
     return result;
 }
 wstring fromBytes(string_view s){
@@ -64,14 +80,28 @@ void Instrument::add(wstring key,wstring value,wstring u){
     if(!value.empty() && fields.size()<4)fields.push_back({std::move(key),std::move(value),std::move(u)});
 }
 void Instrument::nearby(const Place& p,Contact v,size_t limit,double radius){
-    if(!(std::abs(v.lat)<=90 && std::abs(v.lon)<=180) || v.name.empty())return;
+    if(!limit || !(std::abs(v.lat)<=90 && std::abs(v.lon)<=180) || v.name.empty())return;
+    // A closer routine report must not displace a warning from a full map.
+    auto first=[](const Contact& a,const Contact& b){
+        if(bool(a.cautionUntil)!=bool(b.cautionUntil))return a.cautionUntil!=0;
+        return a.miles<b.miles;
+    };
     v.miles=distanceMiles(p.lat,p.lon,v.lat,v.lon);
-    if(!std::isfinite(v.miles) || v.miles>radius || (points.size()==limit && v.miles>=points.back().miles))return;
+    if(!std::isfinite(v.miles) || v.miles>radius || (points.size()==limit && !first(v,points.back())))return;
     v.bearing=bearingTo(p,v.lat,v.lon);
-    auto pos=std::upper_bound(points.begin(),points.end(),v.miles,[](double d,const Contact& item){return d<item.miles;});
+    auto pos=std::upper_bound(points.begin(),points.end(),v,first);
     points.insert(pos,std::move(v));
     if(points.size()>limit)points.pop_back();
     kind=Map;
+}
+const wchar_t* Instrument::airCategory() const{
+    if(aqi<0)return L"";
+    if(aqi<=50)return L"GOOD";
+    if(aqi<=100)return L"MODERATE";
+    if(aqi<=150)return L"SENSITIVE GROUPS";
+    if(aqi<=200)return L"UNHEALTHY";
+    if(aqi<=300)return L"VERY UNHEALTHY";
+    return L"HAZARDOUS";
 }
 size_t Instrument::pick(Tick utc) const{
     const size_t count=links.empty()?points.size():links.size();
@@ -165,9 +195,13 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
         for(auto& spec:channels)if(spec.feed==feed && (c.on(spec.id) || feed!=Zulu)){
             Metric id=spec.id;
             auto found=result.find(id);
+            if(found!=result.end() && found->second.offline){
+                notices[id]=c.tr(found->second.headline);
+                views.erase(id);continue;
+            }
             if(found==result.end() || found->second.empty()){
                 notices[id]=c.tr(id==Iss?L"No visible pass":id==TrainsSky?L"No group pass":L"No reports");
-                if(!views.count(id) || views[id].offline || id==Alerts || id==Lightning || id==Dsn)views.erase(id);
+                if(!views.count(id) || views[id].offline || id==Alerts || id==Lightning || id==Wildfires || id==Dsn)views.erase(id);
                 continue;
             }
             auto& v=found->second;

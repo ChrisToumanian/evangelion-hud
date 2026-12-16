@@ -260,6 +260,46 @@ void fires(Series& out,Load get,const Place& p,Tick utc){
         v.event=L"VIIRS "+v.points[0].subtitle;v.alertUntil=v.points[0].utc+10800;
     }
 }
+void wildfires(Series& out,Load get,const Place& p,Tick utc){
+    // WFIGS reports points of origin, not fire perimeters. Filter the national
+    // feed locally so the request doesn't need the user's coordinates.
+    auto root=json(get(L"services3.arcgis.com",
+        L"/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query"
+        L"?f=json&where=IncidentTypeCategory%3D%27WF%27%20AND%20FireOutDateTime%20IS%20NULL"
+        L"%20AND%20ControlDateTime%20IS%20NULL%20AND%20ContainmentDateTime%20IS%20NULL"
+        L"&outFields=IncidentName,IncidentTypeCategory,IncidentSize,PercentContained,POOState,"
+        L"ModifiedOnDateTime_dt,FireDiscoveryDateTime&returnGeometry=true&outSR=4326"));
+    auto& truncated=at(root,"exceededTransferLimit");
+    auto& v=out[Wildfires];
+    if(!at(root,"features").is<Arr>() || (truncated.is<bool>() && truncated.get<bool>())){
+        v.offline=true;v.headline=L"Feed unavailable";return;
+    }
+    for(auto& f:arr(at(root,"features"))){
+        auto& a=at(f,"attributes");auto& geo=at(f,"geometry");
+        Contact pt;
+        pt.lat=num(geo,"y");pt.lon=num(geo,"x");
+        pt.utc=epoch(num(a,"ModifiedOnDateTime_dt")/1000);
+        if(str(a,"IncidentTypeCategory")!=L"WF" || !recent(pt.utc,utc,14*86400))continue;
+        double acres=num(a,"IncidentSize"),contained=num(a,"PercentContained");
+        if(contained==100)continue;
+        pt.name=str(a,"IncidentName");
+        auto state=str(a,"POOState");
+        pt.subtitle=L"NIFC";
+        if(state.size()==5 && state.rfind(L"US-",0)==0)pt.subtitle+=L" / "+state.substr(3);
+        if(pt.name.empty())pt.name=pt.subtitle;
+        put(pt,L"ACRES",!(acres>=0)?L"—":acres>0 && acres<.01?L"<0.01":digits(acres,acres<1?2:acres<100?1:0));
+        put(pt,L"CONTAINED",contained>=0 && contained<100?digits(contained)+L"%":L"—");
+        putTime(pt,L"UPDATED",pt.utc,true);
+        putTime(pt,L"DISCOVERED",epoch(num(a,"FireDiscoveryDateTime")/1000),true);
+        // A visual cue only. Unknown containment must never imply zero.
+        if(acres>=100 && contained>=0 && contained<50 && pt.utc+86400>utc &&
+           distanceMiles(p.lat,p.lon,pt.lat,pt.lon)<=25)pt.cautionUntil=pt.utc+86400;
+        v.nearby(p,std::move(pt),10,250);
+    }
+    if(!v.points.empty() && v.points.front().cautionUntil){
+        v.event=v.points.front().name;v.alertUntil=v.points.front().cautionUntil;
+    }
+}
 void lightning(Series& out,Load get,const Place& p,Tick utc){
     if(p.lon> -21||p.lat>59||p.lat< -59)return;
     auto data=json(get(L"api.wxalerts.org",L"/lightning/flashes?bbox="+Area(p,1.).box()+L"&minutes=30&limit=300"));
@@ -293,8 +333,10 @@ void air(Series& out,Load get,const Place& p,Tick utc){
         L"&current=us_aqi,pm2_5,pm10,ozone,carbon_monoxide,aerosol_optical_depth&timeformat=unixtime"));
     auto& a=at(root,"current");
     Tick t=epoch(num(a,"time"));
-    if(!recent(t,utc,10800) || !(num(a,"us_aqi")>=0))return;
-    auto& v=out[AirQuality];v.headline=digits(num(a,"us_aqi"));v.unit=L"US AQI";v.stamp=t;
+    double index=num(a,"us_aqi");
+    if(!recent(t,utc,10800) || !(index>=0 && index<=9999))return;
+    auto& v=out[AirQuality];v.aqi=int(std::round(index));v.warning=v.aqi>=151;
+    v.headline=std::to_wstring(v.aqi);v.unit=L"US AQI";v.stamp=t;
     v.caption=L"CAMS / Open-Meteo";
     v.add(L"PM2.5",digits(num(a,"pm2_5"),1),L"µg/m³");v.add(L"PM10",digits(num(a,"pm10"),1),L"µg/m³");
     v.add(L"OZONE",digits(num(a,"ozone"),1),L"µg/m³");v.add(L"CO",digits(num(a,"carbon_monoxide")),L"µg/m³");
@@ -654,6 +696,7 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     case Water:if(p.lon< -112 && p.lon> -127 && p.lat>30 && p.lat<44)infrastructure(out,id,get,p);break;
     case Broadcast:case Towers:infrastructure(out,id,get,p);break;
     case Fires:fires(out,get,p,utc);break;
+    case Wildfires:wildfires(out,get,p,utc);break;
     case Lightning:lightning(out,get,p,utc);break;
     case AirQuality:air(out,get,p,utc);break;
     case Radar:radar(out,get,p,utc);break;

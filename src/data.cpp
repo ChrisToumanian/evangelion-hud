@@ -53,10 +53,26 @@ wstring settingsPath(bool fallback){
     const wstring path(exe);
     return path.substr(0,path.find_last_of(L"\\/")+1)+L"EvangelionHUD.json";
 }
+// Use stable setting names in saved modes so inserting a new instrument
+// cannot move an old switch to a different reading.
+template<class F> static void modeSwitches(ReadingSelection& r,F visit){
+    for(int i=0;i<Count;i++){
+        auto flag=bit(Metric(i));
+        if(visit(utf8(names[i]),(r.mask&flag)!=0))r.mask|=flag;
+        else r.mask&=~flag;
+    }
+    for(auto& spec:channels)r.enabled[spec.id]=visit(utf8(spec.name),r.enabled[spec.id]);
+    r.launches=visit("launches",r.launches);
+    r.nowPlaying=visit("nowPlaying",r.nowPlaying);
+    r.meter=visit("meter",r.meter);
+    r.graph=visit("graph",r.graph);
+    r.publicIp=visit("publicIp",r.publicIp);
+}
 static bool loadObject(const wstring& path,Json& obj){
     FILE* f=_wfopen(path.c_str(),L"rb");
     if(!f)return false;
-    string bytes(32768,'\0');
+    // A configuration can include ten fully populated mode selections.
+    string bytes(65536,'\0');
     size_t n=fread(bytes.data(),1,bytes.size(),f);
     fclose(f);
     if(!n||n==bytes.size())return false;
@@ -133,7 +149,7 @@ bool loadConfig(const wstring& path, Config& c){
         const auto& flags=obj.get("instruments");
         // Respect a previous Clear all when upgrading from an earlier version.
         if(!c.mask && !c.graph && !c.meter && !c.launches && !c.nowPlaying){
-            c.enabled.reset(Dsn);c.enabled.reset(Juno);
+            c.enabled.reset(Dsn);c.enabled.reset(Juno);c.enabled.reset(Wildfires);
         }
         for(auto& spec:channels){
             const auto& v=spec.id==Zulu && !flags.get("24-hour clock").is<bool>()?
@@ -141,6 +157,17 @@ bool loadConfig(const wstring& path, Config& c){
             if(v.is<bool>())c.enabled[spec.id]=v.get<bool>();
         }
     }
+    c.customModes={};
+    const auto& profiles=obj.get("modeReadings");
+    if(profiles.is<picojson::object>()){
+        for(int i=1;i<ModeCount;++i){
+            auto& saved=profiles.get(std::to_string(modeIds[i]));
+            if(!saved.is<picojson::object>())continue;
+            modeSwitches(c.customModes[i].emplace(),[&](const string& key,bool){
+                const auto& v=saved.get(key);return v.is<bool>() && v.get<bool>();
+            });
+        }
+    }else c.limitToCategory(); // Older versions stored the unfiltered selection.
     // The original top-level weather location is now shared by all four
     // readings. Fall back to an older tracker location if it was missing.
     auto p=location(obj);
@@ -185,6 +212,17 @@ bool saveConfig(const wstring& path,const Config& c){
     picojson::object readings;
     for(auto& spec:channels)readings[utf8(spec.name)]=Json(bool(c.enabled[spec.id]));
     obj["instruments"]=Json(readings);
+    picojson::object profiles;
+    for(int i=1;i<ModeCount;++i)if(i!=c.mode && c.customModes[i]){
+        auto selection=*c.customModes[i];
+        picojson::object flags;
+        modeSwitches(selection,[&](const string& key,bool on){
+            if(on)flags[key]=Json(true);
+            return on;
+        });
+        profiles[std::to_string(modeIds[i])]=Json(flags);
+    }
+    obj["modeReadings"]=Json(profiles);
     return saveObject(path,obj);
 }
 

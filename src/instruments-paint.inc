@@ -44,7 +44,7 @@
         if(!v.points.empty()){
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
-        label(value,l.left()+3,261,108,14,v.warning?red:hot,false,L"Consolas",true);
+        label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
         if(!v.trace.empty())graph(v,129,236,l.right()-131,32);
         else{
             label(text,131,242,l.right()-134,12,mint,true,L"Bahnschrift",true);
@@ -220,14 +220,14 @@
         for(size_t k=1;k<=dots.size();++k){
             auto i=(focus+k)%dots.size();float x=dots[i].X,y=dots[i].Y;
             auto& pt=v.points[i];bool active=i==focus;
-            auto tint=active?mint:hot;
+            auto tint=pt.cautionUntil>model.viewUtc?red:active?mint:hot;
             if(l.focus==Quakes||l.focus==Lightning){
                 float age=pt.utc<model.viewUtc?float(model.viewUtc-pt.utc):0;
                 int alpha=255-int(170*std::min(1.f,age/(l.focus==Quakes?86400.f:1800.f)));
                 float r=l.focus==Quakes?float(std::clamp(1.4*pt.strength,1.8,8.)):2;
                 ring(x,y,r,faded(tint,BYTE(alpha)),1.1f);
                 if(active)ring(x,y,r+1+float(model.viewUtc%5)*1.9f,faded(tint,175-30*(model.viewUtc%5)));
-            }else if(l.focus==Fires || l.focus==Peaks || l.focus==Lookouts){
+            }else if(l.focus==Fires || l.focus==Wildfires || l.focus==Peaks || l.focus==Lookouts){
                 polygon({{x,y-3.2f},{x-3,y+2},{x+3,y+2}},tint);
             }else if(l.focus==Rail||l.focus==Road){
                 box(x-2,y-2,4,4,tint);
@@ -404,17 +404,24 @@
         auto found=model.instruments.find(l.focus);if(found==model.instruments.end())return;
         auto& v=found->second;
         auto focus=v.pick(model.viewUtc);
+        bool fireAlert=l.focus==Wildfires && v.caution(model.viewUtc);
         const auto* mono=L"Consolas";
-        bool local=v.kind==Instrument::Map || v.kind==Instrument::Precipitation ||
+        bool local=v.aqi>=0 || v.kind==Instrument::Map || v.kind==Instrument::Precipitation ||
                    v.kind==Instrument::Solar || v.kind==Instrument::Lunar;
         auto title=wstring(config.tr(channel(l.focus).name));
         for(auto& ch:title)ch=towupper(ch);
         float chip=std::clamp(22+title.size()*6.25f,68.f,126.f);
+        if(fireAlert){
+            box(1,1,186,163,faded(Color(200,10,10),28));
+            for(float x=chip+1;x<119;x+=6)
+                polygon({{x,21},{x+3,21},{x+7,11},{x+4,11}},red);
+        }
         polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
         bool dark=line.GetR()*3+line.GetG()*6+line.GetB()<850;
         label(title,11,16,chip-18,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        wstring right=local?config.place.name:v.warning?config.tr(L"CAUTION"):v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
-        label(right,chip,16,180-chip,11.7f,v.warning?red:ice,true,local?L"Segoe UI":mono,true);
+        bool caution=fireAlert || (v.warning && !local);
+        wstring right=caution?config.tr(L"CAUTION"):local?config.place.name:v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
+        label(right,chip,16,180-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
         auto line1=config.tr(v.caption),line2=config.tr(v.legend);
         if(v.showZone)line2=config.zoneLabel();
         auto row=[&](wstring a,wstring b,float y,bool active){
@@ -486,8 +493,12 @@
         }
         default:{
             center(config.tr(v.headline),v.unit.empty()?76:64,v.offline?17:v.headline.size()<=6?39:27,hot);
-            if(!v.unit.empty())center(v.unit,102,16,ice);
-            for(float x:{12.f,176.f})for(int k=0;k<5;++k)box(x-1,38+k*3,2,1.5f,mint);
+            if(v.aqi>=0){
+                center(v.unit,92,13,ice);
+                auto status=v.warning?red:v.aqi<=50?mint:v.aqi<=100?Color(255,218,88):Color(255,145,45);
+                center(config.tr(v.airCategory()),114,12.5f,status);
+            }else if(!v.unit.empty())center(v.unit,102,16,ice);
+            for(float x:{12.f,176.f})for(int k=0;k<5;++k)box(x-1,38+k*3,2,1.5f,v.aqi>=0?line:mint);
             break;
         }
         }
@@ -495,7 +506,7 @@
         if(!v.points.empty() && (v.kind==Instrument::Map || v.kind==Instrument::World)){
             auto& pt=v.points[focus];
             label(config.tr(pt.name),10,140,130,12.2f,hot,false,L"Bahnschrift",true);
-            label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140,140,39,10.5f,mint,true,mono);
+            label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140,140,39,10.5f,fireAlert?ice:mint,true,mono);
             auto dist=format(pt.miles<100?L"%.1f %ls":L"%.0f %ls",pt.miles,config.tr(L"MI"));
             auto desc=pt.description(config);
             if(l.focus==Cables)desc=v.caption;
@@ -508,6 +519,6 @@
             if(line1.empty())line1=channel(l.focus).source;
             if(line2.empty())line2=config.timeLabel(v.stamp);
             label(line1,9,147,100,11.6f,hot,false,L"Bahnschrift",true);
-            label(line2,109,147,70,11.8f,mint,true,mono,true);
+            label(line2,109,147,70,11.8f,v.aqi>=0?ice:mint,true,mono,true);
         }
     }

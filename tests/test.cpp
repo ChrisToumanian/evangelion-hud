@@ -69,7 +69,24 @@ static int testHiddenSettings(){
         for(int i=0;i<ModeCount;++i){
             CHECK(SendMessageW(mode,CB_SETCURSEL,i,0)==i);
             dialog.action(GetDlgCtrlID(mode),CBN_SELCHANGE);
-            CHECK(config.mode==i && config.mask==saved.mask && config.enabled==saved.enabled);
+            CHECK(config.mode==i);
+            if(i==AllMode)continue;
+            for(int j=0;j<Count;j++)
+                CHECK(dialog.checked(GetDlgCtrlID(reading(names[j])))==inMode(Mode(i),Metric(j)));
+            for(auto& ch:channels)
+                CHECK(dialog.checked(GetDlgCtrlID(reading(ch.name)))==inMode(Mode(i),ch.id));
+            if(i==TrafficMode){
+                SendMessageW(reading(channel(Moon).name),BM_CLICK,0,0);
+                CHECK(config.mode==TrafficMode && config.active().on(Moon));
+            }
+        }
+        for(Mode next:{TrafficMode,AllMode,TimeMode}){
+            SendMessageW(mode,CB_SETCURSEL,next,0);
+            dialog.action(GetDlgCtrlID(mode),CBN_SELCHANGE);
+            CHECK(dialog.checked(GetDlgCtrlID(reading(channel(Moon).name)))==(next!=TimeMode));
+            CHECK(config.on(Cpu)==(next==AllMode));
+            CHECK(dialog.checked(GetDlgCtrlID(reading(L"Flight map")))==(next!=TimeMode));
+            if(next==AllMode)CHECK(config.on(Latency) && config.on(Battery) && config.publicIp);
         }
         auto all=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Clear all");
         CHECK(all);
@@ -146,7 +163,9 @@ static int testHiddenSettings(){
         SendMessageW(toggle,BM_CLICK,0,0);
         CHECK(!config.on(Satellites));
         auto starlink=reading(L"Hide Starlink");
-        CHECK(starlink && !dialog.checked(GetDlgCtrlID(starlink)));
+        CHECK(starlink && !IsWindowEnabled(starlink) && !dialog.checked(GetDlgCtrlID(starlink)));
+        SendMessageW(toggle,BM_CLICK,0,0);
+        CHECK(config.on(Satellites) && IsWindowEnabled(starlink));
         SendMessageW(starlink,BM_CLICK,0,0);
         CHECK(config.hideStarlink);
         auto norad=reading(L"Hide NORAD-only satellites");
@@ -157,6 +176,8 @@ static int testHiddenSettings(){
         CHECK(config.hideNorad && !config.hideStarlink);
         SendMessageW(norad,BM_CLICK,0,0);
         CHECK(!config.hideNorad);
+        SendMessageW(toggle,BM_CLICK,0,0);
+        CHECK(!config.on(Satellites));
         auto tabMarine=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Marine");
         CHECK(tabMarine);
         SendMessageW(tabMarine,BM_CLICK,0,0);
@@ -1086,7 +1107,7 @@ static int testCompactLayout(){
     // row, including after a bar is removed from an independently moving stack.
     for(int cols=1;cols<=maxGrid;++cols)for(int rows=1;rows<=maxGrid;++rows){
         if(cols*rows==1)continue;
-        Config cfg;cfg.mode=TrafficMode;
+        Config cfg;cfg.selectMode(TrafficMode);
         Model m;
         auto& layout=m.layout;
         layout.grid=Grid{321,cols,rows};
@@ -1517,6 +1538,25 @@ int main(int argc,char** argv){
         selection.setAllReadings(true);
         CHECK(saveConfig(path,selection) && loadConfig(path,restored));
         CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
+        Config first;first.selectMode(TrafficMode);
+        first.enabled.set(Moon);first.mask&=~bit(Marine);first.mask|=bit(Clock);
+        first.selectMode(SpaceMode);first.mask|=bit(Cpu);
+        CHECK(saveConfig(path,first) && loadConfig(path,restored));
+        CHECK(restored.mode==SpaceMode && restored.on(Cpu) && restored.on(Dsn));
+        restored.selectMode(TrafficMode);
+        CHECK(restored.on(Moon) && restored.on(Aircraft) && !restored.on(Marine) && restored.footerEnabled());
+        restored.selectMode(AllMode);
+        CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
+        restored.selectMode(SpaceMode);
+        CHECK(restored.on(Cpu) && !restored.on(Marine) && restored.launches);
+        for(int i=1;i<ModeCount;i++){first.selectMode(Mode(i));first.setAllReadings(true);}
+        first.selectMode(AllMode);
+        CHECK(saveConfig(path,first) && loadConfig(path,restored));
+        for(int i=1;i<ModeCount;i++){
+            restored.selectMode(Mode(i));
+            CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
+            CHECK(restored.launches && restored.nowPlaying && restored.meter && restored.graph);
+        }
     }
     {
         Config custom,restored;

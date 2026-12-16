@@ -33,7 +33,7 @@ static int testInstruments(){
         {Aircraft,Marine},
         {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
         {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno},
-        {Weather,Weekly,Quakes,Fires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},
+        {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},
         {TotalQuakes,TotalPlanes,TotalSats,Outages,Cables,PowerGrid,Renewables,Water},
         {Rail,Road,Peaks,Lookouts,Snow,Pressure,Stations,Metar},
         {Clock,LocalDate,Uptime,Zulu,Julian,GpsWeek,Sidereal,Locator,Declination,Position,Antipode,WorldTime,EventLog}
@@ -41,7 +41,7 @@ static int testInstruments(){
     CHECK(categories.size()==ModeCount);
     Config all;all.setAllReadings(true);
     for(int i=0;i<ModeCount;++i){
-        all.mode=Mode(i);
+        all.selectMode(Mode(i));
         const auto selected=all.active();
         const auto& group=categories[i];
         for(int j=0;j<EndMetric;j++)if(j!=Count)
@@ -54,6 +54,54 @@ static int testInstruments(){
         CHECK(selected.aircraftMap==(i==AllMode||i==TrafficMode) && selected.aircraftMap==selected.marineMap);
     }
     CHECK(!c.on(Latency) && c.on(Dsn) && channel(Dsn).seconds==300);
+    {
+        static string feed;
+        auto mock=[](const wchar_t* host,const wstring& path)->string{
+            if(!wcscmp(host,L"services3.arcgis.com") && path.find(L"ContainmentDateTime%20IS%20NULL")!=wstring::npos &&
+               path.find(L"ControlDateTime%20IS%20NULL")!=wstring::npos && path.find(L"FireOutDateTime%20IS%20NULL")!=wstring::npos)return feed;
+            if(!wcscmp(host,L"air-quality-api.open-meteo.com"))return feed;
+            return {};
+        };
+        auto fire=[](double lat,string acres,string amount,string type="WF"){
+            return R"({"geometry":{"x":-118.243,"y":)"+std::to_string(lat)+
+                R"(},"attributes":{"IncidentName":"TEST","IncidentTypeCategory":")"+type+
+                R"(","ModifiedOnDateTime_dt":1797433951000,"IncidentSize":)"+acres+R"(,"PercentContained":)"+amount+"}}";
+        };
+        feed=R"({"features":[)"+fire(35,"400","0")+","+fire(34.15,"100","0")+","+
+             fire(34.16,"100","50")+","+fire(34.17,"700","null")+","+fire(34.18,"null","1")+","+
+             fire(34.19,"99","0")+","+fire(34.06,"700","100")+","+fire(34.06,"700","0","RX")+","+
+             fire(42,"700","0")+"]}";
+        auto data=getViews(Wildfires,c,time,mock);
+        CHECK(data.count(Wildfires) && data.at(Wildfires).points.size()==6);
+        auto& view=data.at(Wildfires);view.stamp=time;
+        CHECK(view.points[0].fields[0].value==L"100" && view.points[0].fields[1].value==L"0%");
+        CHECK(view.points[2].fields[1].value==L"—" && view.points[3].fields[0].value==L"—");
+        CHECK(view.caution(time) && !view.caution(time+86400) && !view.event.empty());
+        for(int i=1;i<=5;i++)CHECK(!view.caution(time+4*i));
+        CHECK(getViews(Wildfires,c,time+15*86400,mock).empty());
+        feed=R"({"features":[)";
+        for(int i=11;i>=0;--i)feed+=fire(34.06+i*.01,"0.01","0")+(i?",":"]}");
+        auto many=getViews(Wildfires,c,time,mock);
+        CHECK(many.at(Wildfires).points.size()==10 && many.at(Wildfires).points[0].fields[0].value==L"0.01");
+        feed.insert(feed.size()-2,","+fire(34.25,"300","10"));
+        many=getViews(Wildfires,c,time,mock);
+        CHECK(many.at(Wildfires).points.size()==10 && many.at(Wildfires).points.front().cautionUntil>time);
+        feed.insert(1,R"("exceededTransferLimit":true,)");
+        CHECK(getViews(Wildfires,c,time,mock).at(Wildfires).offline);
+        feed=R"({"features":[]})";CHECK(getViews(Wildfires,c,time,mock).empty());
+        feed="network failure";CHECK(getViews(Wildfires,c,time,mock).at(Wildfires).offline);
+        feed=R"({"features":[)"+fire(34.08,"1","0")+","+fire(34.12,"300","1")+"]}";
+        CHECK(getViews(Wildfires,c,time,mock).at(Wildfires).points.front().cautionUntil>time);
+        for(int index:{-1,0,50,51,100,101,150,151,200,201,300,301}){
+            feed=R"({"current":{"time":1797433951,"us_aqi":)"+std::to_string(index)+"}}";
+            auto quality=getViews(AirQuality,c,time,mock);
+            if(index<0){CHECK(quality.empty());continue;}
+            auto& air=quality.at(AirQuality);
+            CHECK(air.aqi==index && air.warning==(index>=151));
+            CHECK(wstring(air.airCategory())==(index<=50?L"GOOD":index<=100?L"MODERATE":index<=150?L"SENSITIVE GROUPS":
+                 index<=200?L"UNHEALTHY":index<=300?L"VERY UNHEALTHY":L"HAZARDOUS"));
+        }
+    }
     Config utc;utc.useUtc=true;
     auto instant=parseLaunchTime(L"2026-01-01T00:15:00Z");
     CHECK(!c.useUtc && utc.timeLabel(instant,true)==L"01/01 00:15Z");
@@ -95,8 +143,7 @@ static int testInstruments(){
         // Finish an in-flight Space request in a different mode. Returning to
         // Space and switching time zones should both reuse the same sample.
         Model live;
-        Config prefs;prefs.setAllReadings(false);prefs.enabled.set(Dsn);
-        prefs.mode=SystemMode;
+        Config prefs;prefs.selectMode(SystemMode);prefs.setAllReadings(false);
         Instruments worker;Settings settings;
         worker.update(live,prefs.active(),settings,1000,L"");
         auto stamp=utcSeconds();auto snapshot=card;snapshot.stamp=stamp;
@@ -107,7 +154,8 @@ static int testInstruments(){
         worker.update(live,prefs.active(),settings,1100,L"");
         live.update(prefs.active(),{},1100);
         CHECK(!live.layout.shows(Dsn));
-        prefs.mode=SpaceMode;worker.show(live,Dsn,1200);
+        prefs.selectMode(SpaceMode);prefs.setAllReadings(false);prefs.enabled.set(Dsn);
+        worker.show(live,Dsn,1200);
         worker.update(live,prefs.active(),settings,1200,L"");
         live.update(prefs.active(),{},1200);
         CHECK(live.layout.shows(Dsn) && live.layout.details.size()==4);

@@ -30,7 +30,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
 // Auto followed by the Readings categories in their display order.
@@ -55,6 +55,7 @@ inline constexpr Channel channels[]{
     {SpaceWx,L"Solar activity",SpaceWx,SpaceGroup,L"NOAA SWPC",900},
     {Quakes,L"Earthquakes",Quakes,EarthGroup,L"USGS • 24H",300},
     {Fires,L"Fire hotspots",Fires,EarthGroup,L"NASA FIRMS",3600},
+    {Wildfires,L"Active fires",Wildfires,EarthGroup,L"NIFC • WFIGS",1800},
     {Lightning,L"Lightning",Lightning,EarthGroup,L"WxAlerts • GLM",300},
     {AirQuality,L"Air quality",AirQuality,EarthGroup,L"CAMS / Open-Meteo",3600},
     {Radar,L"Weather radar",Radar,EarthGroup,L"RainViewer",900},
@@ -151,15 +152,21 @@ struct Place {
         return !name.empty() && std::abs(lat)<=90 && std::abs(lon)<=180;
     }
 };
-struct Config {
+struct ReadingSelection {
+    unsigned mask=defaults;
+    Channels enabled=defaultChannels();
+    bool graph=true,meter=true,launches=true,nowPlaying=true,publicIp=true;
+};
+struct Config : ReadingSelection {
     Language language=Language::English;
     bool decorativeJapanese=true;
     const Locale& locale() const {return locales[size_t(language)];}
     const wchar_t* tr(const wchar_t* key) const;
     wstring tr(const wstring& key) const {return tr(key.c_str());}
-    unsigned mask=defaults;
-    Channels enabled=defaultChannels();
     Mode mode=AllMode;
+    std::array<std::optional<ReadingSelection>,ModeCount> customModes{};
+    void selectMode(Mode next);
+    void limitToCategory();
     bool tones=false,priority=true,useUtc=false;
     SYSTEMTIME displayTime(Tick utc) const;
     wstring timeLabel(Tick utc,bool date=false) const;
@@ -172,9 +179,9 @@ struct Config {
     int brightness=100, corner=0, scale=defaultScale, margin=20;
     int columns=1, rows=1;
     int switchSeconds=defaultSwitchSeconds;
-    bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
+    bool shuffle=true, animate=true, passthrough=true, fahrenheit=false;
     bool behindIcons=false;
-    bool launches=true, spaceXOnly=false, hideEmptyLaunches=true, nowPlaying=true;
+    bool spaceXOnly=false, hideEmptyLaunches=true;
     int launchRadius=500;
     bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
@@ -182,8 +189,7 @@ struct Config {
     bool hideStarlink=false,hideNorad=false;
     bool aircraftMap=true,satelliteMap=true;
     bool marineMap=true,hideStationary=false;
-    bool publicIp=true;
-    bool footerEnabled() const {return (mode==AllMode || mode==TimeMode) && (on(LocalDate)||on(Clock)||on(Uptime));}
+    bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return extra(m)?enabled[m]:(mask & bit(m))!=0; }
     bool wantsWeather() const { return on(Weather)||on(Weekly); }
     int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
@@ -455,7 +461,7 @@ struct Contact {
     wstring name,subtitle;
     vector<FieldValue> fields;
     double miles=0,bearing=0,lat=0,lon=0,strength=0;
-    Tick utc=0,subtitleAt=0;
+    Tick utc=0,subtitleAt=0,cautionUntil=0;
     bool withDate=false;
     wstring description(const Config& c) const {return subtitleAt?c.timeLabel(subtitleAt,withDate):c.tr(subtitle);}
 };
@@ -476,6 +482,11 @@ struct Instrument {
     Tick stamp=0,deadline=0,alertUntil=0;
     wstring event;
     bool warning=false,offline=false;
+    int aqi=-1;
+    const wchar_t* airCategory() const;
+    bool caution(Tick utc) const {
+        return warning || (!points.empty() && links.empty() && points[pick(utc)].cautionUntil>utc);
+    }
     void add(wstring key,wstring value,wstring unit=L"");
     void nearby(const Place& p,Contact entry,size_t limit=10,double range=100);
     size_t pick(Tick utc) const;

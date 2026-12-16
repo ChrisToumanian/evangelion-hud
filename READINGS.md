@@ -94,8 +94,9 @@
 | Weekly forecast | Seven days of weather symbols, highs, lows and precipitation chances. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
 | Earthquakes | Earthquakes within 250 miles over the past day, with magnitude and depth. | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) |
 | Fire hotspots | Satellite detections of intense heat in the past day, including possible fires. | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) |
+| Active fires | Up to ten US wildfires within 250 miles, with reported origin, acres, containment and update times. | [NIFC WFIGS current incidents](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0) |
 | Lightning | Recent lightning flashes near the selected location where coverage is available. | [WxAlerts](https://api.wxalerts.org/) |
-| Air quality | Modeled US air quality index, pollutant levels and overhead smoke where available. | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) · [CAMS](https://atmosphere.copernicus.eu/) · [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) · [WildfireData](https://wildfiredata.dev/) |
+| Air quality | Modeled US air quality index with a color-coded status, pollutant levels and overhead smoke where available. | [AirNow AQI categories](https://www.airnow.gov/aqi/aqi-basics/) · [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) · [CAMS](https://atmosphere.copernicus.eu/) · [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) · [WildfireData](https://wildfiredata.dev/) |
 | Weather radar | Up to four recent precipitation radar frames for the selected area. | [RainViewer](https://www.rainviewer.com/api.html) |
 | Volcanoes | Monitored US volcanoes with elevated alert levels. | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/) |
 | Ocean buoys | Nearby buoy reports for waves, wind, water temperature and swell. | [NOAA NDBC](https://www.ndbc.noaa.gov/) |

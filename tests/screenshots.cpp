@@ -198,7 +198,7 @@ bool captureMarine(){
     if(!captureHud(m,c,L"docs/marine.png"))return false;
 
     // Two maps, no horizontal strips and no second row of instruments.
-    c.mode=TrafficMode;
+    c.selectMode(TrafficMode);
     c=c.active();
     c.columns=c.rows=2;
     sampleAircraft(m,c);
@@ -212,7 +212,7 @@ bool captureMarine(){
 bool captureCompactSky(){
     Config c;
     c.place={L"Tokyo",35.6895,139.6917};
-    c.mode=SpaceMode;
+    c.selectMode(SpaceMode);
     c=c.active();
     c.columns=c.rows=2;
     Model m;
@@ -251,6 +251,31 @@ bool captureGrid(Model& m,Config config){
     m.arrange(config);
     return captureHud(m,config,L"docs/expanded.png");
 }
+// Render simulated incident and AQI snapshots through the production readers.
+bool captureEnvironment(){
+    Config c;c.selectMode(EnvironmentMode);c.place={L"Murrieta",33.55,-117.21};
+    auto card=[&](Metric id,const wchar_t* file,Load provider){
+        Model m;
+        c.setAllReadings(false);c.enabled.set(id);
+        m.viewUtc=unixBase+1797433951;
+        m.layout.grid=Grid{400,1,1,0,false};
+        m.layout.focus=id;m.sample.extraViews={id};
+        m.instruments=getViews(id,c,m.viewUtc,provider);
+        if(!m.instruments.count(id) || m.instruments.at(id).offline)return false;
+        m.instruments.at(id).stamp=m.viewUtc;
+        m.arrange(c,GetTickCount64());
+        return captureHud(m,c,file);
+    };
+    return card(Wildfires,L"docs/fire-alert.png",[](const wchar_t*,const wstring&)->string{
+        return R"({"features":[
+          {"attributes":{"IncidentName":"DEMO FIRE","POOState":"US-CA","IncidentTypeCategory":"WF","IncidentSize":640,"PercentContained":12,"ModifiedOnDateTime_dt":1797433951000,"FireDiscoveryDateTime":1797373700000},"geometry":{"y":33.69,"x":-117.35}},
+          {"attributes":{"IncidentName":"SAMPLE RIDGE","POOState":"US-CA","IncidentTypeCategory":"WF","IncidentSize":82.5,"PercentContained":68,"ModifiedOnDateTime_dt":1797430011000,"FireDiscoveryDateTime":1797327500000},"geometry":{"y":33.35,"x":-117.12}}]})";
+    }) && card(AirQuality,L"docs/air-good.png",[](const wchar_t*,const wstring&)->string{
+        return R"({"current":{"time":1797433951,"us_aqi":42,"pm2_5":7.6,"pm10":18.6,"ozone":52,"carbon_monoxide":188}})";
+    }) && card(AirQuality,L"docs/air-bad.png",[](const wchar_t*,const wstring&)->string{
+        return R"({"current":{"time":1797433951,"us_aqi":164,"pm2_5":75.3,"pm10":87.1,"ozone":52,"carbon_monoxide":188}})";
+    });
+}
 int render(){
     Config config;
     Settings s;
@@ -261,9 +286,10 @@ int render(){
     ok&=capture(s,L"docs/readings.png");
     s.scrollReadings(s.categoryOffsets.at(5));
     ok&=capture(s,L"docs/instrument-settings.png");
-    config.mode=TrafficMode;s.build();s.scrollReadings(s.categoryOffsets.at(3));
+    auto original=config;
+    config.selectMode(TrafficMode);s.build();s.scrollReadings(s.categoryOffsets.at(3));
     ok&=capture(s,L"docs/traffic-mode.png");
-    config.mode=AllMode;
+    config=original;
     auto report=forecast(config.place);
     if(!report.error.empty())return 2;
     GetLocalTime(&s.forecastTime);
@@ -285,6 +311,7 @@ int render(){
     ok&=capture(s,L"docs/marine-settings.png");
     ok&=captureMarine();
     ok&=captureCompactSky();
+    ok&=captureEnvironment();
     config.hideStarlink=false;
     config.hideNorad=false;
     ok&=captureSatellites();

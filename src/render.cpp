@@ -478,6 +478,10 @@ struct Painter {
         auto saved=g.Save();
         g.TranslateTransform(float(l.mainLeft()),float(instrumentY));
         auto edge=faded(line,210);
+        if(l.focus==Wildfires){
+            auto it=model.instruments.find(Wildfires);
+            if(it!=model.instruments.end() && it->second.caution(model.viewUtc))edge=red;
+        }
         Pen outline(edge,1);
         g.DrawRectangle(&outline,.5f,.5f,187.f,164.f);
         for(float x:{0.f,188.f})for(float y:{0.f,165.f}){
@@ -784,7 +788,8 @@ struct Painter {
         }
         if(!surface.grid.bodyRows())return;
         if(extra(l.focus)){
-            if(auto it=model.instruments.find(l.focus);it!=model.instruments.end() && it->second.warning)line=hot=red;
+            if(auto it=model.instruments.find(l.focus);it!=model.instruments.end() &&
+               it->second.warning && l.focus!=AirQuality)line=hot=red;
             mainReading({},false);
         }else if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
         else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)|bit(Temperatures)|bit(Fans)|bit(Adapter)))) {

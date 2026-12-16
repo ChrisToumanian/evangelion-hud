@@ -1,6 +1,6 @@
 # Instrument guide
 
-This guide covers Auto, ten category modes and 69 additional readings in Evangelion HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, ten category modes and 70 additional readings in Evangelion HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -8,19 +8,19 @@ This guide covers Auto, ten category modes and 69 additional readings in Evangel
 
 1. Right-click the tray icon and open **Settings → Readings**.
 2. Jump to one of the ten categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
-3. Choose **Auto** for the complete rotation or use an [operating mode](#operating-modes) to narrow it. This preserves the individual switches. Showing a reading outside the current mode returns to Auto.
+3. Choose an [operating mode](#operating-modes) to start with a category. Turn on any additional readings you like. **Show** keeps you in your current mode.
 4. Use **Location** to change the city shared by the location-based displays. The HUD uses your PC’s local time in 24-hour format. Enable **General → Use UTC (Zulu)** to switch to UTC. A **Z** suffix marks UTC. Times marked **PT** are Pacific time.
 5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
 
 ![The additional instrument switches in Settings](docs/instrument-settings.png)
 
-**Event priority** can bring a significant nearby earthquake, nearby lightning, a severe weather alert, solar activity, an approaching visible ISS pass or a very close aircraft into view. Confirmed launch countdowns take precedence on the launch strip. With priority on, music and thermal readings can also move forward. **Hold layout** and a manual selection take precedence over automatic focus changes. Optional **Sound effects** start off. **Time and place → Event history** shows the last 36 session events in UTC. The log stays in memory.
+**Event priority** can bring a significant nearby earthquake, a nearby wildfire, nearby lightning, a severe weather alert, solar activity, an approaching visible ISS pass or a very close aircraft into view. Confirmed launch countdowns take precedence on the launch strip. With priority on, music and thermal readings can also move forward. **Hold layout** and a manual selection take precedence over automatic focus changes. Optional **Sound effects** start off. **Time and place → Event history** shows the last 36 session events in UTC. The log stays in memory.
 
 These are informational displays. Network delays, outages, model errors and incomplete regional coverage can leave gaps. Use official alerts for emergencies and approved navigation information for flight and marine operations.
 
 ## Operating modes
 
-Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. **Auto** includes all enabled readings. Each other mode includes only the enabled entries in the corresponding [readings table](READINGS.md).
+Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. The first time you select a named mode, its [category](READINGS.md) switches on and the other readings switch off. Add or remove any reading. The HUD saves each named mode separately and restores its switches next time, even after a restart. Returning to **Auto** turns on every reading, including battery, public IP, audio spectrum, network probes and process names.
 
 | Mode | Readings |
 | --- | --- |
@@ -35,11 +35,11 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | [Local](READINGS.md#local) | Rail, roads, peaks, lookouts, snowpack, pressure, stations and airport weather |
 | [Time and place](READINGS.md#time-and-place) | Footer, clocks, coordinates, magnetic north and event history |
 
-The footer appears in **Auto** and **Time and place** when at least one footer reading is on. Selecting a mode keeps your other switches intact. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
+The footer appears in any mode when at least one footer reading is on. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
 
-![Traffic mode selected with aircraft and marine controls and Radio marked Outside mode](docs/traffic-mode.png)
+![Traffic mode selected with aircraft and marine controls and Radio switched off](docs/traffic-mode.png)
 
-**Clear all** works across all modes. It turns off every reading, including the footer, meter, graph, music, public IP and launches. You can start again with one switch. If the HUD is blank, use the tray icon to open **Readings** and check the selected mode. **Turn all on** enables every reading, including optional inputs. Location, map preferences, event priority and sounds keep their current settings.
+**Clear all** applies to the current mode. It turns off every reading, including the footer, meter, graph, music, public IP and launches. You can start again with one switch. If the HUD is blank, use the tray icon to open **Readings** and check the selected mode. **Turn all on** enables every reading, including optional inputs. Location, map preferences, event priority and sounds keep their current settings.
 
 ## Where the readings come from
 
@@ -85,10 +85,17 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 
 ### Environment
 
+**Active fires** skips prescribed fires and incidents reported as contained, controlled or out. A dash means the agency has not supplied a value. A reported 0% stays visible. **CAUTION** appears inside the map when a report less than 24 hours old places the origin within 25 miles, lists at least 100 acres and reports less than 50% containment. This HUD rule can trigger event priority. Reports can lag and fire boundaries can extend beyond the origin. Follow official local alerts for emergency decisions.
+
+**Air quality** uses the [AirNow US AQI categories](https://www.airnow.gov/aqi/aqi-basics/). The status label is green for Good (0–50), yellow for Moderate (51–100), orange for Unhealthy for Sensitive Groups (101–150) and red for Unhealthy (151–200), Very Unhealthy (201–300) and Hazardous (301+). The side column keeps your primary color.
+
+![Simulated active fire report](docs/fire-alert.png) ![Simulated unhealthy air quality](docs/air-bad.png)
+
 | Reading | Data and coverage | Refresh |
 | --- | --- | --- |
 | Earthquakes | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) events over the last 24 hours within 250 miles. Ring size follows magnitude. M4.5 or higher within 100 miles can trigger priority for 15 minutes. | 5 min |
 | Fire hotspots | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) NOAA-20 VIIRS thermal anomalies over 24 hours. Industrial activity and other heat sources can appear. The US subset saves bandwidth. The global response has a 16 MiB limit. | Hourly |
+| Active fires | Up to ten reported US wildfires within 250 miles, ordered by warning status and distance, from [NIFC WFIGS](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0). Distance is to the reported origin. Shows acreage, containment, last update and discovery time when available. The HUD filters the national feed locally. | 30 min |
 | Lightning | [WxAlerts](https://api.wxalerts.org/) GOES GLM optical flashes in the previous 30 minutes in covered parts of the Americas. Flashes can occur within clouds. Reports within 10 miles can trigger priority. | 5 min |
 | Air quality | [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) and [CAMS](https://atmosphere.copernicus.eu/) modeled US AQI, PM₂.₅, PM₁₀, ozone and CO. Where available, an overhead [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) smoke polygon via [WildfireData](https://wildfiredata.dev/) is dated separately. | Hourly |
 | Weather radar | [RainViewer](https://www.rainviewer.com/api.html) up to four recent radar frames where covered. The timestamp follows the current frame. The map projection is approximate. | 15 min |
@@ -129,7 +136,7 @@ The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead g
 
 ## Privacy and optional inputs
 
-Latency probes, process names, audio spectrum, local inference, APRS, UPS and battery health start off. Enable them individually or with **Turn all on**. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
+Latency probes, process names, audio spectrum, local inference, APRS, UPS and battery health start off. You can enable them individually, by choosing their category mode, by returning to **Auto** or with **Turn all on**. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
 
 Create a folder named `HUD-sources` beside the EXE to supply your own data. Files are UTF-8 CSV with headers, comma separators and a 4 MiB limit per file. Use decimal degrees and UTC ISO timestamps such as `2026-12-16T15:14:00Z`. Use current timestamps for live inputs. The HUD rejects stale rows and rows too far in the future. Replace the file atomically if another program writes it. Only the first four optional fields are displayed.
 

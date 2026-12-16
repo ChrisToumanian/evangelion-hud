@@ -581,7 +581,19 @@ void Settings::build(){
         RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
 }
+static bool optionAvailable(const Config& c,int id){
+    if(id>=ModesFirst && id<BandsFirst+3)return c.on(Repeater);
+    switch(id){
+    case AirMap:return c.on(Aircraft);
+    case MarineMap:case HideStationary:return c.on(Marine);
+    case HideStarlink:case HideNorad:case SatelliteMap:return c.on(Satellites);
+    case SpaceXOnly:case HideEmpty:return c.launches;
+    case PublicIp:return c.on(Adapter);
+    default:return true;
+    }
+}
 bool Settings::checked(int id)const{
+    if(tab==1 && !optionAvailable(*cfg,id))return false;
     if(id>=ModesFirst && id<BandsFirst)return cfg->radioModes&(1u<<(id-ModesFirst));
     if(id>=BandsFirst && id<BandsFirst+3)return cfg->radioBands&(1u<<(id-BandsFirst));
     switch(id){
@@ -615,18 +627,19 @@ void Settings::sync(){
     if(!window)return;
     if(tab==1 && readingList){
         title(window,ToggleReadings,cfg->tr(cfg->anyReading()?L"Clear all":L"Turn all on"));
-        const auto active=cfg->active();
         const wchar_t* hint=L"";
         if(!cfg->anyReading())
             hint=cfg->tr(L"All off. “Turn all on” includes network probes, audio analysis and app names.");
-        else if(!active.mask && active.enabled.none() && !active.launches && !active.nowPlaying)
-            hint=cfg->tr(L"No matching readings. Choose Auto or enable a reading for this mode.");
+        else if(cfg->mode!=AllMode)
+            hint=cfg->tr(L"Returning to Auto turns on all readings, including optional inputs.");
         title(window,Warning,hint);
-        EnableWindow(GetDlgItem(readingList,PublicIp),cfg->on(Adapter));
+        for(int id:{PublicIp,AirMap,MarineMap,HideStationary,HideStarlink,HideNorad,SatelliteMap,SpaceXOnly,HideEmpty})
+            EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
+        for(int id=ModesFirst;id<BandsFirst+3;++id)
+            EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
         for(auto& spec:channels){
             wstring message=reports[spec.id].empty()?spec.source:reports[spec.id];
             if(!cfg->on(spec.id))message=cfg->tr(L"Off");
-            else if(!inMode(cfg->mode,spec.id))message=cfg->tr(L"Outside mode");
             auto show=GetDlgItem(readingList,InspectStart+spec.id);
             EnableWindow(show,cfg->on(spec.id));
             title(readingList,ReportStart+spec.id,message);
@@ -685,10 +698,6 @@ void Settings::action(int id,int code){
     if(id>=InspectStart && id<InspectStart+EndMetric && code==BN_CLICKED){
         Metric metric=Metric(id-InspectStart);
         if(!extra(metric) || !cfg->on(metric))return;
-        if(!inMode(cfg->mode,metric)){
-            cfg->mode=AllMode;
-            choose(GetDlgItem(window,ModePick),0);
-        }
         SendMessageW(owner,changedMsg,0,0);
         PostMessageW(owner,previewMsg,metric,0);
         sync();InvalidateRect(window,nullptr,TRUE);return;
@@ -716,7 +725,7 @@ void Settings::action(int id,int code){
         int selected=int(SendDlgItemMessageW(window,id,CB_GETCURSEL,0,0));
         if(selected<0)return;
         switch(id){
-        case ModePick:if(selected<ModeCount)cfg->mode=Mode(selected);break;
+        case ModePick:if(selected<ModeCount)cfg->selectMode(Mode(selected));break;
         case LanguagePick:
             if(selected>=int(std::size(locales))||selected==int(cfg->language))return;
             cfg->language=Language(selected);
