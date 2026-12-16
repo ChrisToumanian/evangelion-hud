@@ -80,17 +80,17 @@ void LaunchTracker::accept(LaunchFeed result,Tick now){
     received=now;
     rotateAt=0;
 }
-LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,bool held){
+LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music){
     LaunchStrip strip;
     nearby=0;
-    if(!c.launches){rotateAt=0;return strip;}
+    music=music&&c.nowPlaying;
     const bool old=stale(now);
     const bool usable=feed.ok && now-received<2*hour;
     // Only retain indices into the cached schedule for this tick. A new city
     // or radius can be applied immediately without a second web request.
     vector<const Launch*> matches;
     int urgent=-1;
-    if(usable)for(const auto& e:feed.items){
+    if(c.launches && usable)for(const auto& e:feed.items){
         if(c.spaceXOnly && e.provider!=L"SpaceX")continue;
         if(precise(e)?e.utc<=utc:e.utc/86400<utc/86400)continue;
         if(distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon)>c.launchRadius)continue;
@@ -99,25 +99,35 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
         matches.push_back(&e);
     }
     nearby=matches.size();
-    if(!nearby&&c.hideEmptyLaunches){rotateAt=0;return strip;}
+    const bool launch=c.launches && (nearby||!c.hideEmptyLaunches);
     const Tick dwell=Tick(std::clamp(c.switchSeconds,8,30))*1000;
-    if(!rotateAt || (nearby && index>=nearby)){
-        index=0;graphTurn=false;rotateAt=now+dwell;
-    }
+    const bool started=music&&!hadMusic;
+    hadMusic=music;
+    if(index>=nearby)index=0;
+    if(!launch&&!music){band=Band::Graph;rotateAt=0;return strip;}
+    const bool missing=(band==Band::Music&&!music)||(band==Band::Graph&&!graph)||(band==Band::Launch&&!launch);
     if(urgent>=0){
-        index=size_t(urgent);graphTurn=false;rotateAt=now+dwell;
+        index=size_t(urgent);band=Band::Launch;rotateAt=now+dwell;
+    }else if(held && !missing){
+        // Keep the selected band while its data is still available.
+        rotateAt=now+dwell;
+    }else if(!rotateAt||missing||(started&&!held)){
+        band=music?Band::Music:launch?Band::Launch:Band::Graph;
+        rotateAt=now+dwell;
     }else if(!held&&now>=rotateAt){
         rotateAt=now+dwell;
-        if(graphTurn)graphTurn=false;
-        else if(nearby && index+1<nearby){
-            ++index;
-            graphTurn=graph && index%2==0;
+        if(band==Band::Music){
+            band=launch?Band::Launch:graph?Band::Graph:Band::Music;
+        }else if(band==Band::Graph){
+            band=music?Band::Music:Band::Launch;
         }else{
-            index=0;
-            graphTurn=graph;
+            index=nearby?(index+1)%nearby:0;
+            // Preserve the two-launch rotation when no music is playing.
+            if(graph && (music || index%2==0))band=Band::Graph;
+            else if(music)band=Band::Music;
         }
     }
-    if(graphTurn&&graph)return strip;
+    if(band!=Band::Launch)return strip;
     if(!nearby){
         strip.key=L"empty";
         strip.provider=c.tr(L"LAUNCHES");

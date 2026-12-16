@@ -7,11 +7,11 @@ namespace hud {
 namespace {
 constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),muted=RGB(176,182,191);
 enum Control {
-    Appearance=100, Readings, Forecast, LaunchTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
+    Appearance=100, Readings, Forecast, LaunchTab, AircraftTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, Imperial, City, Search, Matches, Selected, Status, DefaultColor,
-    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, MetricStart=400
+    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying, MetricStart=400
 };
-constexpr UINT refreshLanguage=WM_APP+22;
+constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
 void fill(HDC dc,RECT r,COLORREF color){
     SetDCBrushColor(dc,color);
@@ -49,11 +49,16 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         s->build();return 0;
     }
     case WM_ACTIVATE:
-        if(LOWORD(wp)!=WA_INACTIVE && s->tab==0){
+        // Let the first paint finish before checking the shell shortcut again.
+        if(LOWORD(wp)!=WA_INACTIVE && s->tab==0)
+            PostMessageW(hwnd,refreshStartup,0,0);
+        break;
+    case refreshStartup:
+        if(s->tab==0){
             s->runAtStartup=s->startup.enabled();
             if(auto control=GetDlgItem(hwnd,Startup))InvalidateRect(control,nullptr,FALSE);
         }
-        break;
+        return 0;
     case refreshLanguage:
         s->build();SetFocus(GetDlgItem(hwnd,LanguagePick));return 0;
     case WM_DPICHANGED:{
@@ -94,10 +99,19 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
+void presentSettings(HWND window){
+    if(IsIconic(window))ShowWindow(window,SW_RESTORE);
+    // A tray app can be launched with SW_HIDE. An explicit user request to
+    // open Settings must not inherit that first-ShowWindow startup hint.
+    if(!IsWindowVisible(window))
+        SetWindowPos(window,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
+    SetForegroundWindow(window);
+    RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+}
 }
 void Settings::open(HWND parent,Config& settings,bool show){
     if(window){
-        ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);
+        if(show)presentSettings(window);
         return;
     }
     owner=parent;cfg=&settings;tab=0;
@@ -118,10 +132,16 @@ void Settings::open(HWND parent,Config& settings,bool show){
     int x=a.left+std::max(0L,(a.right-a.left-w)/2);
     int y=a.top+std::max(0L,(a.bottom-a.top-h)/2);
     CreateWindowExW(0,settingsClass,L"Evangelion HUD",style,x,y,w,h,nullptr,nullptr,instance,this);
-    if(window&&show){ShowWindow(window,SW_SHOWNORMAL);SetForegroundWindow(window);SetFocus(GetDlgItem(window,Appearance));}
+    if(window&&show){
+        presentSettings(window);
+        SetFocus(GetDlgItem(window,Appearance));
+    }
 }
 void Settings::build(){
-    SendMessageW(window,WM_SETREDRAW,FALSE,0);
+    // WM_SETREDRAW(TRUE) sets WS_VISIBLE even during WM_CREATE. Only
+    // suspend and restore painting for an already visible settings window.
+    const bool visible=IsWindowVisible(window);
+    if(visible)SendMessageW(window,WM_SETREDRAW,FALSE,0);
     SetWindowTextW(window,(wstring(L"Evangelion HUD   /   ")+cfg->tr(L"Settings")).c_str());
     while(HWND child=GetWindow(window,GW_CHILD))DestroyWindow(child);
     DeleteObject(ui);DeleteObject(heading);
@@ -144,7 +164,7 @@ void Settings::build(){
     };
     auto tr=[&](const wchar_t* key){return cfg->tr(key);};
     auto locationSearch=[&](int y){
-        auto& lookup=searches[tab==3];
+        auto& lookup=searches[searchIndex()];
         auto input=child(L"EDIT",City,lookup.query,20,y,301,34,ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);
         SendMessageW(input,EM_SETLIMITTEXT,100,0);
         button(Search,tr(L"Search"),331,y-1,109,36);
@@ -153,10 +173,11 @@ void Settings::build(){
         for(const auto& p:lookup.results)populate(cities,p.name+p.region);
         choose(cities,0);
     };
-    button(Appearance,tr(L"Appearance"),20,16,120);
-    button(Readings,tr(L"Readings"),140,16,100);
-    button(Forecast,tr(L"Weather"),240,16,96);
-    button(LaunchTab,tr(L"Launches"),336,16,104);
+    button(Appearance,tr(L"Appearance"),10,16,100);
+    button(Readings,tr(L"Readings"),110,16,85);
+    button(Forecast,tr(L"Weather"),195,16,76);
+    button(LaunchTab,tr(L"Launches"),271,16,102);
+    button(AircraftTab,tr(L"Aircraft"),373,16,77);
     if(tab==0){
         text(tr(L"Primary color"),20,68,155);
         button(ColorPick,tr(L"Choose color"),20,91,134,36);
@@ -205,22 +226,36 @@ void Settings::build(){
         runAtStartup=startup.enabled();
         button(Startup,tr(L"Run at startup"),20,452,420,32);
     }else if(tab==1){
-        text(tr(L"Choose which readings can appear in the grid."),20,73,420);
-        for(int i=0;i<Weather;i++)button(MetricStart+i,tr(names[i]),20+215*(i%2),104+44*(i/2),205);
-        button(MetricStart+Weather,tr(L"Weather"),20,368,205);
-        button(TrackLaunches,tr(L"Rocket launches"),235,368,205);
-        button(Meter,tr(L"Segment meter"),20,420,205);
-        button(Graph,tr(L"History graph"),235,420,205);
+        text(tr(L"Choose which readings can appear in the grid."),20,65,420);
+        button(MetricStart+Aircraft,tr(names[Aircraft]),20,86,205,32);
+        button(NowPlaying,tr(L"Now playing"),235,86,205,32);
+        button(MetricStart+SystemInfo,tr(names[SystemInfo]),20,124,205,32);
+        button(MetricStart+Weekly,tr(names[Weekly]),235,124,205,32);
+        for(int i=0;i<Weather;i++)button(MetricStart+i,tr(names[i]),20+215*(i%2),162+38*(i/2),205,32);
+        button(MetricStart+Weather,tr(L"Weather"),20,390,205,32);
+        button(TrackLaunches,tr(L"Rocket launches"),235,390,205,32);
+        button(Meter,tr(L"Segment meter"),20,428,205,32);
+        button(Graph,tr(L"History graph"),235,428,205,32);
         text(L"",20,464,426,22,Warning);
     }else if(tab==2){
-        button(MetricStart+Weather,tr(L"Show local weather"),20,71,420);
-        text(tr(L"Current location"),20,126,155);
-        text(L"",178,126,262,22,Selected);
-        text(tr(L"Find a city or postal code"),20,168,414);
-        locationSearch(193);
-        button(Imperial,tr(L"Use Fahrenheit (°F)"),20,288,420);
+        button(MetricStart+Weather,tr(L"Show local weather"),20,65,420,34);
+        button(MetricStart+Weekly,tr(names[Weekly]),20,106,420,34);
+        text(tr(L"Current location"),20,152,155);
+        text(L"",178,152,262,22,Selected);
+        text(tr(L"Find a city or postal code"),20,182,414);
+        locationSearch(207);
+        button(Imperial,tr(L"Use Fahrenheit (°F)"),20,293,420);
         text(L"",20,343,420,46,Status);
         text(tr(L"Weather data by Open-Meteo. Search sends your query, and forecasts use the selected city's coordinates."),20,388,420,53);
+    }else if(tab==4){
+        button(MetricStart+Aircraft,tr(names[Aircraft]),20,65,420,34);
+        text(tr(L"Current location"),20,118,155);
+        text(L"",178,118,262,22,Selected);
+        text(tr(L"Find a city or postal code"),20,153,414);
+        locationSearch(179);
+        text(L"",20,276,420,42,Status);
+        text(tr(L"Up to 10 aircraft within 25 miles. Positions refresh every five minutes while the grid is visible."),20,327,420,66);
+        text(tr(L"adsb.lol receives the selected coordinates. The time shown is local to your PC. For display only."),20,398,420,82);
     }else{
         button(TrackLaunches,tr(L"Show nearby launches"),20,65,420);
         text(tr(L"City or ZIP code"),20,113,155);
@@ -243,12 +278,15 @@ void Settings::build(){
     choose(language,int(cfg->language));
     button(Done,tr(L"Done"),334,492,106,34);
     sync();
-    SendMessageW(window,WM_SETREDRAW,TRUE,0);
-    RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+    if(visible){
+        SendMessageW(window,WM_SETREDRAW,TRUE,0);
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+    }
 }
 bool Settings::checked(int id)const{
     switch(id){
     case Startup:return runAtStartup;
+    case NowPlaying:return cfg->nowPlaying;
     case Decorative:return cfg->decorativeJapanese;
     case Shuffle:return cfg->shuffle;
     case Animate:return cfg->animate;
@@ -265,26 +303,29 @@ bool Settings::checked(int id)const{
 void Settings::sync(){
     if(!window)return;
     title(window,Level,format(L"%d%%",cfg->brightness));
-    auto& lookup=searches[tab==3];
-    title(window,Selected,tab==3?cfg->launchPlace.name+cfg->launchPlace.region:cfg->place.name);
+    auto& lookup=searches[searchIndex()];
+    const auto& place=tab==4?cfg->aircraftPlace:tab==3?cfg->launchPlace:cfg->place;
+    title(window,Selected,place.name+place.region);
     if(tab<2)return;
     wstring message;
     if(lookup.searching)message=cfg->tr(L"Looking up cities…");
     else if(!lookup.notice.empty())message=cfg->tr(lookup.notice);
+    else if(tab==4)message=cfg->on(Aircraft)?aircraftStatus:cfg->tr(L"Tracker off. Search for a city or ZIP code to enable it.");
     else if(tab==3)message=cfg->launches?launchStatus:cfg->tr(L"Tracker off. Search for a city or ZIP code to enable it.");
-    else if(!cfg->on(Weather))message=cfg->tr(L"Weather is off.");
+    else if(!cfg->wantsWeather())message=cfg->tr(L"Weather is off.");
     else if(!status.empty())message=cfg->tr(status);
-    else if(forecastTime.wYear)message=format(cfg->tr(L"Forecast updated at %02d:%02d. Rain shows today's highest hourly chance."),forecastTime.wHour,forecastTime.wMinute);
+    else if(forecastTime.wYear)message=format(cfg->tr(L"Forecast updated at %02d:%02d. Hourly updates. Rain shows each day's highest hourly chance."),forecastTime.wHour,forecastTime.wMinute);
     title(window,tab==3?LaunchStatus:Status,message);
     if(auto button=GetDlgItem(window,Search))EnableWindow(button,!lookup.searching);
 }
 void Settings::updateStatus(wstring text){status=std::move(text);sync();}
-void Settings::found(Report reply,bool forLaunches){
-    auto& lookup=searches[forLaunches];
+void Settings::found(Report reply,size_t search){
+    if(search>=searches.size())return;
+    auto& lookup=searches[search];
     auto& results=lookup.results;
     lookup.searching=false;results=std::move(reply.matches);
     lookup.notice=results.empty()?reply.error:L"Choose a matching city from the list.";
-    if(window&&tab==(forLaunches?3:2)){
+    if(window&&tab==int(search)+2){
         auto list=GetDlgItem(window,Matches);
         SendMessageW(list,CB_RESETCONTENT,0,0);
         populate(list,cfg->tr(results.empty()?L"No results":L"Choose a location"));
@@ -296,11 +337,11 @@ void Settings::found(Report reply,bool forLaunches){
     }
 }
 void Settings::action(int id,int code){
-    auto& lookup=searches[tab==3];
+    auto& lookup=searches[searchIndex()];
     if(id==City&&code==EN_CHANGE){
         lookup.query=caption(GetDlgItem(window,City));return;
     }
-    if(id>=Appearance&&id<=LaunchTab&&code==BN_CLICKED){
+    if(id>=Appearance&&id<=AircraftTab&&code==BN_CLICKED){
         tab=id-Appearance;build();SetFocus(GetDlgItem(window,id));return;
     }
     if(code==CBN_SELCHANGE){
@@ -322,10 +363,14 @@ void Settings::action(int id,int code){
         case Matches:
             if(!selected||selected>int(lookup.results.size()))return;
             lookup.notice.clear();
-            if(tab==3){
+            if(tab==4){
+                cfg->aircraftPlace=lookup.results[selected-1];
+                cfg->mask|=bit(Aircraft);
+            }else if(tab==3){
                 cfg->launchPlace=lookup.results[selected-1];cfg->launches=true;
             }else{
-                cfg->place=lookup.results[selected-1];cfg->mask|=bit(Weather);
+                cfg->place=lookup.results[selected-1];
+                if(!cfg->wantsWeather())cfg->mask|=bit(Weather)|bit(Weekly);
                 status=L"Updating forecast…";
             }
             break;
@@ -357,6 +402,7 @@ void Settings::action(int id,int code){
         case Pass:cfg->passthrough=!cfg->passthrough;break;
         case Meter:cfg->meter=!cfg->meter;break;
         case Graph:cfg->graph=!cfg->graph;break;
+        case NowPlaying:cfg->nowPlaying=!cfg->nowPlaying;break;
         case Imperial:cfg->fahrenheit=!cfg->fahrenheit;break;
         case TrackLaunches:searches[1].notice.clear();cfg->launches=!cfg->launches;break;
         case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
@@ -365,7 +411,7 @@ void Settings::action(int id,int code){
             if(lookup.searching)return;
             lookup.query=caption(GetDlgItem(window,City));
             if(lookup.query.size()<2){lookup.notice=L"Enter at least two characters.";sync();return;}
-            lookup.searching=true;sync();PostMessageW(owner,searchMsg,tab==3,0);return;
+            lookup.searching=true;sync();PostMessageW(owner,searchMsg,searchIndex(),0);return;
         default:
             if(id<MetricStart||id>=MetricStart+Count)return;
             if(cfg->mask==bit(Metric(id-MetricStart))){
@@ -373,6 +419,7 @@ void Settings::action(int id,int code){
                 title(window,Warning,msg);title(window,Status,msg);return;
             }
             title(window,Warning,L"");
+            if(id==MetricStart+Aircraft)searches[2].notice.clear();
             cfg->mask^=bit(Metric(id-MetricStart));break;
         }
     }else return;
@@ -382,8 +429,8 @@ void Settings::action(int id,int code){
 void Settings::paintItem(const DRAWITEMSTRUCT& item){
     auto dc=item.hDC;auto r=item.rcItem;
     int id=item.CtlID;
-    bool tabButton=id>=Appearance&&id<=LaunchTab,active=tabButton&&id==Appearance+tab;
-    bool toggle=id==Startup||id==Decorative||(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
+    bool tabButton=id>=Appearance&&id<=AircraftTab,active=tabButton&&id==Appearance+tab;
+    bool toggle=id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

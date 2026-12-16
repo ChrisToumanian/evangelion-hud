@@ -39,17 +39,31 @@ void traffic(Reading& r,double bytes,bool down){
     r.sideTitle=down?L"RX / DOWN":L"TX / UP";r.sideValue=r.digits;r.sideUnit=unit;
     r.detail=L"ADAPTER";r.note=L"TOTAL";
 }
-static void volume(Reading& r){
+// The MinGW endpointvolume header only forward-declares IAudioMeterInformation.
+struct OutputMeter : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float*)=0;
+};
+static void volume(Reading* reading,Song& song){
     IMMDeviceEnumerator* devices=nullptr;
     IMMDevice* device=nullptr;
     IAudioEndpointVolume* level=nullptr;
     if(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&devices))) &&
-       SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&device)) &&
-       SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,reinterpret_cast<void**>(&level)))){
-        float v=0;
-        BOOL muted=FALSE;
-        if(SUCCEEDED(level->GetMasterVolumeLevelScalar(&v)) && SUCCEEDED(level->GetMute(&muted)))
-            percent(r,100*v,L"VOLUME",L"音量",L"VOL",L"OUTPUT",muted?L"MUTED":L"ON");
+       SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&device))){
+        if(reading && SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,reinterpret_cast<void**>(&level)))){
+            float v=0;
+            BOOL muted=FALSE;
+            if(SUCCEEDED(level->GetMasterVolumeLevelScalar(&v)) && SUCCEEDED(level->GetMute(&muted)))
+                percent(*reading,100*v,L"VOLUME",L"音量",L"VOL",L"OUTPUT",muted?L"MUTED":L"ON");
+        }
+        if(song.available()){
+            constexpr IID meterId{0xc02216f6,0x8c67,0x4b5b,{0x9d,0x00,0xd0,0x08,0xe7,0x3e,0x00,0x64}};
+            OutputMeter* meter=nullptr;
+            if(SUCCEEDED(device->Activate(meterId,CLSCTX_INPROC_SERVER,nullptr,reinterpret_cast<void**>(&meter)))){
+                float peak=0;
+                if(SUCCEEDED(meter->GetPeakValue(&peak)))song.peak=std::clamp(peak,0.f,1.f);
+                meter->Release();
+            }
+        }
     }
     if(level)level->Release();
     if(device)device->Release();
@@ -87,12 +101,16 @@ static vector<Reading> localDrives(){
 }
 struct Sampler::Impl {
     Tick time=0,idle=0,kernel=0,user=0,diskDue=0,gpuRetry=0;
+    Tick infoDue=0;
+    wstring monitor;
+    SystemSummary info;
     std::map<Tick,std::pair<Tick,Tick>> counters;
     PDH_HQUERY query=nullptr;
     PDH_HCOUNTER engines=nullptr;
     vector<Reading> drives;
+    std::unique_ptr<MediaReader> player;
     Impl(){CoInitializeEx(nullptr,COINIT_MULTITHREADED);}
-    ~Impl(){if(query)PdhCloseQuery(query);CoUninitialize();}
+    ~Impl(){player.reset();if(query)PdhCloseQuery(query);CoUninitialize();}
     void graphics(Reading& r,Tick now){
         if(now<gpuRetry)return;
         if(!query){
@@ -150,7 +168,7 @@ struct Sampler::Impl {
 };
 Sampler::Sampler():impl(new Impl){}
 Sampler::~Sampler()=default;
-Sample Sampler::poll(unsigned mask){
+Sample Sampler::poll(unsigned mask,const wstring& monitor,bool displayChanged,bool nowPlaying){
     auto& a=*impl;
     const auto now=GetTickCount64(),elapsed=now-a.time;
     a.time=now;
@@ -164,14 +182,28 @@ Sample Sampler::poll(unsigned mask){
         a.kernel=total;a.idle=rest;
     }else a.kernel=0;
     constexpr double GiB=1073741824.;
-    if(mask&bit(Ram)){
+    if(mask&bit(SystemInfo)){
+        if(displayChanged || now>=a.infoDue || elapsed>5000 || monitor!=a.monitor){
+            a.info=querySystemSummary(monitor);
+            a.monitor=monitor;a.infoDue=now+60000;
+        }
+        s.info=a.info;
+        if(mask&bit(Uptime)){
+            auto seconds=now/1000;
+            s.info.rows.push_back({L"UP",format(L"%02llu:%02llu:%02llu",seconds/3600,seconds/60%60,seconds%60)});
+        }
+    }else a.infoDue=0;
+    if(mask&(bit(Ram)|bit(SystemInfo))){
         MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
         if(GlobalMemoryStatusEx(&m)&&m.ullTotalPhys){
-            auto& r=s[Ram];
             double used=(m.ullTotalPhys-m.ullAvailPhys)/GiB;
-            percent(r,used*GiB*100/m.ullTotalPhys,L"MEMORY",L"メモリ",L"RAM",L"USED",
-                    decimal(used)+L" / "+decimal(m.ullTotalPhys/GiB)+L" GiB");
-            r.sideTitle=L"RAM USED";r.sideValue=decimal(used);r.sideUnit=L"GiB";
+            auto memory=decimal(used)+L" / "+decimal(m.ullTotalPhys/GiB)+L" GiB";
+            for(auto& row:s.info.rows)if(row.key==L"RAM")row.value=memory;
+            if(mask&bit(Ram)){
+                auto& r=s[Ram];
+                percent(r,used*GiB*100/m.ullTotalPhys,L"MEMORY",L"メモリ",L"RAM",L"USED",memory);
+                r.sideTitle=L"RAM USED";r.sideValue=decimal(used);r.sideUnit=L"GiB";
+            }
         }
     }
     if(mask&bit(Disk)){
@@ -190,7 +222,11 @@ Sample Sampler::poll(unsigned mask){
             percent(s[Battery],p.BatteryLifePercent,L"BATTERY",L"電源",L"BAT",L"POWER",
                     p.BatteryFlag&8?L"CHARGING":p.ACLineStatus==1?L"AC":L"BATTERY");
     }
-    if(mask&bit(Audio))volume(s[Audio]);
+    if(nowPlaying){
+        if(!a.player)a.player=std::make_unique<MediaReader>();
+        s.song=a.player->poll(now);
+    }else a.player.reset();
+    if((mask&bit(Audio))||s.song.available())volume((mask&bit(Audio))?&s[Audio]:nullptr,s.song);
     if(mask&bit(Processes)){
         HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
         if(snapshot!=INVALID_HANDLE_VALUE){

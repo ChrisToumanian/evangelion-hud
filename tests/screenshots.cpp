@@ -3,12 +3,21 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <iostream>
 
 using namespace hud;
 namespace {
 CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
 bool capture(Settings& s,const wchar_t* file){
+    // Combo boxes skip their selected text in WM_PRINT on a hidden parent.
+    // Let the controls paint while keeping this test window off the desktop.
+    if(!IsWindowVisible(s.window)){
+        BOOL cloak=TRUE;
+        if(FAILED(DwmSetWindowAttribute(s.window,DWMWA_CLOAK,&cloak,sizeof(cloak))))return false;
+        if(!SetWindowPos(s.window,nullptr,0,0,0,0,SWP_NOACTIVATE|SWP_NOZORDER|
+                         SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW))return false;
+    }
     RECT bounds{};
     GetClientRect(s.window,&bounds);
     HDC client=GetDC(s.window);
@@ -47,6 +56,29 @@ bool captureHud(const Model& model,const Config& c,const wchar_t* file){
     }
     return image.Save(file,&png,nullptr)==Gdiplus::Ok;
 }
+bool captureMusic(Model& m,const Config& config){
+    // Never use the PC's actual listening history in documentation.
+    m.showSong=true;
+    m.songSince=GetTickCount64();
+    m.sample.song={L"Neon Overpass",L"Midnight Signal",93,264,.36f};
+    m.levels={.02f,.13f,.46f,.25f,.08f,.62f,.87f,.39f,.08f,.02f,.19f,.36f};
+    bool ok=captureHud(m,config,L"docs/now-playing.png");
+    m.showSong=false;m.sample.song={};m.levels.clear();
+    return ok;
+}
+bool captureFlightGrid(Model& m,const Config& config){
+    // Synthetic snapshot keeps aircraft identifiers and the layout reproducible.
+    AircraftFeed sample;
+    sample.ok=true;
+    sample.planes={{L"ANA242",6.4,51,58},{L"JAL516",9.4,238,325},{L"SKY108",11.7,340,252},
+        {L"JJP431",13.6,126,150},{L"ADO28",15.2,293,35},{L"ANA81",17,28,332},
+        {L"JAL37",18.6,216,217},{L"SFJ21",20.2,81,72},{L"APJ315",21.6,167,112},{L"UAL875",23.4,290,107}};
+    m.air.select(config.aircraftPlace);
+    m.air.accept(std::move(sample),config.aircraftPlace,GetTickCount64());
+    m.showAircraft(GetTickCount64());
+    m.layout.flip=false;m.layout.bands=false;m.layout.meter=Cpu;
+    return captureHud(m,config,L"docs/flight-grid.png");
+}
 int render(){
     Config config;
     Settings s;
@@ -72,6 +104,9 @@ int render(){
     s.launchStatus=L"Checking the launch schedule…";
     s.tab=3;s.build();
     ok&=capture(s,L"docs/launches.png");
+    s.aircraftStatus=L"Updates when the flight grid is visible.";
+    s.tab=4;s.build();
+    ok&=capture(s,L"docs/aircraft.png");
     DestroyWindow(s.window);
     std::cout<<"Captured Settings. Collecting 30 live readings..."<<std::endl;
     Sampler sampler;
@@ -82,7 +117,7 @@ int render(){
         Sleep(1000);
         auto data=sampler.poll(config.mask);
         const auto now=GetTickCount64();
-        applyWeather(data,report.weather,config,now);
+        applyWeather(data,report.weather,config,utcSeconds());
         m.update(config,std::move(data),now);
     }
     m.layout.held=false;
@@ -91,6 +126,18 @@ int render(){
     disk.volumeName=L"System";disk.sideTitle=disk.shortName+L" System";
     m.layout.focus=Cpu;
     ok&=captureHud(m,config,L"docs/windshield.png");
+    ok&=captureMusic(m,config);
+    // Never include the owner's hardware inventory in public examples.
+    m.sample.info={L"x64",{{L"OS",L"Windows 11 25H2"},{L"RES",L"2560 × 1440"},
+        {L"CPU",L"Ryzen 7 7800X3D"},{L"GPU",L"GeForce RTX 4070"},
+        {L"RAM",L"13.2 / 31.9 GiB"},{L"RATE",L"144 Hz"},{L"THR",L"16"},
+        {L"BLD",L"26200"},{L"UP",L"04:18:34"}}};
+    auto ram=m.sample[Ram].sideValue;
+    m.sample[Ram].sideValue=L"13.2";
+    m.showSystemInfo(GetTickCount64());
+    ok&=captureHud(m,config,L"docs/system-info.png");
+    m.sample[Ram].sideValue=ram;
+    m.layout.focus=Cpu;
     // A simulated schedule keeps the two states reproducible without
     // waiting for an imminent real-world launch.
     m.strip={L"demo",L"SpaceX",L"Falcon 9  /  Starlink",L"Vandenberg  ·  126 MI",
@@ -103,6 +150,11 @@ int render(){
     m.layout.focus=Weather;m.layout.flip=true;m.layout.bands=true;
     m.layout.meter=Ram;
     ok&=captureHud(m,config,L"docs/tokyo.png");
+    if(m.sample.week.size()!=7)return 5;
+    m.layout.bands=false;
+    m.showWeekly(GetTickCount64());
+    ok&=captureHud(m,config,L"docs/weekly.png");
+    ok&=captureFlightGrid(m,config);
     return ok?0:3;
 }
 }

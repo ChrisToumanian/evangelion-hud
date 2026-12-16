@@ -26,7 +26,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
     return buf;
 }
 
-enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, Count };
+enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Count };
 constexpr unsigned bit(Metric m) { return 1u << m; }
 constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
@@ -38,7 +38,7 @@ constexpr int defaultSwitchSeconds=20;
 constexpr int launchRadii[]{100,250,500,750,1000,2000};
 constexpr const wchar_t* names[Count]{
     L"CPU load", L"Memory", L"Local drives", L"Download", L"Upload", L"GPU load",
-    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather"
+    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid"
 };
 constexpr const wchar_t* corners[]{L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
 
@@ -71,23 +71,43 @@ struct Config {
     int switchSeconds=defaultSwitchSeconds;
     bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
     bool behindIcons=false;
-    bool launches=true, spaceXOnly=false, hideEmptyLaunches=true;
+    bool launches=true, spaceXOnly=false, hideEmptyLaunches=true, nowPlaying=true;
     int launchRadius=500;
     bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
     Place launchPlace=place;
+    Place aircraftPlace=place;
     bool on(Metric m) const { return (mask & bit(m))!=0; }
+    bool wantsWeather() const { return on(Weather)||on(Weekly); }
+    int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
 };
 wstring settingsPath(bool fallback);
 bool loadConfig(const wstring& path, Config& c);
 bool saveConfig(const wstring& path, const Config& c);
 
+struct ForecastDay {
+    SYSTEMTIME date{}; // Calendar date at the selected city, independent of the PC time zone.
+    double low=0,high=0;
+    int code=-1,rain=-1;
+};
 struct WeatherData {
     double temp=0, low=0, high=0;
     int rain=-1;
     wstring sky;
-    Tick fetched=0;
+    Tick fetched=0; // UTC seconds, so cache ages survive a reboot.
+    vector<ForecastDay> days{};
+    std::string source{};
+};
+struct WeatherCache {
+    static constexpr Tick hour=3600;
+    Tick attempted=0;
+    WeatherData data;
+    bool due(Tick utc) const {return !attempted || utc>=attempted+hour;}
+    bool failed() const {return attempted>data.fetched;}
+    void accept(WeatherData result,Tick utc);
+    bool save(const wstring& path,const Place& place) const;
+    bool load(const wstring& path,const Place& place,Tick utc);
 };
 struct Report {
     vector<Place> matches;
@@ -98,6 +118,34 @@ Report searchPlaces(wstring city,Language language=Language::English);
 Report forecast(Place place);
 Report parsePlaces(const std::string& body);
 Report parseWeather(const std::string& body);
+
+struct Flight {
+    wstring call;
+    double miles=0,bearing=0,track=-1;
+};
+struct AircraftFeed {
+    vector<Flight> planes;
+    bool ok=false;
+    unsigned retrySeconds=0;
+};
+AircraftFeed parseAircraft(const std::string& body);
+AircraftFeed fetchAircraft(Place center);
+struct FlightGrid {
+    static constexpr Tick interval=300000,highlight=3000;
+    static constexpr int radius=25;
+    static constexpr size_t limit=10;
+    Place center;
+    AircraftFeed feed;
+    SYSTEMTIME stamp{};
+    Tick refreshAt=0,blockedUntil=0,rotateAt=0;
+    size_t index=0;
+    bool matches(const Place& p)const{return center.lat==p.lat && center.lon==p.lon;}
+    void select(const Place& p);
+    bool due(Tick now,bool visible) const;
+    void accept(AircraftFeed result,const Place& request,Tick now);
+    void advance(Tick now,bool entering);
+    const wchar_t* status(Tick now) const;
+};
 
 // Absolute schedule times use UTC seconds since the Windows FILETIME epoch.
 struct Launch {
@@ -123,12 +171,30 @@ struct LaunchTracker {
     static constexpr Tick hour=3600000;
     LaunchFeed feed;
     Tick received=0,refreshAt=0,rotateAt=0;
-    bool failed=false,graphTurn=false;
+    enum class Band { Launch, Graph, Music };
+    Band band=Band::Launch;
+    bool failed=false,hadMusic=false;
     size_t index=0,nearby=0;
     void accept(LaunchFeed result,Tick now);
     bool stale(Tick now) const {return failed || (feed.ok && now-received>=hour);}
-    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held);
+    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music=false);
 };
+
+struct Song {
+    wstring title,artist;
+    double position=-1,duration=-1;
+    float peak=-1;
+    bool available()const{return !title.empty();}
+};
+class MediaReader {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+public:
+    MediaReader();
+    ~MediaReader();
+    Song poll(Tick now);
+};
+wstring playbackTime(double seconds);
 
 struct Reading {
     wstring title, decoration, shortName;
@@ -139,8 +205,20 @@ struct Reading {
     bool unnamedDrive=false;
     bool lowSpace() const {return !volumeName.empty() && value>95.0;}
 };
+struct SystemSummary {
+    static constexpr int visible=5;
+    struct Row {wstring key,value;};
+    wstring architecture;
+    vector<Row> rows;
+};
+SystemSummary querySystemSummary(const wstring& monitor);
+wstring compactDeviceName(wstring name);
 struct Sample : std::array<Reading,Count> {
+    Song song;
     vector<Reading> drives;
+    SystemSummary info;
+    vector<ForecastDay> week;
+    bool cachedWeek=false,weatherUnavailable=false;
 };
 void traffic(Reading& r,double bytes,bool down);
 struct Sampler {
@@ -148,9 +226,9 @@ struct Sampler {
     std::unique_ptr<Impl> impl;
     Sampler();
     ~Sampler();
-    Sample poll(unsigned mask);
+    Sample poll(unsigned mask,const wstring& monitor={},bool displayChanged=false,bool nowPlaying=false);
 };
-void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick now);
+void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc);
 
 struct Layout {
     Metric focus=Count, meter=Count, graph=Count;
@@ -163,21 +241,39 @@ struct Layout {
     std::mt19937 rng{static_cast<unsigned>(GetTickCount64())};
     int random(int n) {return std::uniform_int_distribution<int>(0,n-1)(rng);}
     Metric choose(const vector<Metric>& pool,Metric old);
+    int mainLeft() const {return side.empty()?66:flip?14:118;}
     void settle(Tick now);
     bool update(const Config& c,const Sample& sample,Tick now,bool next=false);
 };
 struct Model {
     Sample sample;
     LaunchStrip strip;
+    bool showSong=false;
+    Tick songSince=0;
+    std::deque<float> levels;
+    FlightGrid air;
     Tick driveAt=0;
     static constexpr Tick driveInterval=5000;
     wstring driveId;
     std::array<std::deque<double>,Count> history;
     Layout layout;
+    size_t firstRow=0;
+    Tick nextRowAt=0;
+    void showSystemInfo(Tick now);
+    void showWeekly(Tick now);
+    void showAircraft(Tick now);
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };
 struct Surface {
     struct Part { unsigned delayMs; RECT area; };
+    struct Marquee {
+        RECT area;
+        int stride;
+        vector<uint32_t> ink;
+    };
+    vector<Marquee> titles;
+    Tick scrollStart=0,scrollOffset=0;
+    bool scrollTitles(Tick now,uint32_t* output=nullptr);
     int size=0;
     HDC dc=nullptr;
     HBITMAP bitmap=nullptr;
@@ -192,6 +288,7 @@ struct Surface {
     void render(const Model& m,const Config& c,uint32_t* output=nullptr);
     vector<Part> changes(const Layout& layout,const vector<uint32_t>& frame) const;
     void reveal(const Part& part,const vector<uint32_t>& frame);
+    void scrollRows(const Layout& layout,const vector<uint32_t>& before,const vector<uint32_t>& after,double progress);
 };
 RECT anchor(RECT work,int size,int corner,int margin);
 struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
@@ -214,9 +311,10 @@ struct Settings {
     Config* cfg=nullptr;
     StartupShortcut startup;
     bool runAtStartup=false;
-    wstring status,launchStatus;
+    wstring status,launchStatus,aircraftStatus;
     SYSTEMTIME forecastTime{};
-    std::array<PlaceSearch,2> searches;
+    std::array<PlaceSearch,3> searches;
+    size_t searchIndex()const{return tab>=2?size_t(tab-2):0;}
     int tab=0, dpi=96;
     HFONT ui=nullptr, heading=nullptr;
     HBRUSH background=nullptr, input=nullptr;
@@ -229,6 +327,6 @@ struct Settings {
     int px(int x) const {return MulDiv(x,dpi,96);}
     void open(HWND parent,Config& settings,bool show=true);
     void updateStatus(wstring text);
-    void found(Report result,bool forLaunches);
+    void found(Report result,size_t search);
 };
 } // namespace hud

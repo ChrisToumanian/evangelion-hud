@@ -3,6 +3,8 @@
 /References/
 EvangelionHUD.json
 EvangelionHUD.json.*.tmp
+EvangelionHUD.weather.json
+EvangelionHUD.weather.json.*.tmp
 *.o
 .vs/
 .vscode/

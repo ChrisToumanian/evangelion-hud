@@ -14,11 +14,11 @@ try {
     $flags = @('-std=c++17','-Os','-Wall','-Wextra','-DUNICODE','-D_UNICODE',
                '-Isrc','-isystem','third_party','-finput-charset=UTF-8','-fexec-charset=UTF-8')
     $libs = @('-static','-lgdiplus','-liphlpapi','-lwinhttp','-lpdh','-lcomctl32','-lcomdlg32',
-              '-lshcore','-ldwmapi','-lgdi32','-lshell32','-lole32','-luuid','-lws2_32')
-    $common = @('build/layout.o','build/metrics.o','build/render.o','build/data.o','build/launch.o','build/language.o','build/startup.o')
+              '-lshcore','-ldwmapi','-lgdi32','-lshell32','-lole32','-luuid','-lws2_32','-lruntimeobject')
+    $common = @('build/layout.o','build/metrics.o','build/media.o','build/render.o','build/data.o','build/launch.o','build/aircraft.o','build/language.o','build/startup.o','build/system.o')
     & windres -I . src/hud.rc -O coff -o build/resources.o
     if ($LASTEXITCODE) { throw 'Windows resources failed to compile.' }
-    foreach ($file in 'layout','metrics','render','data','launch','language','startup','settings','desktop','main') {
+    foreach ($file in 'layout','metrics','media','render','data','launch','aircraft','language','startup','system','settings','desktop','main') {
         Write-Host "Compiling $file.cpp"
         $options = $flags
         # GCC 12 warns on the inactive union in picojson's null value.
@@ -31,7 +31,7 @@ try {
     $imports = & objdump -p build/EvangelionHUD.exe
     if ($LASTEXITCODE -or ($imports -match 'DLL Name: lib(gcc|stdc|winpthread)')) { throw 'Static runtime check failed.' }
     if ($Test -or $TestWeather) {
-        & g++ @flags tests/test.cpp -o build/tests.exe @common @libs
+        & g++ @flags tests/test.cpp -o build/tests.exe build/settings.o build/resources.o @common @libs
         if ($LASTEXITCODE) { throw 'Test compilation failed.' }
         if ($TestWeather) { & .\build\tests.exe --weather } else { & .\build\tests.exe }
         if ($LASTEXITCODE) { throw 'HUD tests failed.' }

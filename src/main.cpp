@@ -5,6 +5,7 @@
 #include <shellapi.h>
 #include <commctrl.h>
 #include <future>
+#include <map>
 #include <mutex>
 #include <condition_variable>
 #include <thread>
@@ -13,14 +14,15 @@
 namespace hud {
 constexpr wchar_t hostName[]=L"EvangelionHUD.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
-enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,CornerFirst=20 };
+enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,CornerFirst=20 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
     std::condition_variable ready;
-    bool pending=false,stop=false;
+    bool pending=false,stop=false,refreshDisplay=false,nowPlaying=false;
     unsigned mask=0;
+    wstring monitor;
     Sample result;
     std::thread thread;
 public:
@@ -32,18 +34,23 @@ public:
                 ready.wait(guard,[this]{return stop||pending;});
                 if(stop)break;
                 auto flags=mask;
-                pending=false;
+                auto display=monitor;
+                auto refresh=refreshDisplay;
+                auto music=nowPlaying;
+                pending=refreshDisplay=false;
                 guard.unlock();
-                auto sample=sampler.poll(flags);
+                auto sample=sampler.poll(flags,display,refresh,music);
                 guard.lock();
                 result=std::move(sample);
                 PostMessageW(receiver,sampled,0,0);
             }
         });
     }
-    void request(unsigned flags){
+    void request(const Config& config,const wstring& display,bool refresh=false){
         std::lock_guard<std::mutex> guard(lock);
-        mask=flags;pending=true;ready.notify_one();
+        refreshDisplay|=refresh;
+        mask=config.mask;nowPlaying=config.nowPlaying;
+        monitor=display;pending=true;ready.notify_one();
     }
     Sample latest(){
         std::lock_guard<std::mutex> guard(lock);
@@ -62,6 +69,8 @@ struct App {
     NOTIFYICONDATAW tray{};
     bool icon=false,modernTray=false,hidden=false,dirty=false,saveFailed=false,anim=true,placing=false;
     unsigned activeMask=0;
+    bool activeMusic=true;
+    wstring displayId;
     wstring path;
     DesktopLayer layer;
     POINT position{};
@@ -70,20 +79,25 @@ struct App {
     Model model;
     Worker worker;
     Surface screen;
-    WeatherData weather;
+    // Keep per-city deadlines when a user switches back and forth. Only the
+    // selected city's last response and attempt time are persisted.
+    std::map<std::pair<double,double>,WeatherCache> forecasts;
+    wstring weatherPath;
     Place requested;
-    Tick refreshAt=0,lastSample=0;
+    Tick lastSample=0;
     std::future<Report> forecastTask;
-    std::array<std::future<Report>,2> cityTasks;
+    std::array<std::future<Report>,3> cityTasks;
+    std::future<AircraftFeed> aircraftTask;
+    Place aircraftRequest;
     LaunchTracker tracker;
     std::future<LaunchFeed> launchTask;
-    bool scrolling=false;
+    bool scrolling=false,rollingRows=false;
     vector<uint32_t> oldFrame,newFrame;
     vector<Surface::Part> pendingParts;
     Tick stagedAt=0;
     size_t nextPart=0;
     Tick transition=0;
-    int retries=0;
+
 
     void save(){
         KillTimer(host,SaveSoon);
@@ -156,6 +170,7 @@ struct App {
         if(!hud||list.empty()){placing=false;return;}
         Screen target=list.front();
         for(const auto& m:list)if(m.id==config.monitor)target=m;
+        displayId=target.id;
         auto a=target.work;
         int size=std::min({MulDiv(320*config.scale,target.dpi,9600),int(a.right-a.left),int(a.bottom-a.top)});
         if(size>0&&screen.resize(size)){
@@ -224,6 +239,7 @@ struct App {
     }
     void cancelReveal(){
         KillTimer(host,Reveal);
+        rollingRows=false;
         pendingParts.clear();
         nextPart=0;
     }
@@ -236,32 +252,53 @@ struct App {
         // into a single presentation if Windows delayed the timer.
         Tick elapsed=GetTickCount64()-stagedAt;
         bool changed=false;
-        while(nextPart<pendingParts.size()){
-            auto& part=pendingParts[nextPart];
-            if(part.delayMs>elapsed && SetTimer(host,Reveal,UINT(part.delayMs-elapsed),nullptr))break;
-            screen.reveal(part,newFrame);
-            ++nextPart;
+        while(nextPart<pendingParts.size() && pendingParts[nextPart].delayMs<=elapsed){
+            screen.reveal(pendingParts[nextPart++],newFrame);
             changed=true;
         }
-        if(nextPart==pendingParts.size())cancelReveal();
+        // The staged frame can be half a second older than the scrolling title.
+        if(changed&&!screen.titles.empty())screen.scrollTitles(GetTickCount64(),screen.pixels);
+        // Reuse the stagger timer. Only the rows move, using two existing
+        // frames, with no extra sampling or text rendering during the slide.
+        if(rollingRows){
+            constexpr Tick duration=840;
+            screen.scrollRows(model.layout,oldFrame,newFrame,double(elapsed)/duration);
+            rollingRows=elapsed<duration;
+            changed=true;
+        }
+        if(nextPart==pendingParts.size()&&!rollingRows)cancelReveal();
+        else{
+            auto wait=nextPart<pendingParts.size()?UINT(pendingParts[nextPart].delayMs-elapsed):32u;
+            if(!SetTimer(host,Reveal,rollingRows?std::min(32u,wait):wait,nullptr)){
+                std::copy(newFrame.begin(),newFrame.end(),screen.pixels);
+                cancelReveal();changed=true;
+            }
+        }
         if(changed)present();
     }
-    void draw(bool crossfade=false,bool stagger=false,bool scroll=false){
+    void draw(bool crossfade=false,bool stagger=false,bool scroll=false,bool roll=false){
         KillTimer(host,Fade);transition=0;
         scrolling=scroll;
         cancelReveal();
         if(hidden||!screen.pixels)return;
+        auto render=[&](uint32_t* dest){
+            screen.render(model,config,dest);
+            if(screen.titles.empty())KillTimer(host,Marquee);
+            else SetTimer(host,Marquee,40,nullptr);
+        };
         const auto count=screen.size*screen.size;
         if(stagger && !crossfade){
+            rollingRows=anim&&roll;
+            if(rollingRows)oldFrame.assign(screen.pixels,screen.pixels+count);
             newFrame.resize(count);
-            screen.render(model,config,newFrame.data());
+            render(newFrame.data());
             pendingParts=screen.changes(model.layout,newFrame);
             stagedAt=GetTickCount64();
             reveal();
             return;
         }
         if(crossfade&&anim)oldFrame.assign(screen.pixels,screen.pixels+count);
-        screen.render(model,config);
+        render(nullptr);
         if(crossfade&&anim){
             newFrame.assign(screen.pixels,screen.pixels+count);
             transition=GetTickCount64();
@@ -278,11 +315,21 @@ struct App {
             if(now-lastSample>5000)for(auto& history:model.history)history.clear();
             lastSample=now;
         }
-        applyWeather(current,weather,config,now);
+        if(config.wantsWeather()){
+            auto& cache=weatherFor(config.place);
+            applyWeather(current,cache.data,config,utcSeconds());
+            current.weatherUnavailable=cache.failed() && !forecastTask.valid();
+        }
         bool bands=model.layout.bands;
+        auto oldRow=model.firstRow;
+        bool wasInfo=model.layout.focus==SystemInfo;
         bool move=model.update(config,std::move(current),now,record,next);
-        auto strip=tracker.display(config,now,utcSeconds(),model.layout.graph!=Count,model.layout.held);
-        bool changed=strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
+        bool roll=wasInfo && model.layout.focus==SystemInfo && oldRow!=model.firstRow;
+        auto strip=tracker.display(config,now,utcSeconds(),model.layout.graph!=Count,model.layout.held,model.sample.song.available());
+        const bool music=tracker.band==LaunchTracker::Band::Music;
+        bool changed=music!=model.showSong || strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
+        if(music&&!model.showSong)model.songSince=now;
+        model.showSong=music;
         bool scroll=changed && bands==model.layout.bands && !strip.urgent && !model.strip.urgent;
         model.strip=std::move(strip);
         if(config.launches){
@@ -294,63 +341,90 @@ struct App {
                                 unsigned(tracker.nearby),config.tr(tracker.stale(now)?L"Cached schedule":L"Schedule up to date"));
             if(settings.launchStatus!=message){settings.launchStatus=message;settings.sync();}
         }
-        draw(move||changed,stagger,scroll);
+        draw(move||changed,stagger,scroll,roll);
     }
     template<typename T> static bool ready(std::future<T>& task){
         return task.valid()&&task.wait_for(std::chrono::seconds(0))==std::future_status::ready;
     }
-    bool samePlace() const {
-        return requested.lat==config.place.lat&&requested.lon==config.place.lon&&requested.name==config.place.name;
+    WeatherCache& weatherFor(const Place& place){
+        auto [entry,added]=forecasts.try_emplace({place.lat,place.lon});
+        if(added)entry->second.load(weatherPath,place,utcSeconds());
+        return entry->second;
     }
-    void web(){
+    void weatherStatus(const WeatherCache& cache){
+        settings.forecastTime={};
+        if(forecastTask.valid())settings.updateStatus(L"Updating forecast…");
+        else if(cache.failed())settings.updateStatus(L"Forecast unavailable. Next check in an hour.");
+        else{
+            if(cache.data.fetched){
+                Tick ft=cache.data.fetched*10000000ULL;
+                FILETIME utc{DWORD(ft),DWORD(ft>>32)},local{};
+                if(FileTimeToLocalFileTime(&utc,&local))FileTimeToSystemTime(&local,&settings.forecastTime);
+            }
+            settings.updateStatus({});
+        }
+    }
+    void web(bool settingsChanged=false){
         auto now=GetTickCount64();
+        auto& air=model.air;
+        air.select(config.aircraftPlace);
+        if(ready(aircraftTask))air.accept(aircraftTask.get(),aircraftRequest,now);
+        bool visible=config.on(Aircraft)&&!hidden&&model.layout.focus==Aircraft;
+        if(!aircraftTask.valid() && air.due(now,visible)){
+            aircraftRequest=air.center;
+            aircraftTask=std::async(std::launch::async,fetchAircraft,aircraftRequest);
+        }
+        if(config.on(Aircraft)){
+            auto status=air.status(now);
+            wstring message=status?config.tr(status):format(config.tr(L"%u aircraft  ·  %02d:%02d"),
+                            unsigned(air.feed.planes.size()),air.stamp.wHour,air.stamp.wMinute);
+            if(!visible && status && now>=air.refreshAt && now>=air.blockedUntil)
+                message=config.tr(L"Updates when the flight grid is visible.");
+            if(settings.aircraftStatus!=message){settings.aircraftStatus=message;settings.sync();}
+        }
         if(ready(launchTask))tracker.accept(launchTask.get(),now);
         if(config.launches && !launchTask.valid() && now>=tracker.refreshAt && (!hidden||settings.window)){
             tracker.refreshAt=now+LaunchTracker::hour;
             launchTask=std::async(std::launch::async,fetchLaunches,false);
         }
         for(size_t i=0;i<cityTasks.size();++i)
-            if(ready(cityTasks[i]))settings.found(cityTasks[i].get(),i==1);
-        if(ready(forecastTask)){
+            if(ready(cityTasks[i]))settings.found(cityTasks[i].get(),i);
+        const auto utc=utcSeconds();
+        bool completed=ready(forecastTask);
+        if(completed){
             auto report=forecastTask.get();
-            if(samePlace()&&config.on(Weather)){
-                if(report.error.empty()){
-                    weather=report.weather;refreshAt=now+1200000;retries=0;
-                    GetLocalTime(&settings.forecastTime);
-                    settings.updateStatus({});
-                }else{
-                    refreshAt=now+60000u*(1u<<std::min(retries,4));retries++;
-                    settings.updateStatus(L"Forecast unavailable. Retrying automatically.");
-                }
-                update();
-            }
+            auto& cache=weatherFor(requested);
+            cache.accept(std::move(report.weather),utc);
+            if(requested.lat==config.place.lat && requested.lon==config.place.lon)
+                cache.save(weatherPath,requested);
         }
-        if(!config.on(Weather)){
-            weather={};refreshAt=0;return;
-        }
-        if(!samePlace()){
-            weather={};refreshAt=0;retries=0;
-        }
-        if(!forecastTask.valid() && now>=refreshAt && (!hidden||settings.window)){
+        if(!config.wantsWeather())return;
+        auto& cache=weatherFor(config.place);
+        if(!forecastTask.valid() && cache.due(utc) && (!hidden||settings.window)){
             requested=config.place;
-            settings.updateStatus(L"Updating forecast…");
+            cache.attempted=utc;
+            cache.save(weatherPath,requested);
             forecastTask=std::async(std::launch::async,forecast,requested);
+            settingsChanged=true;
         }
+        if(completed||settingsChanged)weatherStatus(cache);
+        if(completed)update();
     }
     void change(){
         tip();
         dirty=true;SetTimer(host,SaveSoon,400,nullptr);
-        if(!config.on(Weather))settings.updateStatus(L"Weather is off.");
-        web();place();update();
-        if(!hidden&&activeMask!=config.mask)worker.request(config.mask);
-        activeMask=config.mask;
+        if(config.on(Aircraft) && (!(activeMask&bit(Aircraft)) || !model.air.matches(config.aircraftPlace)))
+            model.showAircraft(GetTickCount64());
+        web(true);place();update();
+        if(!hidden&&(activeMask!=config.mask || activeMusic!=config.nowPlaying))worker.request(config,displayId);
+        activeMask=config.mask;activeMusic=config.nowPlaying;
     }
     void showHud(){
         hidden=false;
         place();
         model.layout.settle(GetTickCount64());
         update();
-        worker.request(config.mask);
+        worker.request(config,displayId);
     }
     void menu(){
         HMENU m=CreatePopupMenu(),corner=CreatePopupMenu();
@@ -364,6 +438,11 @@ struct App {
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,Hold,config.tr(model.layout.held?L"&Resume shuffle":L"&Hold layout"));
         AppendMenuW(m,MF_STRING,Next,config.tr(L"&Next reading"));
+        if(config.on(SystemInfo)&&!model.sample.info.rows.empty())
+            AppendMenuW(m,MF_STRING,ShowInfo,config.tr(names[SystemInfo]));
+        if(config.on(Weekly)&&!model.sample.week.empty())
+            AppendMenuW(m,MF_STRING,ShowWeek,config.tr(names[Weekly]));
+        if(config.on(Aircraft))AppendMenuW(m,MF_STRING,ShowAir,config.tr(names[Aircraft]));
         AppendMenuW(m,MF_STRING,Hide,config.tr(hidden?L"S&how HUD":L"H&ide HUD"));
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,Notice,config.tr(L"&About && credits"));
@@ -371,7 +450,8 @@ struct App {
         POINT pt{};GetCursorPos(&pt);SetForegroundWindow(host);
         UINT cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,host,nullptr);
         PostMessageW(host,WM_NULL,0,0);DestroyMenu(m);
-        if(cmd==SettingsItem)settings.open(host,config);
+        // Open after the tray menu has released focus and its message loop has unwound.
+        if(cmd==SettingsItem)PostMessageW(host,menuEvent,SettingsItem,0);
         else if(cmd==Quit)DestroyWindow(host);
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
@@ -380,7 +460,8 @@ struct App {
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
-            credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n\n";
+            credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n";
+            credits+=L"adsb.lol  ·  ODbL 1.0  ·  opendatacommons.org/licenses/odbl/1-0/\n\n";
             if(res){
                 auto p=static_cast<const char*>(LockResource(LoadResource(module,res)));
                 if(p)for(DWORD i=0;i<SizeofResource(module,res);i++)credits.push_back(p[i]);
@@ -388,10 +469,18 @@ struct App {
             MessageBoxW(settings.window,credits.c_str(),config.tr(L"About Evangelion HUD"),MB_OK);
         }else if(cmd==Hide){
             if(hidden)showHud();
-            else {hidden=true;cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
+            else {hidden=true;KillTimer(host,Marquee);cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
         }else if(cmd==Hold){
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
+        }else if(cmd==ShowInfo||cmd==ShowWeek||cmd==ShowAir){
+            if(hidden)showHud();
+            if(cmd==ShowAir){
+                model.showAircraft(GetTickCount64());
+                web();
+            }else if(cmd==ShowWeek)model.showWeekly(GetTickCount64());
+            else model.showSystemInfo(GetTickCount64());
+            draw(true);
         }else if(cmd==Next)update(false,true);
         else if(cmd){
             if(cmd==ClickThrough)config.passthrough=!config.passthrough;
@@ -447,13 +536,18 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
                 a.place();
             a.web();
-            if(!a.hidden)a.worker.request(a.config.mask);
+            if(!a.hidden)a.worker.request(a.config,a.displayId);
         }else if(wp==SaveSoon)a.save();
         else if(wp==Fade)a.frame();
         else if(wp==Reveal)a.reveal();
+        else if(wp==Marquee && !a.hidden && !a.transition && a.screen.scrollTitles(GetTickCount64()))a.present();
         return 0;
     case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(a.hud&&!a.placing){a.place();a.draw();}
+        if(a.hud&&!a.placing){
+            a.place();a.draw();
+            if(msg==WM_DISPLAYCHANGE && !a.hidden && a.config.on(SystemInfo))
+                a.worker.request(a.config,a.displayId,true);
+        }
         return 0;
     case WM_POWERBROADCAST:
         if(wp==PBT_APMRESUMEAUTOMATIC){a.model.layout.settle(GetTickCount64());a.place();}
@@ -461,9 +555,14 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case sampled:a.update(true);return 0;
     case trayEvent:
         if(LOWORD(lp)==(a.modernTray?WM_CONTEXTMENU:WM_RBUTTONUP))a.menu();
-        else if(LOWORD(lp)==NIN_SELECT||LOWORD(lp)==NIN_KEYSELECT||(!a.modernTray&&LOWORD(lp)==WM_LBUTTONUP))a.settings.open(hwnd,a.config);
+        else if(LOWORD(lp)==NIN_SELECT||LOWORD(lp)==NIN_KEYSELECT||(!a.modernTray&&LOWORD(lp)==WM_LBUTTONUP))
+            PostMessageW(hwnd,menuEvent,SettingsItem,0);
         return 0;
-    case menuEvent:if(wp==Next)a.update(false,true);else a.menu();return 0;
+    case menuEvent:
+        if(wp==Next)a.update(false,true);
+        else if(wp==SettingsItem)a.settings.open(hwnd,a.config);
+        else a.menu();
+        return 0;
     case openSettings:a.showHud();a.settings.open(hwnd,a.config);return 0;
     case changedMsg:a.change();return 0;
     case searchMsg:
@@ -489,6 +588,8 @@ static int run(HINSTANCE module,bool settings){
         Config user;
         if(loadConfig(settingsPath(true),user)){a.config=user;a.path=settingsPath(true);}
     }
+    auto local=settingsPath(true);
+    if(!local.empty())a.weatherPath=local.substr(0,local.find_last_of(L'.'))+L".weather.json";
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW wc{};wc.hInstance=module;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     wc.lpszClassName=hostName;wc.lpfnWndProc=hostProc;
@@ -498,9 +599,9 @@ static int run(HINSTANCE module,bool settings){
     if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"Evangelion HUD tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
     a.place();
     if(!a.hud)return 1;
-    a.activeMask=a.config.mask;
-    a.addIcon();a.worker.start(a.host);a.worker.request(a.config.mask);
-    a.web();a.draw();
+    a.activeMask=a.config.mask;a.activeMusic=a.config.nowPlaying;
+    a.addIcon();a.worker.start(a.host);a.worker.request(a.config,a.displayId);
+    a.web(true);a.draw();
     SetTimer(a.host,OneSecond,1000,nullptr);
     if(settings||!a.icon)a.settings.open(a.host,a.config);
     MSG msg{};

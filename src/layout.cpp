@@ -21,6 +21,9 @@ void Layout::settle(Tick now) {
 }
 bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     vector<Metric> pool,percent,live,small;
+    // The text summary belongs only in the full instrument, never a graph or side cell.
+    if(c.on(SystemInfo)&&!sample.info.rows.empty())pool.push_back(SystemInfo);
+    if(c.on(Weekly)&&!sample.week.empty())pool.push_back(Weekly);
     for(Metric id:{Cpu,Ram,Disk,Rx,Tx,Gpu,Battery,Processes,Audio,Idle,Weather}){
         if(!c.on(id)||sample[id].digits.empty()) continue;
         pool.push_back(id);
@@ -30,6 +33,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
             if(id!=Disk) live.push_back(id);
         }
     }
+    if(c.on(Aircraft))pool.push_back(Aircraft);
     if(!c.graph) live.clear();
     if(!c.meter) percent.clear();
     if(!contains(pool,focus)) {
@@ -93,7 +97,29 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     }
     return false;
 }
+void Model::showSystemInfo(Tick now){
+    if(sample.info.rows.empty())return;
+    layout.focus=SystemInfo;
+    layout.focusAt=now+layout.delay(6);
+    firstRow=0;
+    nextRowAt=now+4000;
+}
+
+void Model::showWeekly(Tick now){
+    if(sample.week.empty())return;
+    layout.focus=Weekly;
+    layout.focusAt=now+layout.delay(6);
+}
+
+void Model::showAircraft(Tick now){
+    layout.focus=Aircraft;
+    layout.focusAt=now+layout.delay(6);
+    air.advance(now,true);
+}
+
 bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
+    const bool wasAircraft=layout.focus==Aircraft;
+    air.select(c.aircraftPlace);
     bool driveChanged=false;
     if(c.on(Disk) && !input.drives.empty()){
         auto& drives=input.drives;
@@ -141,8 +167,33 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
             if(i==Idle)r.unit=r.sideUnit=c.tr(r.unit);
         }
     }
+    if(!c.nowPlaying)input.song={};
+    if(!input.song.available() || sample.song.title!=input.song.title || sample.song.artist!=input.song.artist){
+        levels.clear();songSince=now;
+    }
+    if(record && input.song.available()){
+        levels.push_back(input.song.peak);
+        if(levels.size()>12)levels.pop_front();
+    }
+    if(!c.on(SystemInfo))input.info={};
+    if(!c.on(Weekly))input.week.clear();
+    const bool entering=layout.focus!=SystemInfo||input.info.rows.size()!=sample.info.rows.size();
+    const bool enabled=sample.info.rows.empty()&&!input.info.rows.empty();
     sample=std::move(input);
-    return layout.update(c,sample,now,next)||driveChanged;
+    const bool moved=layout.update(c,sample,now,next);
+    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft){
+        showSystemInfo(now);
+        return true;
+    }
+    if(layout.focus==Aircraft)air.advance(now,!wasAircraft);
+    if(layout.focus!=SystemInfo || entering || sample.info.rows.size()<=SystemSummary::visible){
+        firstRow=0;
+        nextRowAt=now+4000;
+    }else if(record && !moved && !driveChanged && now>=nextRowAt){
+        firstRow=(firstRow+1)%sample.info.rows.size();
+        nextRowAt=now+3000;
+    }
+    return moved||driveChanged;
 }
 
 RECT anchor(RECT work,int size,int corner,int margin){

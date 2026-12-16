@@ -1,11 +1,54 @@
 #include "hud.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
+#include <commctrl.h>
 #include <set>
 #include <iostream>
 
 using namespace hud;
 #define CHECK(test) do{if(!(test)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#test<<std::endl;return 1;}}while(false)
+
+static int testHiddenSettings(){
+    INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES|ICC_STANDARD_CLASSES};
+    CHECK(InitCommonControlsEx(&cc));
+    Config config;
+    Settings dialog;
+    for(int cycle=0;cycle<2;++cycle){
+        dialog.open(nullptr,config,false);
+        CHECK(dialog.window && !IsWindowVisible(dialog.window));
+        for(int tab=0;tab<5;++tab){
+            dialog.tab=tab;
+            dialog.build();
+            CHECK(!IsWindowVisible(dialog.window));
+            CHECK(GetWindow(dialog.window,GW_CHILD));
+        }
+        auto toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Flight grid");
+        CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
+        SendMessageW(toggle,BM_CLICK,0,0);
+        CHECK(!config.on(Aircraft));
+        Report cities;
+        cities.matches.push_back({L"Osaka",34.69,135.50,L", JP"});
+        dialog.found(cities,2);
+        auto results=FindWindowExW(dialog.window,nullptr,L"COMBOBOX",nullptr);
+        CHECK(results && SendMessageW(results,CB_SETCURSEL,1,0)==1);
+        dialog.action(GetDlgCtrlID(results),CBN_SELCHANGE);
+        CHECK(config.aircraftPlace.name==L"Osaka" && config.on(Aircraft));
+        CHECK(config.place.name==L"Tokyo" && config.launchPlace.name==L"Tokyo");
+        CHECK(dialog.searches[0].results.empty() && dialog.searches[1].results.empty());
+        dialog.tab=1;dialog.build();
+        toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Flight grid");
+        CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
+        auto music=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Now playing");
+        CHECK(music && dialog.checked(GetDlgCtrlID(music)));
+        SendMessageW(music,BM_CLICK,0,0);
+        CHECK(!config.nowPlaying && config.launches && config.graph);
+        SendMessageW(music,BM_CLICK,0,0);
+        CHECK(config.nowPlaying);
+        SendMessageW(dialog.window,WM_CLOSE,0,0);
+        CHECK(!dialog.window);
+    }
+    return 0;
+}
 
 static int testStartup(){
     // Isolate shortcut operations beside the tests, never in a Startup folder.
@@ -26,6 +69,221 @@ static int testStartup(){
     CloseHandle(foreign);
     CHECK(!shortcut.setEnabled(true) && !shortcut.setEnabled(false));
     CHECK(DeleteFileW(shortcut.path.c_str()));
+    return 0;
+}
+
+static int testSummary(){
+    CHECK(compactDeviceName(L"13th Gen Intel(R) Core(TM) i9-13900K")==L"Core i9-13900K");
+    CHECK(compactDeviceName(L"Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz")==L"Core i7-8700");
+    CHECK(compactDeviceName(L"AMD Ryzen 7 7800X3D 8-Core Processor")==L"Ryzen 7 7800X3D");
+    CHECK(compactDeviceName(L"NVIDIA GeForce RTX 4070 Laptop GPU")==L"GeForce RTX 4070");
+    Config cfg;cfg.mask=bit(SystemInfo);
+    Sampler sampler;
+    auto sample=sampler.poll(cfg.mask);
+    CHECK(sample.info.rows.size()>SystemSummary::visible && !sample.info.architecture.empty());
+    for(auto& row:sample.info.rows){
+        if(row.key==L"RAM")CHECK(row.value.find(L"GiB")!=wstring::npos);
+        if(row.key==L"OS")CHECK(row.value.find(L"Windows")==0);
+        CHECK(row.key!=L"UP");
+    }
+    CHECK(sample[Ram].digits.empty());
+    CHECK(sampler.poll(bit(Ram)).info.rows.empty());
+    Model model;
+    model.update(cfg,sample,1000);
+    CHECK(model.layout.focus==SystemInfo && model.layout.side.empty());
+    CHECK(model.layout.graph==Count && model.layout.meter==Count && model.history[SystemInfo].empty());
+    model.update(cfg,sample,4999);
+    CHECK(model.firstRow==0);
+    for(size_t i=1;i<=sample.info.rows.size();++i){
+        auto now=5000+(i-1)*3000;
+        model.update(cfg,sample,now);
+        CHECK(model.firstRow==i%sample.info.rows.size());
+        model.update(cfg,sample,now+2999);
+        CHECK(model.firstRow==i%sample.info.rows.size());
+    }
+    model.showSystemInfo(50000);
+    CHECK(model.firstRow==0 && model.nextRowAt==54000);
+    sample.info.rows.resize(SystemSummary::visible);
+    model.update(cfg,sample,54000);model.update(cfg,sample,62000);
+    CHECK(model.firstRow==0);
+    cfg.mask|=bit(Rx);
+    traffic(sample[Rx],200,true);
+    model.update(cfg,sample,63000,true,true);
+    CHECK(model.layout.focus==Rx && model.layout.side==vector<Metric>{Rx});
+    model.showSystemInfo(64000);
+    CHECK(model.layout.focus==SystemInfo);
+    cfg.mask=bit(Rx);model.update(cfg,sample,65000);
+    CHECK(model.layout.focus==Rx && model.sample.info.rows.empty());
+    return 0;
+}
+
+static int testMusic(){
+    CHECK(playbackTime(-1).empty() && playbackTime(0)==L"00:00" && playbackTime(93.7)==L"01:33");
+    CHECK(playbackTime(3601)==L"1:00:01");
+    using Band=LaunchTracker::Band;
+    Config c;
+    c.launches=false;
+    LaunchTracker strip;
+    const Tick t=100000,dwell=20000,utc=utcSeconds();
+    auto choose=[&](Tick now,bool music,bool graph=true,bool held=false){
+        auto launch=strip.display(c,now,utc,graph,held,music);
+        return launch.visible()?Band::Launch:strip.band;
+    };
+    CHECK(choose(t,false)==Band::Graph);
+    CHECK(choose(t+10,true,true,true)==Band::Graph);
+    CHECK(choose(t+dwell+10,true)==Band::Music);
+    CHECK(choose(t+2*dwell+10,true)==Band::Graph);
+    CHECK(choose(t+3*dwell+10,true)==Band::Music);
+    CHECK(choose(t+3*dwell+11,false)==Band::Graph);
+    CHECK(choose(t+4*dwell,true,false)==Band::Music);
+    c.nowPlaying=false;
+    CHECK(choose(t+4*dwell+1,true)==Band::Graph);
+    c.nowPlaying=true;c.launches=true;
+    Launch event;event.utc=utc+3600;event.precision=L"MIN";event.status=L"Go";
+    event.lat=c.launchPlace.lat;event.lon=c.launchPlace.lon;
+    strip.accept({{event},true},t);
+    CHECK(choose(t,true)==Band::Music);
+    CHECK(choose(t+dwell,true)==Band::Launch);
+    CHECK(choose(t+2*dwell,true)==Band::Graph);
+    CHECK(choose(t+3*dwell,true)==Band::Music);
+    auto warning=strip.display(c,t+3*dwell+500,event.utc-15,true,true,true);
+    CHECK(warning.urgent && strip.band==Band::Launch);
+    Model m;
+    Sample data;
+    data.song={L"Neon Overpass",L"Midnight Signal",93,264,.3f};
+    for(int i=0;i<16;++i)m.update(c,data,t+i*1000);
+    CHECK(m.levels.size()==12 && m.songSince==t);
+    data.song.title=L"Second track";m.update(c,data,t+20000);
+    CHECK(m.levels.size()==1 && m.songSince==t+20000);
+    c.nowPlaying=false;m.update(c,data,t+21000);
+    CHECK(m.levels.empty() && !m.sample.song.available());
+    return 0;
+}
+
+static int testFlightGrid(){
+    CHECK(!parseAircraft("not json").ok && !parseAircraft(R"({"ac":null})").ok);
+    auto empty=parseAircraft(R"({"ac":[]})");
+    CHECK(empty.ok && empty.planes.empty());
+    auto mixed=parseAircraft(R"({"ac":[
+        {"dst":2,"dir":0,"lat":35,"lon":139,"seen_pos":0.1,"flight":"  ANA242 ","track":43.2},
+        {"dst":1,"dir":90,"lat":35,"lon":139,"seen_pos":59},
+        {"dst":0,"dir":18,"lat":35,"lon":139,"seen_pos":3,"alt_baro":"ground"},
+        {"dst":0,"dir":50,"lat":35,"lon":139,"seen_pos":80},
+        {"dst":22,"dir":75,"lat":35,"lon":139,"seen_pos":0},
+        {"dst":1,"dir":5,"seen_pos":0}, {"lat":54,"lon":23},null
+    ]})");
+    CHECK(mixed.ok && mixed.planes.size()==2);
+    CHECK(mixed.planes[0].call==L"—" && mixed.planes[0].track<0 && mixed.planes[0].bearing==90);
+    CHECK(mixed.planes[1].call==L"ANA242" && mixed.planes[1].track==43.2);
+    CHECK(std::abs(mixed.planes[1].miles-2.30156)<0.001);
+    std::string many=R"({"ac":[)";
+    for(int i=18;i>0;--i){
+        if(i!=18)many+=",";
+        many+=R"({"lat":35,"lon":139,"seen_pos":2,"dir":42,"dst":)"+std::to_string(i)+"}";
+    }
+    auto ten=parseAircraft(many+"]}");
+    CHECK(ten.ok && ten.planes.size()==10);
+    for(size_t i=0;i<ten.planes.size();++i)
+        CHECK(std::abs(ten.planes[i].miles-(i+1)*1.150779448)<.001);
+    Config c;
+    FlightGrid grid;
+    const Tick t=10000;
+    grid.select(c.aircraftPlace);
+    CHECK(!grid.due(t,false) && grid.due(t,true));
+    grid.accept(ten,c.aircraftPlace,t);
+    CHECK(!grid.status(t) && !grid.due(t+299999,true) && !grid.due(t+300000,false));
+    CHECK(grid.due(t+300000,true) && grid.status(t+300000));
+    grid.advance(t+2999,false);CHECK(grid.index==0);
+    for(int i=1;i<=10;++i){grid.advance(t+3000*i,false);CHECK(grid.index==size_t(i%10));}
+    Place next{L"Paris",48.85,2.35};
+    grid.select(next);
+    grid.accept(ten,c.aircraftPlace,t);
+    CHECK(grid.feed.planes.empty() && grid.due(t,true));
+    grid.accept({},next,t);
+    CHECK(grid.status(t) && !grid.due(t+299999,true));
+    AircraftFeed limited;limited.retrySeconds=900;
+    grid.accept(limited,next,t);
+    grid.select(c.aircraftPlace);
+    CHECK(!grid.due(t+899999,true) && grid.due(t+900000,true));
+    c.mask=bit(Aircraft);
+    Model model;model.update(c,{},t);
+    CHECK(model.layout.focus==Aircraft && model.layout.side.empty() && model.layout.meter==Count && model.layout.graph==Count);
+    model.air.accept(ten,c.aircraftPlace,t);
+    model.layout.held=true;
+    model.update(c,{},t+3000);
+    CHECK(model.layout.focus==Aircraft && model.air.index==1);
+    c.mask=bit(Clock);model.update(c,{},t+4000);
+    CHECK(model.layout.focus==Count);
+    return 0;
+}
+
+static int testWeeklyForecast(){
+    const std::string response=R"({
+        "current":{"temperature_2m":-4.2,"weather_code":3},
+        "daily":{
+            "time":["2028-02-27","2028-02-28","2028-02-29","2028-03-01","2028-03-02","2028-03-03","2028-03-04"],
+            "temperature_2m_min":[-7,-10,-2,1,1,2,4],
+            "temperature_2m_max":[3,4,7,8,9,10,11],
+            "weather_code":[0,2,3,61,71,95,45],
+            "precipitation_probability_max":[0,5,15,80,100,65,null]}})";
+    auto report=parseWeather(response);
+    CHECK(report.error.empty() && report.weather.days.size()==7);
+    const auto& days=report.weather.days;
+    CHECK(days[0].date.wDayOfWeek==0 && days[2].date.wDay==29 && days[3].date.wMonth==3);
+    CHECK(days[0].rain==0 && days[4].rain==100 && days[6].rain==-1 && days[5].code==95);
+    CHECK(days[1].low==-10 && days[1].high==4);
+    std::string partial=response;
+    partial.replace(partial.find("2028-02-29"),10,"2028-02-30");
+    partial.replace(partial.find("7,8,9"),5,"7,null,9");
+    auto clipped=parseWeather(partial);
+    CHECK(clipped.weather.days.size()==5 && clipped.weather.days[2].date.wDay==2);
+    Config cfg;
+    CHECK(cfg.on(Weekly) && cfg.wantsWeather());
+    CHECK(cfg.degrees(-7)==-7);
+    cfg.fahrenheit=true;
+    CHECK(cfg.degrees(-7)==19 && cfg.degrees(40)==104);
+    const Tick t=utcSeconds(),hour=WeatherCache::hour;
+    CHECK(hour==3600);
+    WeatherCache feed;
+    CHECK(feed.due(t));
+    feed.accept(report.weather,t);
+    CHECK(!feed.failed() && !feed.due(t+3599) && feed.due(t+3600));
+    auto path=settingsPath(false)+format(L".test-weather-%lu",GetCurrentProcessId());
+    CHECK(feed.save(path,cfg.place));
+    WeatherCache restart;
+    CHECK(!restart.load(path,Place{L"Paris",48.85,2.35},t+10));
+    CHECK(restart.load(path,cfg.place,t+40) && !restart.due(t+3599));
+    CHECK(restart.data.days.size()==7 && restart.data.fetched==t);
+    Sample s;
+    applyWeather(s,restart.data,cfg,t+3500);
+    CHECK(s.week.size()==7 && !s.cachedWeek && s[Weather].detail==L"CLOUDY" && s[Weather].digits==L"24");
+    restart.accept({},t+hour);
+    CHECK(restart.failed() && !restart.due(t+2*hour-1) && restart.due(t+2*hour));
+    CHECK(restart.save(path,cfg.place));
+    WeatherCache offline;
+    CHECK(offline.load(path,cfg.place,t+hour+1) && offline.failed() && !offline.due(t+hour+1));
+    applyWeather(s,offline.data,cfg,t+2*hour);
+    CHECK(s[Weather].digits.empty() && s.cachedWeek && s.week.size()==7);
+    applyWeather(s,offline.data,cfg,t+24*hour);
+    CHECK(s[Weather].digits.empty() && s.week.empty());
+    WeatherCache outage;
+    outage.accept({},t);
+    CHECK(outage.save(path,cfg.place) && offline.load(path,cfg.place,t+10));
+    CHECK(!offline.due(t+59) && offline.failed() && !offline.data.fetched);
+    CHECK(DeleteFileW(path.c_str()));
+    cfg.mask=bit(Weekly);CHECK(cfg.wantsWeather());
+    applyWeather(s,feed.data,cfg,t);
+    CHECK(s.week.size()==7 && s[Weather].digits.empty());
+    Model model;
+    model.update(cfg,s,1000);
+    CHECK(model.layout.focus==Weekly && model.layout.side.empty());
+    CHECK(model.layout.graph==Count && model.layout.meter==Count && model.history[Weekly].empty());
+    cfg.mask=bit(Weather);
+    applyWeather(s,feed.data,cfg,t);
+    CHECK(s.week.empty() && !s[Weather].digits.empty());
+    cfg.mask=bit(Cpu);CHECK(!cfg.wantsWeather());
+    applyWeather(s,feed.data,cfg,t);
+    CHECK(s.week.empty() && s[Weather].digits.empty());
     return 0;
 }
 
@@ -134,6 +392,16 @@ static int testDrivesAndRates(){
 }
 
 int main(int argc,char** argv){
+    CHECK(testHiddenSettings()==0);
+    std::cout<<"Settings creation and tab rebuilds stayed hidden until requested."<<std::endl;
+    CHECK(testMusic()==0);
+    std::cout<<"Now playing, graph and launch rotation, pause fallback and caution priority passed."<<std::endl;
+    CHECK(testFlightGrid()==0);
+    std::cout<<"Flight grid, nearest ten, locations, five-minute refresh and provider backoff passed."<<std::endl;
+    CHECK(testWeeklyForecast()==0);
+    std::cout<<"Seven-day forecast, hourly retries, cache expiry, restarts and weekly-only mode passed."<<std::endl;
+    CHECK(testSummary()==0);
+    std::cout<<"System info, compact device names, focus-only rotation and overflow checks passed."<<std::endl;
     CHECK(testStartup()==0);
     std::cout<<"Startup shortcut creation, relocation, removal and conflict checks passed."<<std::endl;
     CHECK(testLaunches()==0 && testDrivesAndRates()==0);
@@ -148,9 +416,28 @@ int main(int argc,char** argv){
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
     {
         Config custom,restored;
-        custom.launches=false;custom.mask=bit(Battery)|bit(Cpu);
+        custom.launches=false;custom.nowPlaying=false;custom.mask=bit(Battery)|bit(Cpu);
         CHECK(saveConfig(path,custom) && loadConfig(path,restored));
-        CHECK(!restored.launches && restored.mask==custom.mask);
+        CHECK(!restored.launches && !restored.nowPlaying && restored.mask==custom.mask);
+        custom.mask=defaults & ~bit(SystemInfo);
+        CHECK(saveConfig(path,custom) && loadConfig(path,restored) && !restored.on(SystemInfo));
+        custom.mask=defaults & ~bit(Weekly);
+        CHECK(saveConfig(path,custom) && loadConfig(path,restored) && restored.mask==custom.mask);
+        custom.mask=defaults & ~bit(Aircraft);
+        custom.aircraftPlace={L"Berlin",52.52,13.405,L", DE"};
+        CHECK(saveConfig(path,custom) && loadConfig(path,restored) && !restored.on(Aircraft));
+        CHECK(restored.aircraftPlace.name==L"Berlin" && restored.aircraftPlace.region==L", DE" &&
+              restored.aircraftPlace.lon==13.405 && restored.launchPlace.name==L"Tokyo" && restored.place.name==L"Tokyo");
+        auto f=_wfopen(path.c_str(),L"wb");
+        CHECK(f);
+        fputs(R"({"readings":8127})",f);
+        fclose(f);
+        CHECK(loadConfig(path,restored) && restored.mask==defaults);
+        f=_wfopen(path.c_str(),L"wb");
+        CHECK(f);
+        fputs(R"({"readings":1})",f);
+        fclose(f);
+        CHECK(loadConfig(path,restored) && !restored.wantsWeather());
     }
     CHECK(c.language==Language::English && c.decorativeJapanese);
     CHECK(languageFromCode(L"unsupported")==Language::English);
@@ -197,6 +484,7 @@ int main(int argc,char** argv){
         fputs(R"({"name":"Previous city","latitude":25.1,"longitude":-75.2})",f);
         fclose(f);
         CHECK(loadConfig(path,read) && read.launchPlace.name==L"Previous city");
+        CHECK(read.aircraftPlace.name==L"Tokyo" && read.on(Aircraft));
         read.place.name=L"New weather city";
         CHECK(saveConfig(path,read) && loadConfig(path,read));
         CHECK(read.launchPlace.name==L"Previous city" && read.place.name==L"New weather city");
@@ -231,7 +519,7 @@ int main(int argc,char** argv){
     c.fahrenheit=true;c.place.name=L"Osaka";
     applyWeather(input,w,c,w.fetched);
     CHECK(input[Weather].digits==L"24");
-    applyWeather(input,w,c,w.fetched+7200000);
+    applyWeather(input,w,c,w.fetched+2*WeatherCache::hour);
     CHECK(input[Weather].digits.empty());
     c=Config{};
     for(int corner=0;corner<4;corner++){
@@ -306,6 +594,51 @@ int main(int argc,char** argv){
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     {
         Surface frame;
+        // The marquee may only touch long text, including after a row swap.
+        for(int width:{240,400,640,832})for(bool top:{true,false}){
+            CHECK(frame.resize(width));
+            Model player;
+            player.layout.bands=top;player.showSong=true;
+            player.sample.song={L"Long track name with enough characters to scroll past the edge",
+                                L"Artist with a second long name for this test",75,257,.48f};
+            player.songSince=GetTickCount64();frame.render(player,c);
+            CHECK(frame.titles.size()==2);
+            vector<uint32_t> before(frame.pixels,frame.pixels+width*width);
+            CHECK(frame.scrollTitles(player.songSince+4500));
+            int changed=0;
+            for(int y=0;y<width;y++)for(int x=0;x<width;x++)if(before[y*width+x]!=frame.pixels[y*width+x]){
+                ++changed;
+                CHECK(x>=MulDiv(77,width,320)&&x<MulDiv(238,width,320));
+                CHECK(y>=MulDiv(top?12:233,width,320)&&y<MulDiv(top?44:265,width,320));
+            }
+            CHECK(changed>0);
+            player.showSong=false;frame.render(player,c);
+            CHECK(frame.titles.empty()&&!frame.scrollTitles(player.songSince+4600));
+        }
+        // A row slide must leave the heading, palette, frame and other instruments alone.
+        for(int width:{240,400,416,640,832}){
+            CHECK(frame.resize(width));
+            vector<uint32_t> before(width*width,0xff112233),after(width*width,0xff345678);
+            for(int flags=0;flags<4;++flags){
+                Layout l;
+                if(flags&1)l.side={Cpu};
+                l.flip=flags&2;
+                auto px=[&](int v){return MulDiv(v,width,320);};
+                for(double progress:{0.,.5,1.}){
+                    std::copy(before.begin(),before.end(),frame.pixels);
+                    frame.scrollRows(l,before,after,progress);
+                    int moved=0;
+                    for(int y=0;y<width;++y)for(int x=0;x<width;++x){
+                        bool inside=x>=px(l.mainLeft()+7)&&x<px(l.mainLeft()+181)&&y>=px(99)&&y<px(199);
+                        auto i=y*width+x;
+                        if(!inside||progress==0.)CHECK(frame.pixels[i]==before[i]);
+                        if(inside&&progress==1.)CHECK(frame.pixels[i]==after[i]);
+                        moved+=frame.pixels[i]!=before[i];
+                    }
+                    if(progress==.5)CHECK(moved>0 && moved<px(20)*px(180));
+                }
+            }
+        }
         // A red frame must be local to a full volume or an imminent launch.
         CHECK(frame.resize(400));
         Model alert;
@@ -371,12 +704,17 @@ int main(int argc,char** argv){
         CHECK(feed.ok && !feed.items.empty());
         std::cout<<"Development schedule parsed "<<feed.items.size()<<" dated launches."<<std::endl;
     }
+    if(argc>1 && std::string(argv[1])=="--aircraft"){
+        auto live=fetchAircraft(Config{}.aircraftPlace);
+        CHECK(live.ok && live.planes.size()<=FlightGrid::limit);
+        std::cout<<"Tokyo aircraft endpoint returned "<<live.planes.size()<<" qualifying flights."<<std::endl;
+    }
     if(argc>1 && std::string(argv[1])=="--weather"){
         auto cities=searchPlaces(L"Tokyo");
         CHECK(!cities.matches.empty()&&cities.matches.front().valid());
         auto live=forecast(c.place);
-        CHECK(live.error.empty()&&live.weather.fetched>0);
-        std::cout<<"Tokyo location lookup and current forecast passed."<<std::endl;
+        CHECK(live.error.empty()&&live.weather.fetched>0&&live.weather.days.size()==7);
+        std::cout<<"Tokyo lookup, current conditions and seven-day forecast passed."<<std::endl;
     }
     std::cout<<"Settings, independent timers, monitors, live sampling, staggered updates, shuffled layouts, weather and transparency passed."<<std::endl;
 }

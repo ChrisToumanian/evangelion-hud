@@ -40,7 +40,7 @@ wstring settingsPath(bool fallback){
     const wstring path(exe);
     return path.substr(0,path.find_last_of(L"\\/")+1)+L"EvangelionHUD.json";
 }
-bool loadConfig(const wstring& path, Config& c){
+static bool loadObject(const wstring& path,Json& obj){
     FILE* f=_wfopen(path.c_str(),L"rb");
     if(!f)return false;
     string bytes(32768,'\0');
@@ -48,8 +48,24 @@ bool loadConfig(const wstring& path, Config& c){
     fclose(f);
     if(!n||n==bytes.size())return false;
     bytes.resize(n);
+    return picojson::parse(obj,bytes).empty() && obj.is<picojson::object>();
+}
+static bool saveObject(const wstring& path,const picojson::object& obj){
+    if(path.empty())return false;
+    auto encoded=Json(obj).serialize(true);
+    auto tmp=path+format(L".%lu.tmp",GetCurrentProcessId());
+    HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(f==INVALID_HANDLE_VALUE)return false;
+    DWORD written=0;
+    bool ok=WriteFile(f,encoded.data(),DWORD(encoded.size()),&written,nullptr)&&written==encoded.size();
+    CloseHandle(f);
+    if(ok && MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
+    DeleteFileW(tmp.c_str());return false;
+}
+
+bool loadConfig(const wstring& path, Config& c){
     Json obj;
-    if(!picojson::parse(obj,bytes).empty()||!obj.is<picojson::object>())return false;
+    if(!loadObject(path,obj))return false;
     auto integer=[&](const char* key,int def,int lo,int hi){
         auto val=num(obj,key,def);
         return val>=lo&&val<=hi?int(val):def;
@@ -59,6 +75,11 @@ bool loadConfig(const wstring& path, Config& c){
     c.decorativeJapanese=true;
     flag("decorativeJapanese",c.decorativeJapanese);
     c.mask=integer("readings",c.mask,1,(1<<Count)-1);
+    // Upgrade the former default selection without expanding a custom selection.
+    auto savedCount=num(obj,"readingCount",0);
+    if(savedCount<=SystemInfo && c.mask==(defaults & ~(bit(SystemInfo)|bit(Weekly)|bit(Aircraft))))c.mask|=bit(SystemInfo);
+    if(savedCount<=Weekly && c.on(Weather))c.mask|=bit(Weekly);
+    if(savedCount<=Aircraft)c.mask|=bit(Aircraft);
     c.color=integer("primaryBGR",c.color,0,0xffffff);
     c.brightness=integer("brightness",100,20,100);
     c.corner=integer("corner",0,0,3);
@@ -71,19 +92,23 @@ bool loadConfig(const wstring& path, Config& c){
     c.monitor=str(obj,"monitor");
     flag("shuffle",c.shuffle);flag("animate",c.animate);flag("clickThrough",c.passthrough);
     flag("behindIcons",c.behindIcons);
+    flag("nowPlaying",c.nowPlaying);
     flag("launches",c.launches);flag("spaceXOnly",c.spaceXOnly);flag("hideEmptyLaunches",c.hideEmptyLaunches);
     auto radius=num(obj,"launchRadius",500);
     c.launchRadius=std::find(std::begin(launchRadii),std::end(launchRadii),radius)!=std::end(launchRadii)?int(radius):500;
     flag("graph",c.graph);flag("meter",c.meter);flag("fahrenheit",c.fahrenheit);
     auto p=location(obj);
     if(p.valid())c.place=p;
-    auto& launchLocation=obj.get("launchLocation");
-    c.launchPlace=c.place; // Migrate a previously shared location once.
-    if(launchLocation.is<picojson::object>()){
-        auto center=location(launchLocation);
-        center.region=str(launchLocation,"region");
-        if(center.valid())c.launchPlace=center;
-    }
+    auto independent=[&](const char* key,Place fallback){
+        const auto& saved=obj.get(key);
+        if(!saved.is<picojson::object>())return fallback;
+        auto center=location(saved);
+        center.region=str(saved,"region");
+        return center.valid()?center:fallback;
+    };
+    c.launchPlace=independent("launchLocation",c.place);
+    // Do not send a previously selected weather city to a new provider.
+    c.aircraftPlace=independent("aircraftLocation",Config{}.aircraftPlace);
     return true;
 }
 bool saveConfig(const wstring& path,const Config& c){
@@ -91,30 +116,28 @@ bool saveConfig(const wstring& path,const Config& c){
     picojson::object obj;
     obj["language"]=Json(utf8(c.locale().code));
     obj["decorativeJapanese"]=Json(c.decorativeJapanese);
-    obj["readings"]=Json(double(c.mask));obj["primaryBGR"]=Json(double(c.color));
+    obj["readings"]=Json(double(c.mask));obj["readingCount"]=Json(double(Count));
+    obj["primaryBGR"]=Json(double(c.color));
     obj["brightness"]=Json(double(c.brightness));obj["corner"]=Json(double(c.corner));
     obj["scale"]=Json(double(c.scale));obj["margin"]=Json(double(c.margin));
     obj["switchSeconds"]=Json(double(c.switchSeconds));
     obj["monitor"]=Json(utf8(c.monitor));obj["shuffle"]=Json(c.shuffle);
     obj["animate"]=Json(c.animate);obj["clickThrough"]=Json(c.passthrough);
     obj["behindIcons"]=Json(c.behindIcons);
+    obj["nowPlaying"]=Json(c.nowPlaying);
     obj["launches"]=Json(c.launches);obj["spaceXOnly"]=Json(c.spaceXOnly);
     obj["hideEmptyLaunches"]=Json(c.hideEmptyLaunches);obj["launchRadius"]=Json(double(c.launchRadius));
     obj["graph"]=Json(c.graph);obj["meter"]=Json(c.meter);obj["fahrenheit"]=Json(c.fahrenheit);
     obj["name"]=Json(utf8(c.place.name));obj["latitude"]=Json(c.place.lat);obj["longitude"]=Json(c.place.lon);
-    picojson::object center;
-    center["name"]=Json(utf8(c.launchPlace.name));center["region"]=Json(utf8(c.launchPlace.region));
-    center["latitude"]=Json(c.launchPlace.lat);center["longitude"]=Json(c.launchPlace.lon);
-    obj["launchLocation"]=Json(center);
-    auto encoded=Json(obj).serialize(true);
-    auto tmp=path+format(L".%lu.tmp",GetCurrentProcessId());
-    HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(f==INVALID_HANDLE_VALUE)return false;
-    DWORD written=0;
-    bool ok=WriteFile(f,encoded.data(),DWORD(encoded.size()),&written,nullptr)&&written==encoded.size();
-    CloseHandle(f);
-    if(ok && MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
-    DeleteFileW(tmp.c_str());return false;
+    auto center=[](const Place& p){
+        picojson::object saved;
+        saved["name"]=Json(utf8(p.name));saved["region"]=Json(utf8(p.region));
+        saved["latitude"]=Json(p.lat);saved["longitude"]=Json(p.lon);
+        return Json(saved);
+    };
+    obj["launchLocation"]=center(c.launchPlace);
+    obj["aircraftLocation"]=center(c.aircraftPlace);
+    return saveObject(path,obj);
 }
 
 static wstring sky(int code){
@@ -154,22 +177,84 @@ Report parseWeather(const string& body){
     const auto& current=obj.get("current");
     const auto& daily=obj.get("daily");
     if(!current.is<picojson::object>()||!daily.is<picojson::object>())return r;
-    auto first=[&](const char* key){
+    auto numberAt=[&](const char* key,size_t index){
         const auto& v=daily.get(key);
-        if(!v.is<picojson::array>()||v.get<picojson::array>().empty()||!v.get(0).is<double>())return 999.;
-        return v.get(0).get<double>();
+        if(!v.is<picojson::array>()||index>=v.get<picojson::array>().size()||!v.get(index).is<double>())return 999.;
+        double value=v.get(index).get<double>();
+        return std::isfinite(value)?value:999.;
+    };
+    auto chance=[&](size_t i){
+        double x=numberAt("precipitation_probability_max",i);
+        return x>=0&&x<=100?int(std::round(x)):-1;
     };
     double temp=num(current,"temperature_2m",999), code=num(current,"weather_code",999);
-    double lo=first("temperature_2m_min"), hi=first("temperature_2m_max"), rain=first("precipitation_probability_max");
+    double lo=numberAt("temperature_2m_min",0),hi=numberAt("temperature_2m_max",0);
     if(std::abs(temp)>110 || std::abs(lo)>110 || std::abs(hi)>110 || hi<lo || code<0 || code>99)return r;
-    r.weather={temp,lo,hi,(rain>=0&&rain<=100)?int(rain):-1,sky(int(code)),GetTickCount64()};
+    r.weather={temp,lo,hi,chance(0),sky(int(code)),utcSeconds()};
+    r.weather.source=body;
+    const auto& dates=daily.get("time");
+    if(dates.is<picojson::array>()){
+        const auto& times=dates.get<picojson::array>();
+        Tick previous=0;
+        for(size_t i=0;i<std::min<size_t>(7,times.size());++i){
+            if(!times[i].is<string>()||times[i].get<string>().size()!=10)continue;
+            // Use city-local calendar dates exactly as returned, with no PC time-zone shift.
+            auto stamp=parseLaunchTime(wide(times[i].get<string>())+L"T00:00:00Z");
+            if(!stamp||stamp<=previous)continue;
+            Tick ticks=stamp*10000000ULL;
+            FILETIME ft{DWORD(ticks),DWORD(ticks>>32)};
+            ForecastDay day;
+            if(!FileTimeToSystemTime(&ft,&day.date))continue;
+            day.low=numberAt("temperature_2m_min",i);day.high=numberAt("temperature_2m_max",i);
+            if(std::abs(day.low)>110||std::abs(day.high)>110||day.low>day.high)continue;
+            auto condition=numberAt("weather_code",i);
+            day.code=condition>=0&&condition<=99?int(condition):-1;
+            day.rain=chance(i);
+            r.weather.days.push_back(day);
+            previous=stamp;
+        }
+    }
     r.error.clear();return r;
+}
+
+void WeatherCache::accept(WeatherData result,Tick utc){
+    attempted=utc;
+    if(result.fetched){
+        data=std::move(result);
+        data.fetched=utc;
+    }else if(data.fetched && utc>=data.fetched+24*hour)data={};
+}
+
+bool WeatherCache::save(const wstring& path,const Place& place) const {
+    picojson::object obj;
+    obj["location"]=Json(utf8(format(L"%.4f,%.4f",place.lat,place.lon)));
+    obj["attempted"]=Json(double(attempted));
+    obj["fetched"]=Json(double(data.fetched));
+    obj["response"]=Json(data.source);
+    return saveObject(path,obj);
+}
+
+bool WeatherCache::load(const wstring& path,const Place& place,Tick utc){
+    Json obj;
+    if(!loadObject(path,obj)||str(obj,"location")!=format(L"%.4f,%.4f",place.lat,place.lon))return false;
+    auto tried=num(obj,"attempted",0),received=num(obj,"fetched",0);
+    if(tried<=0 || tried>utc || utc-tried>=24*hour || received<0 || received>tried)return false;
+    auto& response=obj.get("response");
+    WeatherData restored;
+    if(received>0 && utc-received<24*hour){
+        if(!response.is<string>())return false;
+        restored=parseWeather(response.get<string>()).weather;
+        if(!restored.fetched)return false;
+        restored.fetched=Tick(received);
+    }
+    data=std::move(restored);attempted=Tick(tried);
+    return true;
 }
 
 // Fixed HTTPS endpoints only. Never block the tray thread or allow a redirect
 // to send a location to a different service.
-static string download(const wchar_t* host,const wstring& path,bool schedule=false){
-    const size_t limit=schedule?3*1024*1024:262144;
+static string download(const wchar_t* host,const wstring& path,bool schedule=false,unsigned* retrySeconds=nullptr){
+    const size_t limit=schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
     Handle session(WinHttpOpen(L"EvangelionHUD/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
@@ -182,13 +267,20 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     if(!req)return {};
     DWORD policy=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(req.get(),WINHTTP_OPTION_REDIRECT_POLICY,&policy,sizeof(policy));
-    if(schedule){
+    if(schedule||retrySeconds){
         DWORD compression=WINHTTP_DECOMPRESSION_FLAG_GZIP;
         WinHttpSetOption(req.get(),WINHTTP_OPTION_DECOMPRESSION,&compression,sizeof(compression));
     }
     if(!WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0)||!WinHttpReceiveResponse(req.get(),nullptr))return {};
     DWORD status=0,len=sizeof(status);
-    if(!WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&len,nullptr)||status!=200)return {};
+    if(!WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&len,nullptr))return {};
+    if(status==429 && retrySeconds){
+        DWORD delay=0;len=sizeof(delay);
+        if(!WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_RETRY_AFTER|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&delay,&len,nullptr))
+            delay=300;
+        *retrySeconds=std::max<DWORD>(300,delay);
+    }
+    if(status!=200)return {};
     string data;
     char block[4096];
     DWORD n=0;
@@ -198,6 +290,45 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
         data.append(block,n);
     }
     return {};
+}
+AircraftFeed parseAircraft(const string& body){
+    Json root;
+    if(!picojson::parse(root,body).empty()||!root.is<picojson::object>())return {};
+    const auto& list=root.get("ac");
+    if(!list.is<picojson::array>())return {};
+    AircraftFeed result;
+    result.ok=true;
+    for(const auto& row:list.get<picojson::array>()){
+        if(!row.is<picojson::object>()||str(row,"alt_baro")==L"ground")continue;
+        // The point endpoint gives distance in nautical miles and bearing
+        // clockwise from true north. Track describes travel, not position.
+        const double miles=num(row,"dst",-1)*1.150779448;
+        const double bearing=num(row,"dir",-1),age=num(row,"seen_pos",-1);
+        if(miles<0 || miles>FlightGrid::radius || bearing<0 || bearing>360 ||
+           age<0 || age>60 || std::abs(num(row,"lat",999))>90 || std::abs(num(row,"lon",999))>180)continue;
+        auto track=num(row,"track",-1);
+        if(track<0||track>360)track=-1;
+        auto call=str(row,"flight");
+        call.erase(std::remove_if(call.begin(),call.end(),[](wchar_t ch){
+            return ch<=L' '||ch>126;
+        }),call.end());
+        if(call.empty())call=L"—";
+        auto& planes=result.planes;
+        auto pos=std::upper_bound(planes.begin(),planes.end(),miles,[](double d,const Flight& f){return d<f.miles;});
+        if(pos==planes.end() && planes.size()==FlightGrid::limit)continue;
+        planes.insert(pos,{call.substr(0,8),miles,bearing,track});
+        if(planes.size()>FlightGrid::limit)planes.pop_back();
+    }
+    return result;
+}
+AircraftFeed fetchAircraft(Place center){
+    if(!center.valid())return {};
+    // Query a whole number of nautical miles, then clip to 25 statute miles.
+    auto path=format(L"/v2/point/%.4f/%.4f/%d",center.lat,center.lon,int(std::ceil(FlightGrid::radius/1.150779448)));
+    unsigned delay=0;
+    auto feed=parseAircraft(download(L"api.adsb.lol",path,false,&delay));
+    feed.retrySeconds=delay;
+    return feed;
 }
 LaunchFeed parseLaunches(const string& body){
     Json root;
@@ -256,20 +387,25 @@ Report searchPlaces(wstring city,Language language){
 }
 Report forecast(Place p){
     wstring path=format(L"/v1/forecast?latitude=%.4f&longitude=%.4f",p.lat,p.lon);
-    path+=L"&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max&timezone=auto&forecast_days=1";
+    path+=L"&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max&timezone=auto&forecast_days=7";
     return parseWeather(download(L"api.open-meteo.com",path));
 }
-void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick now){
+void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc){
     auto& r=out[Weather];
-    r={};
-    if(!c.on(Weather)||!data.fetched||now-data.fetched>=7200000)return;
-    auto degree=[&](double x){return int(std::round(c.fahrenheit?x*1.8+32:x));};
+    r={};out.week.clear();out.cachedWeek=false;
+    if(!c.wantsWeather() || !data.fetched || utc<data.fetched)return;
+    const auto age=utc-data.fetched;
+    if(c.on(Weekly) && age<24*WeatherCache::hour){
+        out.week=data.days;
+        out.cachedWeek=age>=WeatherCache::hour;
+    }
+    if(!c.on(Weather)||age>=2*WeatherCache::hour)return;
     r.title=L"WEATHER";r.shortName=L"WX";
-    r.value=degree(data.temp);r.digits=std::to_wstring(int(r.value));
+    r.value=c.degrees(data.temp);r.digits=std::to_wstring(int(r.value));
     r.unit=c.fahrenheit?L"°F":L"°C";
     r.detail=data.sky;
-    if(now-data.fetched>=1800000)r.detail=format(c.tr(L"OLD %llum"),(now-data.fetched)/60000);
-    r.note=format(L"%d° / %d°",degree(data.low),degree(data.high));
+    if(age>=WeatherCache::hour)r.detail=format(c.tr(L"OLD %llum"),age/60);
+    r.note=format(L"%d° / %d°",c.degrees(data.low),c.degrees(data.high));
     if(data.rain>=0)r.note+=format(L"   %d%%",data.rain);
 }
 }
