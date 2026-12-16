@@ -152,19 +152,16 @@ struct Place {
         return !name.empty() && std::abs(lat)<=90 && std::abs(lon)<=180;
     }
 };
-struct ReadingSelection {
+struct Config {
     unsigned mask=defaults;
     Channels enabled=defaultChannels();
     bool graph=true,meter=true,launches=true,nowPlaying=true,publicIp=true;
-};
-struct Config : ReadingSelection {
     Language language=Language::English;
     bool decorativeJapanese=true;
     const Locale& locale() const {return locales[size_t(language)];}
     const wchar_t* tr(const wchar_t* key) const;
     wstring tr(const wstring& key) const {return tr(key.c_str());}
     Mode mode=AllMode;
-    std::array<std::optional<ReadingSelection>,ModeCount> customModes{};
     void selectMode(Mode next);
     void limitToCategory();
     bool tones=false,priority=true,useUtc=false;
@@ -543,22 +540,30 @@ struct Grid {
         int full=usedBars<0?lanes():usedBars/columns;
         return lane>=full?bodyRows():((lane+1)*bodyRows()+(full+1)/2)/(full+1);
     }
+    bool topStrip(int col) const {
+        return stripRows(col)>0 && (stacks.strips?beforeLane(0,col)==0:!lowerOnly);
+    }
     int laneTop(int lane,int col=0) const {
-        if(rows==1)return lane||lowerOnly?bodyTop(0)+bodyRows()*176:0;
+        if(rows==1)return !lane && topStrip(col)?0:bodyTop(0,col)+bodyRows()*176;
         return 8+176*beforeLane(lane,col)+50*lane;
     }
     int laneBottom(int lane,int col=0) const {
-        return laneTop(lane,col)+(rows==1?(lane||lowerOnly?46:53):50);
+        return laneTop(lane,col)+(rows==1?(!lane && topStrip(col)?53:46):50);
     }
     int bodyTop(int row,int col=0) const {
-        if(rows==1)return stripRows() && !lowerOnly?53:8;
+        if(rows==1)return topStrip(col)?53:8;
         int y=8+row*176;
         for(int i=0;i<stripRows(col) && beforeLane(i,col)<=row;++i)y+=50;
         return y;
     }
+    int columnEnd(int col) const {
+        if(rows==1)return bodyTop(0,col)+176*bodyRows()+(stripRows(col)>int(topStrip(col))?46:0);
+        return 8+176*bodyRows()+50*stripRows(col);
+    }
     int footer() const {
-        if(rows==1)return bodyTop(0)+176*bodyRows()+(stripRows()==2||lowerOnly?46:0);
-        return 8+176*bodyRows()+50*stripRows();
+        int bottom=columnEnd(0);
+        if(rows==1 && stacks.strips)for(int col=1;col<columns;++col)bottom=std::max(bottom,columnEnd(col));
+        return bottom;
     }
     int px(int logical) const {return MulDiv(logical,cell,320);}
     int visibleHeight() const {return px(footer()+(showFooter?45:0));}

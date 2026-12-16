@@ -992,12 +992,12 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
     int end=grid.px(grid.footer());
     if(grid.showFooter || grid.visibleHeight()<grid.height())add(0,{0,end,grid.width(),grid.height()});
     if(!grid.bodyRows() && !grid.stripRows())add(0,{0,0,grid.width(),end});
-    for(int lane=0;lane<grid.stripRows();++lane){
-        for(int col=0;col<grid.columns;++col){
-            if(lane>=grid.stripRows(col)){
-                add(0,{col*size,grid.px(grid.footer()-50),(col+1)*size,end});
-                continue;
-            }
+    for(int col=0;col<grid.columns;++col){
+        // Clear the exact space left by a moving or disappearing strip.
+        // Neighboring columns may end at different heights.
+        int bottomOfColumn=grid.px(grid.columnEnd(col));
+        if(bottomOfColumn<end)add(0,{col*size,bottomOfColumn,(col+1)*size,end});
+        for(int lane=0;lane<grid.stripRows(col);++lane){
             int top=grid.laneTop(lane,col),bottom=grid.laneBottom(lane,col);
             unsigned delay=grid.capacity()==1?((layout.bands!=(lane!=0||grid.lowerOnly))?535:305):
                            90+(lane*197+col*113+200)%690;
@@ -1011,11 +1011,18 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
         int count=std::clamp(std::max(1,int(layout.panels.size()))-first,0,grid.columns);
         int top=grid.bodyTop(row);
         auto y=[&](int logical){return logical==53 && top<=8?0:grid.px(top+logical-53);};
-        if(!count)add(0,{0,y(53),grid.width(),y(229)});
+        if(!count){add(0,{0,y(53),grid.width(),y(229)});continue;}
         int left=0;
-        for(int col=0;col<count;++col){
+        const int startCol=grid.stacks.strips && (grid.corner&1)?grid.columns-count:0;
+        for(int col=0;col<(grid.stacks.strips?grid.columns:count);++col){
             top=grid.bodyTop(row,col);
-            int index=first+(grid.corner&1?count-1-col:col);
+            int slot=col-startCol;
+            if(slot<0 || slot>=count){
+                add(0,{left,y(53),(col+1)*size,y(229)});
+                left=(col+1)*size;
+                continue;
+            }
+            int index=first+(grid.corner&1?count-1-slot:slot);
             auto origin=grid.origin(index);
             const Panel& p=layout.panels.empty()?static_cast<const Panel&>(layout):layout.panels[index];
             int right=col+1==count?grid.width():origin.x+px(p.shift+

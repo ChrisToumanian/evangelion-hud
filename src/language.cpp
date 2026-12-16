@@ -354,7 +354,7 @@ constexpr Row strings[]{
     {L"Repeater filters",L"中継局フィルター",L"중계기 필터",L"中继站筛选",L"Filtros de repetidor",L"Relaisfilter",L"Filtres des relais"},
     {L"Reservoirs",L"貯水池",L"저수지",L"水库",L"Embalses",L"Stauseen",L"Réservoirs"},
     {L"Reset",L"初期化",L"초기화",L"重置",L"Restaurar",L"Standard",L"Défaut"},
-    {L"Returning to Auto turns on all readings, including optional inputs.",L"自動に戻すと、オプションを含むすべての項目がオンになります。",L"자동으로 돌아가면 선택 항목을 포함한 모든 항목이 켜집니다.",L"切回自动模式会开启所有读数，包括可选项。",L"Volver a Auto activa todas las lecturas, incluidas las opcionales.",L"Zurück zu Auto aktiviert alle Messwerte, auch die optionalen.",L"Revenir à Auto active toutes les mesures, même les facultatives."},
+
     {L"Rocket launches",L"ロケット打ち上げ",L"로켓 발사",L"火箭发射",L"Lanzamientos",L"Raketenstarts",L"Tirs de fusées"},
     {L"Run at startup",L"サインイン時に起動",L"로그인할 때 실행",L"登录时自动运行",L"Iniciar al iniciar sesión",L"Bei der Anmeldung starten",L"Lancer à l’ouverture de session"},
     {L"S&how HUD",L"HUD を表示(&D)",L"HUD 표시(&D)",L"显示 HUD(&D)",L"&Mostrar HUD",L"HUD ein&blenden",L"&Montrer le HUD"},
@@ -386,6 +386,7 @@ constexpr Row strings[]{
     {L"Search radius",L"検索半径",L"검색 반경",L"搜索半径",L"Radio de búsqueda",L"Suchradius",L"Rayon de recherche"},
     {L"Search to choose a new location",L"検索して場所を変更",L"검색하여 새 위치 선택",L"搜索并选择新位置",L"Busca una nueva ubicación",L"Neuen Ort suchen",L"Rechercher un nouveau lieu"},
     {L"Segment meter",L"セグメントメーター",L"막대 게이지",L"分段仪表",L"Medidor de barras",L"Segmentanzeige",L"Jauge à segments"},
+    {L"Select a mode again to reset it. Auto turns on all readings, including optional inputs.",L"同じモードを再選択すると初期状態に戻ります。自動ではオプションも含め全項目がオンになります。",L"모드를 다시 선택하면 초기화됩니다. 자동은 선택 항목을 포함해 모두 켭니다.",L"再次选择模式可重置。自动模式会开启所有读数，包括可选项。",L"Vuelve a elegir el modo para restablecerlo. Auto activa todo, incluso lo opcional.",L"Modus erneut wählen zum Zurücksetzen. Auto aktiviert auch optionale Messwerte.",L"Resélectionnez un mode pour le réinitialiser. Auto active aussi les mesures facultatives."},
     {L"Settings",L"設定",L"설정",L"设置",L"Ajustes",L"Einstellungen",L"Réglages"},
     {L"Show",L"表示",L"표시",L"显示",L"Ver",L"Zeigen",L"Voir"},
     {L"Show local weather",L"現地の天気を表示",L"지역 날씨 표시",L"显示当地天气",L"Mostrar el tiempo local",L"Lokales Wetter anzeigen",L"Afficher la météo locale"},

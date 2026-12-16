@@ -14,11 +14,11 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.5.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.5.0)** · Track reported US wildfires and containment, see color-coded air quality, and save a different mix of readings for each [operating mode](INSTRUMENTS.md#operating-modes).
+**New in [v1.5.1](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.5.1)** · Select a mode again to restore its defaults. In a single row, each large instrument aligns to the top unless a strip sits directly above it.
 
 ## Choose what rotates
 
-In **Settings → Readings**, each of the ten named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Each named mode remembers your switches across restarts. Returning to **Auto** turns every reading on, including optional inputs.
+In **Settings → Readings**, each of the ten named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Returning to **Auto** turns every reading on, including optional inputs.
 
 The [instrument guide](INSTRUMENTS.md) covers 70 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
@@ -58,9 +58,15 @@ The two examples use predicted positions at different times. **PJ** gives the ne
 
 ## Adaptive layout
 
-The HUD closes up empty rows automatically. Only enabled readings take up space. The optional footer sits below the last reading. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
+The HUD closes up empty rows automatically. Only enabled readings take up space. In a single row such as 4 × 1, strips can shuffle above or below the large instruments. A strip above one instrument only moves that instrument down. The others stay at the top. The optional footer sits below the last reading. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
 
-Both examples use **2×2** in **Settings → General**. Traffic fits two maps into one row. Space uses both rows for four instruments. The previews use sample data.
+These **4 × 1** previews show the same four instruments with and without simulated launch and music strips.
+
+![Four instruments aligned at the top without horizontal strips](docs/row-no-bars.png)
+
+![The simulated launch strip sits above the Moon and music plays below the Sun](docs/row-mixed.png)
+
+The next two examples use **2×2** in **Settings → General**. Traffic fits two maps into one row. Space uses both rows for four instruments. The previews use sample data.
 
 ![Traffic mode with ship and aircraft maps sharing one row](docs/compact-traffic.png)
 

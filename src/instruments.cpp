@@ -39,15 +39,12 @@ void Config::limitToCategory(){
     if(mode!=NetworkMode)publicIp=false;
 }
 void Config::selectMode(Mode next){
-    if(next<AllMode || next>=ModeCount || next==mode)return;
-    if(mode!=AllMode)customModes[mode]=static_cast<const ReadingSelection&>(*this);
+    if(next<AllMode || next>=ModeCount)return;
+    // An explicit selection resets the switches, even for the current mode.
+    // Startup restores the saved active switches without selecting a mode.
     mode=next;
-    if(mode!=AllMode && customModes[mode]){
-        static_cast<ReadingSelection&>(*this)=*customModes[mode];
-    }else{
-        setAllReadings(true);
-        limitToCategory();
-    }
+    setAllReadings(true);
+    limitToCategory();
 }
 Config Config::active() const{
     // Switches are the actual selection. The category only seeds a new mode.

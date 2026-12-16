@@ -287,7 +287,9 @@ void Model::arrange(const Config& c,Tick now){
     cells.swap(ordered);
     // Pack a frame with no side readings at its natural width. Keep the
     // same 13-unit gutter and anchor any unused area at the far edge.
-    for(int first=0;first<int(cells.size());first+=grid.columns){
+    // A strip can move over a column independently. Keep each instrument
+    // inside its own column in that case so its neighbor cannot overlap it.
+    if(grid.rows>1 || bars.empty())for(int first=0;first<int(cells.size());first+=grid.columns){
         float offset=0;
         for(int i=first;i<std::min(first+grid.columns,int(cells.size()));++i){
             auto& p=cells[i];
@@ -301,9 +303,21 @@ void Model::arrange(const Config& c,Tick now){
 }
 void Layout::arrangeStacks(bool shuffle){
     auto& stacks=grid.stacks;
-    // Packed instruments can cross a column boundary. Leave those rows
-    // aligned, and preserve the two fixed rails of a single-height HUD.
-    if(!shuffle || grid.rows==1 || int(panels.size())<grid.capacity() ||
+    if(grid.rows==1){
+        // One strip can sit on either side of its own instrument. Two
+        // straddle it. Keep the choice stable between shuffle ticks.
+        int count=int(strips.size());
+        if(count==stacks.strips && shuffle)return;
+        stacks.strips=count;
+        for(int col=0;col<grid.columns;col++){
+            auto& positions=stacks.before[col];
+            positions[0]=shuffle && col<count && col+grid.columns>=count?random(2):0;
+            positions[1]=1;
+        }
+        return;
+    }
+    // Packed multi-row instruments can cross a column boundary.
+    if(!shuffle || int(panels.size())<grid.capacity() ||
        std::any_of(panels.begin(),panels.end(),[](const Panel& p){return p.shift!=0;})){
         stacks.strips=0;
         return;
@@ -443,7 +457,8 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         vector<int> choices;
         if(side.size()>1)choices.push_back(0);
         if(!side.empty())choices.push_back(1);
-        if(graph!=Count && meter!=Count)choices.push_back(2);
+        if(graph!=Count || meter!=Count || sample.song.available() || sample.cooling.available() ||
+           sample.adapter.available() || c.launches)choices.push_back(2);
         if(small.size()>side.size())choices.push_back(3);
         if(choices.size()>1)choices.erase(std::remove(choices.begin(),choices.end(),lastMove),choices.end());
         if(choices.empty())return false;

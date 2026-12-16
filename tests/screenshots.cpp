@@ -209,6 +209,26 @@ bool captureMarine(){
     m.arrange(c,now);
     return captureHud(m,c,L"docs/compact-traffic.png");
 }
+bool captureWideRow(){
+    Config c;c.selectMode(SpaceMode);c.columns=4;c.rows=1;
+    Model m;auto& l=m.layout;
+    m.viewUtc=parseLaunchTime(L"2026-12-16T15:14:08Z");
+    l.grid=Grid{400,4,1,0,false};l.rng.seed(42);
+    ephemeris(m.instruments,c.place,m.viewUtc);
+    l.focus=Moon;l.sources={Moon,Sun,Planets,Daylight};
+    for(auto& [id,view]:m.instruments)if(!view.empty()){
+        if(!view.stamp)view.stamp=m.viewUtc;
+        m.sample.extraViews.push_back(id);
+    }
+    m.arrange(c,GetTickCount64());
+    if(!captureHud(m,c,L"docs/row-no-bars.png"))return false;
+    m.strip={L"demo",L"SpaceX",L"Falcon 9  /  Demo flight",L"Vandenberg  ·  126 MI",L"DEC 16  16:32",L"T−01:17:52",L"01/03   GO"};
+    c.nowPlaying=true;
+    m.sample.song={L"Example track",L"Artist",34,227,.4f};
+    m.arrange(c,GetTickCount64());
+    if(l.grid.stacks.before[0][0]==l.grid.stacks.before[1][0])l.moveStrip();
+    return captureHud(m,c,L"docs/row-mixed.png");
+}
 bool captureCompactSky(){
     Config c;
     c.place={L"Tokyo",35.6895,139.6917};
@@ -311,6 +331,7 @@ int render(){
     ok&=capture(s,L"docs/marine-settings.png");
     ok&=captureMarine();
     ok&=captureCompactSky();
+    ok&=captureWideRow();
     ok&=captureEnvironment();
     config.hideStarlink=false;
     config.hideNorad=false;

@@ -20,7 +20,7 @@ These are informational displays. Network delays, outages, model errors and inco
 
 ## Operating modes
 
-Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. The first time you select a named mode, its [category](READINGS.md) switches on and the other readings switch off. Add or remove any reading. The HUD saves each named mode separately and restores its switches next time, even after a restart. Returning to **Auto** turns on every reading, including battery, public IP, audio spectrum, network probes and process names.
+Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. When you select a named mode, its [category](READINGS.md) switches on and the other readings switch off. Add or remove any reading. The current selection survives a restart. Choose a mode again to restore its default readings, even if that mode is already active. Returning to **Auto** turns on every reading, including battery, public IP, audio spectrum, network probes and process names.
 
 | Mode | Readings |
 | --- | --- |

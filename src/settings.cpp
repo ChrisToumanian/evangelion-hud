@@ -631,7 +631,7 @@ void Settings::sync(){
         if(!cfg->anyReading())
             hint=cfg->tr(L"All off. “Turn all on” includes network probes, audio analysis and app names.");
         else if(cfg->mode!=AllMode)
-            hint=cfg->tr(L"Returning to Auto turns on all readings, including optional inputs.");
+            hint=cfg->tr(L"Select a mode again to reset it. Auto turns on all readings, including optional inputs.");
         title(window,Warning,hint);
         for(int id:{PublicIp,AirMap,MarineMap,HideStationary,HideStarlink,HideNorad,SatelliteMap,SpaceXOnly,HideEmpty})
             EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
@@ -721,7 +721,10 @@ void Settings::action(int id,int code){
     if(id>=Appearance&&id<=MarineTab&&code==BN_CLICKED){
         tab=id-Appearance;build();SetFocus(GetDlgItem(window,id));return;
     }
-    if(code==CBN_SELCHANGE){
+    // Windows also sends SELENDOK when the user clicks the current item.
+    // Don't reset a mode while browsing the open list or cancelling it.
+    if(id==ModePick && code==CBN_SELCHANGE && SendDlgItemMessageW(window,id,CB_GETDROPPEDSTATE,0,0))return;
+    if(code==CBN_SELCHANGE || (id==ModePick && code==CBN_SELENDOK)){
         int selected=int(SendDlgItemMessageW(window,id,CB_GETCURSEL,0,0));
         if(selected<0)return;
         switch(id){

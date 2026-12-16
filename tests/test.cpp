@@ -78,12 +78,18 @@ static int testHiddenSettings(){
             if(i==TrafficMode){
                 SendMessageW(reading(channel(Moon).name),BM_CLICK,0,0);
                 CHECK(config.mode==TrafficMode && config.active().on(Moon));
+                dialog.action(GetDlgCtrlID(mode),CBN_SELENDCANCEL);
+                CHECK(config.active().on(Moon));
+                SendMessageW(dialog.window,WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(mode),CBN_SELENDOK),LPARAM(mode));
+                CHECK(!config.on(Moon) && config.on(Marine) && config.on(Aircraft));
+                SendMessageW(reading(channel(Moon).name),BM_CLICK,0,0);
+                CHECK(config.on(Moon));
             }
         }
         for(Mode next:{TrafficMode,AllMode,TimeMode}){
             SendMessageW(mode,CB_SETCURSEL,next,0);
             dialog.action(GetDlgCtrlID(mode),CBN_SELCHANGE);
-            CHECK(dialog.checked(GetDlgCtrlID(reading(channel(Moon).name)))==(next!=TimeMode));
+            CHECK(dialog.checked(GetDlgCtrlID(reading(channel(Moon).name)))==(next==AllMode));
             CHECK(config.on(Cpu)==(next==AllMode));
             CHECK(dialog.checked(GetDlgCtrlID(reading(L"Flight map")))==(next!=TimeMode));
             if(next==AllMode)CHECK(config.on(Latency) && config.on(Battery) && config.publicIp);
@@ -1103,6 +1109,41 @@ static int testFooter(){
 }
 
 static int testCompactLayout(){
+    // A partial horizontal rail must not push the other three columns down.
+    // Exercise changes in both directions, including with a shared footer.
+    for(int corner=0;corner<4;++corner)for(bool footer:{false,true}){
+        Config c;c.setAllReadings(false);c.mask=bit(Marine)|(footer?bit(Clock):0);
+        Model m;auto& l=m.layout;l.grid=Grid{321,4,1,corner,footer};
+        l.rng.seed(49);
+        Surface screen;CHECK(screen.resize(l.grid));
+        vector<uint32_t> next(screen.pixelCount());
+        for(int count:{4,2,4})for(int bars:{0,1,3,4,5,7,8,6,2,0}){
+            l.panels.resize(count);
+            for(auto& p:l.panels)p.focus=Marine;
+            l.strips.resize(bars);
+            for(auto& bar:l.strips)bar.graph=Cpu;
+            l.arrangeStacks(true);
+            auto previous=l.grid.stacks.before;
+            l.arrangeStacks(true);
+            CHECK(l.grid.stacks.before==previous);
+            CHECK(l.moveStrip()==(bars>0 && bars<8));
+            screen.render(m,c,next.data());
+            const auto& g=screen.grid;
+            CHECK(g.bodyRows()==1 && g.visibleHeight()<=g.height());
+            for(int col=0;col<4;col++){
+                int top=g.bodyTop(0,col);
+                int n=(bars+3-col)/4;
+                CHECK(g.stripRows(col)==n);
+                CHECK(top==((n==2 || (n==1 && !g.beforeLane(0,col)))?53:8));
+                CHECK(g.origin(corner&1?3-col:col).y==g.px(top-53));
+                if(top==53)CHECK(g.laneBottom(0,col)==top);
+                if(n && (top==8 || n==2))CHECK(g.laneTop(n-1,col)==top+176);
+                CHECK(g.columnEnd(col)<=g.footer());
+            }
+            for(auto& part:screen.changes(l,next))screen.reveal(part,next);
+            CHECK(std::equal(next.begin(),next.end(),screen.pixels));
+        }
+    }
     // The selected grid is a ceiling. Every displayed row must meet the next
     // row, including after a bar is removed from an independently moving stack.
     for(int cols=1;cols<=maxGrid;++cols)for(int rows=1;rows<=maxGrid;++rows){
@@ -1544,19 +1585,27 @@ int main(int argc,char** argv){
         CHECK(saveConfig(path,first) && loadConfig(path,restored));
         CHECK(restored.mode==SpaceMode && restored.on(Cpu) && restored.on(Dsn));
         restored.selectMode(TrafficMode);
-        CHECK(restored.on(Moon) && restored.on(Aircraft) && !restored.on(Marine) && restored.footerEnabled());
+        CHECK(!restored.on(Moon) && restored.on(Aircraft) && restored.on(Marine) && !restored.footerEnabled());
         restored.selectMode(AllMode);
         CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
         restored.selectMode(SpaceMode);
-        CHECK(restored.on(Cpu) && !restored.on(Marine) && restored.launches);
-        for(int i=1;i<ModeCount;i++){first.selectMode(Mode(i));first.setAllReadings(true);}
-        first.selectMode(AllMode);
-        CHECK(saveConfig(path,first) && loadConfig(path,restored));
-        for(int i=1;i<ModeCount;i++){
+        CHECK(!restored.on(Cpu) && !restored.on(Marine) && restored.launches);
+        for(int i=0;i<ModeCount;i++){
+            Config defaults;defaults.selectMode(Mode(i));
             restored.selectMode(Mode(i));
-            CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
-            CHECK(restored.launches && restored.nowPlaying && restored.meter && restored.graph);
+            restored.setAllReadings(false);
+            restored.selectMode(Mode(i));
+            CHECK(restored.enabled==defaults.enabled && restored.mask==defaults.mask && restored.publicIp==defaults.publicIp);
+            CHECK(restored.launches==defaults.launches && restored.nowPlaying==defaults.nowPlaying);
         }
+        // v1.5.0 saved additional profiles. Keep the current mix on startup,
+        // and ignore previously edited profiles on all explicit selections.
+        auto f=_wfopen(path.c_str(),L"wb");CHECK(f);
+        fputs(R"({"operationMode":6,"readingCount":22,"readings":1,"modeReadings":{"2":{"CPU":true}}})",f);
+        fclose(f);
+        CHECK(loadConfig(path,restored) && restored.mode==TrafficMode && restored.on(Cpu));
+        restored.selectMode(SpaceMode);
+        CHECK(!restored.on(Cpu) && restored.on(Satellites) && restored.launches);
     }
     {
         Config custom,restored;
