@@ -46,7 +46,7 @@ static int testInstruments(){
         const auto& group=categories[i];
         for(int j=0;j<EndMetric;j++)if(j!=Count)
             CHECK(selected.on(Metric(j))==(i==AllMode || std::count(group.begin(),group.end(),Metric(j))==1));
-        CHECK(selected.footerEnabled()==(i==AllMode||i==TimeMode));
+        CHECK(selected.timeEnabled()==(i==AllMode||i==TimeMode));
         CHECK(selected.launches==(i==AllMode||i==SpaceMode) && selected.launches==selected.satelliteMap);
         CHECK(selected.nowPlaying==(i==AllMode||i==SystemMode));
         CHECK(selected.graph==selected.nowPlaying && selected.meter==selected.nowPlaying);
@@ -266,7 +266,7 @@ $$EOE)";
     views[Vram]=views[Renewables];views[DiskIO]=views[PowerGrid];
     views[Radar].frames.emplace_back(65536,0);views[Radar].times.push_back(time);views[Radar].range=40;
     views[Radar].kind=Instrument::Precipitation;
-    model.layout.grid=Grid{320,2,2,0,true};Surface surface;
+    model.layout.grid=Grid{320,2,2,0};Surface surface;
     CHECK(surface.resize(model.layout.grid));
     for(auto& pair:views){
         model.layout.focus=pair.first;model.layout.focusAt=999999;
@@ -289,7 +289,7 @@ $$EOE)";
     Config empty;
     empty.setAllReadings(false);
     for(int size:{1,2}){
-        model.layout.grid=Grid{320,size,size,0,false};
+        model.layout.grid=Grid{320,size,size,0};
         CHECK(surface.resize(model.layout.grid));
         model.update(empty,{},4000,false,true);
         CHECK(model.layout.focus==Count && !model.layout.shows(EventLog) && model.layout.strips.empty());

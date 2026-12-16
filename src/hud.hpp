@@ -186,7 +186,7 @@ struct Config {
     bool hideStarlink=false,hideNorad=false;
     bool aircraftMap=true,satelliteMap=true;
     bool marineMap=true,hideStationary=false;
-    bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
+    bool timeEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return extra(m)?enabled[m]:(mask & bit(m))!=0; }
     bool wantsWeather() const { return on(Weather)||on(Weekly); }
     int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
@@ -355,13 +355,13 @@ struct LaunchTracker {
     static constexpr Tick hour=3600000;
     LaunchFeed feed;
     Tick received=0,refreshAt=0,rotateAt=0;
-    enum class Band { Launch, Graph, Music, Cooling, Network };
+    enum class Band { Launch, Graph, Music, Cooling, Network, Time };
     Band band=Band::Launch;
     bool failed=false,hadMusic=false;
     size_t index=0,nearby=0;
     void accept(LaunchFeed result,Tick now);
     bool stale(Tick now) const {return failed || (feed.ok && now-received>=hour);}
-    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music=false,bool cooling=false,bool network=false);
+    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music=false,bool cooling=false,bool network=false,bool time=false);
 };
 
 struct Song {
@@ -514,7 +514,6 @@ struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
 struct Model;
 struct Grid {
     int cell=0,columns=1,rows=1,corner=0;
-    bool showFooter=true;
     int width() const {return cell*columns;}
     // A column can put each strip before, between or after the instruments.
     // Entries stay sorted, so moving one strip only displaces its neighbor.
@@ -560,14 +559,14 @@ struct Grid {
         if(rows==1)return bodyTop(0,col)+176*bodyRows()+(stripRows(col)>int(topStrip(col))?46:0);
         return 8+176*bodyRows()+50*stripRows(col);
     }
-    int footer() const {
+    int contentBottom() const {
         int bottom=columnEnd(0);
         if(rows==1 && stacks.strips)for(int col=1;col<columns;++col)bottom=std::max(bottom,columnEnd(col));
         return bottom;
     }
     int px(int logical) const {return MulDiv(logical,cell,320);}
-    int visibleHeight() const {return px(footer()+(showFooter?45:0));}
-    int height() const {return px((rows==1?275:8+176*rows+50*lanes())+(showFooter?45:0));}
+    int visibleHeight() const {return px(contentBottom());}
+    int height() const {return px(rows==1?275:8+176*rows+50*lanes());}
     int capacity() const {return columns*rows;}
     POINT origin(int index) const {
         int x=index%columns,y=index/columns;
@@ -587,7 +586,7 @@ struct Panel {
     Metric auxiliary=Count;
     vector<Detail> details;
     int sideCount() const {return int(side.size()+details.size());}
-    bool flip=false, bands=false, launch=false, music=false, cooling=false, network=false;
+    bool flip=false, bands=false, launch=false, music=false, cooling=false, network=false, timeBar=false;
     bool innerLeft=false,innerRight=false;
     // Share one gutter at each seam. Only the small readout's rule and
     // alignment grow. Glyphs and the large instrument retain their size.
@@ -600,7 +599,7 @@ struct Panel {
     float sideLeft() const {return shift+(flip?left()+instrument+gap:left());}
     float sideWidth() const {return right()-left()-instrument-gap;}
     float split() const {return flip?sideLeft()-gap/2:mainLeft()-gap/2;}
-    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music && !cooling && !network && auxiliary==Count;}
+    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music && !cooling && !network && !timeBar && auxiliary==Count;}
 };
 struct Layout : Panel {
     vector<Metric> queue;
@@ -614,6 +613,8 @@ struct Layout : Panel {
     std::array<bool,maxGrid*maxGrid> reversed{};
     size_t cycleSlot=0;
     bool preferGraph=false;
+    bool overflow=false;
+    unsigned overflowStep=0;
     Tick stripAt=0,stackAt=0,sideAt=0,quietUntil=0;
     void arrangeStacks(bool shuffle);
     bool moveStrip();
@@ -634,7 +635,7 @@ struct Model {
     Tick viewUtc=0;
     Metric auxiliary=Count;
     LaunchStrip strip;
-    bool showSong=false,showCooling=false,showNetwork=false;
+    bool showSong=false,showCooling=false,showNetwork=false,showTime=false;
     size_t coolingStep=0;
     Tick coolingAt=0;
     Tick songSince=0;

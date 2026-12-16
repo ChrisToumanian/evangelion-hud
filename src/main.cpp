@@ -417,12 +417,14 @@ struct App {
         auto strip=tracker.display(active,now,utcSeconds(),!expanded && model.layout.graph!=Count,
                                    model.layout.held,!expanded && model.sample.song.available(),
                                    !expanded && model.sample.cooling.available(),
-                                   !expanded && model.sample.adapter.available());
+                                   !expanded && model.sample.adapter.available(),!expanded && active.timeEnabled());
         const bool music=expanded?model.sample.song.available():tracker.band==LaunchTracker::Band::Music;
         const bool cooling=!expanded && tracker.band==LaunchTracker::Band::Cooling;
         const bool network=!expanded && tracker.band==LaunchTracker::Band::Network;
-        bool changed=network!=model.showNetwork || cooling!=model.showCooling || music!=model.showSong ||
+        const bool time=!expanded && tracker.band==LaunchTracker::Band::Time;
+        bool changed=time!=model.showTime || network!=model.showNetwork || cooling!=model.showCooling || music!=model.showSong ||
                      strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
+        model.showTime=time;
         model.showCooling=cooling;
         model.showNetwork=network;
         if(music&&!model.showSong)model.songSince=now;
@@ -609,7 +611,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.5.1\n";
+            wstring credits=L"Evangelion HUD   /   1.6.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");

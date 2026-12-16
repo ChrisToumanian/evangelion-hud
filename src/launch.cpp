@@ -87,12 +87,13 @@ void LaunchTracker::accept(LaunchFeed result,Tick now){
     received=now;
     rotateAt=0;
 }
-LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music,bool cooling,bool network){
+LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,bool held,bool music,bool cooling,bool network,bool time){
     LaunchStrip strip;
     nearby=0;
     music=music&&c.nowPlaying;
     cooling=cooling&&(c.on(Temperatures)||c.on(Fans));
     network=network&&c.on(Adapter);
+    time=time&&c.timeEnabled();
     const bool old=stale(now);
     const bool usable=feed.ok && now-received<2*hour;
     // Only retain indices into the cached schedule for this tick. A new city
@@ -113,7 +114,7 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
     const bool started=music&&!hadMusic;
     hadMusic=music;
     if(index>=nearby)index=0;
-    if(!launch&&!music&&!cooling&&!network){band=Band::Graph;rotateAt=0;return strip;}
+    if(!launch&&!music&&!cooling&&!network&&!time){band=Band::Graph;rotateAt=0;return strip;}
     const auto enabled=[&](Band b){
         switch(b){
         case Band::Music:return music;
@@ -121,6 +122,7 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
         case Band::Graph:return graph;
         case Band::Cooling:return cooling;
         case Band::Network:return network;
+        case Band::Time:return time;
         }
         return false;
     };
@@ -130,15 +132,15 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
         // Keep the selected band while its data is still available.
         rotateAt=now+dwell;
     }else if(!rotateAt||!enabled(band)||(started&&!held)){
-        band=music?Band::Music:launch?Band::Launch:cooling?Band::Cooling:network?Band::Network:Band::Graph;
+        band=music?Band::Music:time?Band::Time:launch?Band::Launch:cooling?Band::Cooling:network?Band::Network:Band::Graph;
         rotateAt=now+dwell;
     }else if(!held&&now>=rotateAt){
         rotateAt=now+dwell;
         if(band==Band::Launch)index=nearby?(index+1)%nearby:0;
-        constexpr Band order[]{Band::Music,Band::Launch,Band::Graph,Band::Cooling,Band::Network};
+        constexpr Band order[]{Band::Music,Band::Time,Band::Launch,Band::Graph,Band::Cooling,Band::Network};
         auto slot=std::find(std::begin(order),std::end(order),band)-std::begin(order);
         // When only launches and the graph are active, show launches in pairs.
-        if(!(band==Band::Launch && !music && !cooling && !network && index%2)){
+        if(!(band==Band::Launch && !music && !cooling && !network && !time && index%2)){
             do{slot=(slot+1)%std::size(order);}while(!enabled(order[slot]));
             band=order[slot];
         }

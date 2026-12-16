@@ -45,7 +45,7 @@ bool capture(Settings& s,const wchar_t* file){
 }
 bool captureHud(const Model& model,const Config& c,const wchar_t* file){
     Surface hud;
-    if(!hud.resize(Grid{320*c.scale/100,c.columns,c.rows,c.corner,c.footerEnabled()}))return false;
+    if(!hud.resize(Grid{320*c.scale/100,c.columns,c.rows,c.corner}))return false;
     hud.render(model,c);
     int w=hud.grid.width(),h=hud.grid.visibleHeight();
     Gdiplus::Bitmap overlay(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(hud.pixels));
@@ -113,7 +113,7 @@ bool captureStacks(){
         w.days.push_back(row);
     }
     applyWeather(m.sample,w,c,w.fetched);
-    m.sample.adapter={L"Ethernet",L"192.168.1.42",L"2.5 Gbps",L"203.0.113.27"};
+    c.mask&=~bit(Adapter); // Keep the time, launch, music and cooling strips in this example.
     m.sample.cooling.temps={{L"CPU",54,Sensor::Celsius,Sensor::cpuWarning},
                             {L"GPU",47,Sensor::Celsius,Sensor::gpuWarning()}};
     m.sample.cooling.fans={{L"GPU FAN",1230,Sensor::RPM}};
@@ -213,7 +213,7 @@ bool captureWideRow(){
     Config c;c.selectMode(SpaceMode);c.columns=4;c.rows=1;
     Model m;auto& l=m.layout;
     m.viewUtc=parseLaunchTime(L"2026-12-16T15:14:08Z");
-    l.grid=Grid{400,4,1,0,false};l.rng.seed(42);
+    l.grid=Grid{400,4,1,0};l.rng.seed(42);
     ephemeris(m.instruments,c.place,m.viewUtc);
     l.focus=Moon;l.sources={Moon,Sun,Planets,Daylight};
     for(auto& [id,view]:m.instruments)if(!view.empty()){
@@ -249,7 +249,7 @@ bool captureCompactSky(){
     if(!captureHud(m,c,L"docs/compact-sky.png"))return false;
     // Same sample eight seconds later, with Earth highlighted.
     Model single;
-    single.layout.grid=Grid{400,1,1,0,false};
+    single.layout.grid=Grid{400,1,1,0};
     single.layout.focus=Planets;
     single.viewUtc=m.viewUtc+8;
     single.instruments.emplace(Planets,m.instruments.at(Planets));
@@ -278,7 +278,7 @@ bool captureEnvironment(){
         Model m;
         c.setAllReadings(false);c.enabled.set(id);
         m.viewUtc=unixBase+1797433951;
-        m.layout.grid=Grid{400,1,1,0,false};
+        m.layout.grid=Grid{400,1,1,0};
         m.layout.focus=id;m.sample.extraViews={id};
         m.instruments=getViews(id,c,m.viewUtc,provider);
         if(!m.instruments.count(id) || m.instruments.at(id).offline)return false;
@@ -368,7 +368,9 @@ int render(){
     auto ram=m.sample[Ram].sideValue;
     m.sample[Ram].sideValue=L"13.2";
     m.showSystemInfo(GetTickCount64());
+    m.showTime=true;
     ok&=captureHud(m,config,L"docs/system-info.png");
+    m.showTime=false;
     m.sample[Ram].sideValue=ram;
     m.layout.focus=Cpu;
     // A simulated schedule keeps the two states reproducible without

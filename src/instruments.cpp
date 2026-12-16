@@ -374,7 +374,7 @@ void Instruments::transitions(Model& m,const Config& c,Tick tick){
     music=playing;
     if(c.priority && !m.layout.held){
         if(!m.strip.urgent && m.layout.panels.empty() && (hot || (playing && tick<soundAt))){
-            m.strip={};m.showNetwork=false;m.showCooling=hot;m.showSong=!hot;
+            m.strip={};m.showNetwork=m.showTime=false;m.showCooling=hot;m.showSong=!hot;
         }
         if(c.on(Aircraft) && !m.air.status(tick) && !m.air.feed.planes.empty()){
             auto& first=m.air.feed.planes.front();

@@ -134,9 +134,9 @@
 
 | Reading | What it shows | Sources |
 | --- | --- | --- |
-| Local clock | Footer clock in local 24-hour time or UTC when selected. | [Windows time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
-| Date | Calendar date in the selected time zone. | [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
-| Uptime | Elapsed time since Windows started. | [Windows uptime](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) |
+| Local clock | Time bar clock in local 24-hour time or UTC when selected. | [Windows time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+| Date | Date on the time bar in the selected time zone. | [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
+| Uptime | Elapsed time since Windows started, shown on the time bar. | [Windows uptime](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) |
 | 24-hour clock | Full-size local or UTC clock with the date and astronomical readings. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
 | Julian date | Julian date and modified Julian date calculated from UTC. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD calculations](src/ephemeris.cpp) |
 | GPS week | GPS week number, day, seconds into the week and offset from UTC. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD leap-second table](src/ephemeris.cpp) |

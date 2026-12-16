@@ -1,6 +1,6 @@
 # Evangelion HUD
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites, NASA deep-space communications and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites, NASA deep-space communications and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
@@ -12,9 +12,9 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 **Track upcoming rocket launches** in **Settings → Launches**. Select a city or ZIP code in **Location** to see launches within 500 miles by default. A confirmed countdown turns red in the final ten minutes. The screenshot uses a simulated schedule.
 
-[Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
+[Watch the 26-second demo](docs/demo.gif) to see the moving time bar, offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.5.1](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.5.1)** · Select a mode again to restore its defaults. In a single row, each large instrument aligns to the top unless a strip sits directly above it.
+**New in [v1.6.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.6.0)** · Date, uptime and clock now move together in one wide bar. You can show any combination of the three. The grid no longer reserves space below the readings.
 
 ## Choose what rotates
 
@@ -58,7 +58,7 @@ The two examples use predicted positions at different times. **PJ** gives the ne
 
 ## Adaptive layout
 
-The HUD closes up empty rows automatically. Only enabled readings take up space. In a single row such as 4 × 1, strips can shuffle above or below the large instruments. A strip above one instrument only moves that instrument down. The others stay at the top. The optional footer sits below the last reading. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
+The HUD closes up empty rows automatically. Only enabled readings take up space. In a single row such as 4 × 1, strips can shuffle above or below the large instruments. A strip above one instrument only moves that instrument down. The others stay at the top. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
 
 These **4 × 1** previews show the same four instruments with and without simulated launch and music strips.
 
@@ -87,7 +87,11 @@ The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Wind
 
 The orange bracket marks the main reading. The four smaller readings can swap places, and the graph and meter can trade rows. Each section has its own label, so a graph marked **CPU / 30s** still shows processor history while the main reading shows the weather.
 
-The green date at the lower left follows your selected time zone. **HOLD** appears beside it when you pause the layout. Uptime sits just left of the clock at the lower right and moves to the right edge if you hide the clock. The clock ticks once per second. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
+The **time bar** shows the date in green, Windows uptime in blue and the clock in your primary color. It can sit above or below another reading. On a 1×1 HUD it takes turns with the other wide readings, such as the graph and launch countdown. In a larger grid it occupies one strip, even when all three fields are enabled. If the wide readings outnumber the available slots, they take turns. An urgent launch keeps its slot.
+
+![A single time bar above the satellite map and transfer rates](docs/time-strip.png)
+
+The clock ticks once per second. A pause symbol on the time bar indicates **Hold layout**. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
 
 To watch one reading, right-click the tray icon and choose **Hold layout**. Use **Next reading** until the one you want appears. The numbers keep updating. Choose **Resume shuffle** to restart rotation.
 
@@ -113,31 +117,31 @@ Choose **°C** or **°F** beside **Language** to set the units for PC temperatur
 
 ### General
 
-**Use UTC (Zulu)** starts off. Times use your PC’s local time zone and a 24-hour clock. Turn the switch on for UTC timestamps marked **Z**. The setting changes how times appear on the HUD, including the footer, event history and precise launch times. It leaves countdowns, world city clocks and forecast dates unchanged.
+**Use UTC (Zulu)** starts off. Times use your PC’s local time zone and a 24-hour clock. Turn the switch on for UTC timestamps marked **Z**. The setting changes how times appear on the HUD, including the time bar, event history and precise launch times. It leaves countdowns, world city clocks and forecast dates unchanged.
 
-Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock and lower divider follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
+Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock digits follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
 
 ![General settings with separate width and height sliders, 400 px size, the color picker and a 20-second switching pace](docs/appearance.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
-- At the default **125%** size, a full 1×1 grid measures **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
+- At the default **125%** size, a full 1×1 grid measures **400 × 344** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
 - Set **Width** and **Height** independently from **1× to 10×**. For example, choose 2× width and 1× height for two instruments side by side, or 1× width and 2× height to stack them. Each block keeps its original text size. Both sliders start at 1× and save automatically.
 - The HUD grows inward from your chosen corner. Only whole blocks that fit on the selected monitor appear. A readout like **6× → 4× · 1600 px** means the HUD saved six columns and can currently fit four. Reduce **HUD size** to fit more.
-- Expanded grids group each large reading with related details, such as network peaks and averages, drive space or aircraft telemetry. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one footer across the bottom.
-- Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. **Height** sets the maximum number of instrument rows. At 400 px per block and 100% Windows scaling, a full 5×2 layout with the footer measures 2,000 × 569 px. Empty rows collapse. Any unused cells in a partial row stay transparent.
+- Expanded grids group each large reading with related details, such as network peaks and averages, drive space or aircraft telemetry. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one of these strips.
+- Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. **Height** sets the maximum number of instrument rows. At 400 px per block and 100% Windows scaling, a full 5×2 layout measures 2,000 × 513 px. Empty rows collapse. Any unused cells in a partial row stay transparent.
 - **Switching pace** ranges from 4 seconds to 5 minutes. At the default 20-second pace, an expanded grid swaps one pair of groups every 10–15 seconds, swaps two horizontal strips every 20–30 seconds, and cycles one large reading every 25–35 seconds if another reading is available. The meter and history graph change sources about every 40–60 and 45–65 seconds respectively. When timers coincide, the HUD spaces out the changes. Live readings keep updating on their own schedule.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
 - **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.
 
-A full **2×2** grid fits two large instruments and two horizontal strips in each column. The large instrument and its tall side column can trade sides independently. Whole groups swap mostly left to right and sometimes vertically. Individual strips can trade places with neighboring instruments, leaving the footer in place. When a row packs several narrow instruments together, the columns stay aligned to avoid overlap. **Hold layout** pauses these moves.
+A full **2×2** grid fits two large instruments and two horizontal strips in each column. The large instrument and its tall side column can trade sides independently. Whole groups swap mostly left to right and sometimes vertically. Individual strips can trade places with neighboring instruments. When a row packs several narrow instruments together, the columns stay aligned to avoid overlap. **Hold layout** pauses these moves.
 
-![2×2 example with cooling, network addresses, music and launch strips at different heights](docs/stacks.png)
+![2×2 example with cooling, time, music and launch strips at different heights](docs/stacks.png)
 
-[Watch the 24-second grid demo](docs/stacks.gif) with accelerated swaps and sample readings. In the second screenshot, the forecast and its tall column have traded sides, the music strip has moved up and a simulated CPU temperature warning is active.
+[Watch the 24-second grid demo](docs/stacks.gif) with accelerated swaps and sample readings. In the second screenshot, the time bar has moved into the left column and the CPU temperature warning is active.
 
 ![Rearranged 2×2 HUD with a simulated red temperature alert](docs/stacks-alert.png)
 
-![Two columns with a system summary, flight grid, sample music and launch strips, and a shared date and clock footer](docs/expanded.png)
+Select a mode again to restore its default readings. **Auto** turns on every reading.
 
 ### Run at startup
 
@@ -151,7 +155,7 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 **The original Readings switches start on except Battery**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
-You can add the footer to any mode. To hide it, turn off **Date**, **Local clock** (or **UTC clock**) and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
+To add the time bar to any mode, open **Settings → Readings → Time and place** and enable **Date**, **Local clock** (or **UTC clock**) or **Uptime**. The fields divide the width evenly. Turn all three off to remove the bar.
 
 **Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus.
 
@@ -159,7 +163,7 @@ You can add the footer to any mode. To hide it, turn off **Date**, **Local clock
 
 Choose an [operating mode](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. Switches show the active selection. Map options and filters are dimmed while the corresponding reading is off.
 
-Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and footer controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
+Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and time bar controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
 
 ![The wider Readings panel with ten category shortcuts, system switches and hardware sensors](docs/readings.png)
 
@@ -182,7 +186,7 @@ Use **System** for the main PC readings and music, **Hardware** for sensors, **N
 | Battery | Charge percentage and power source when Windows reports a battery |
 | Processes and idle time | Process and thread counts, time since the last user input |
 | Volume | Default output level and mute state |
-| Date, local clock and uptime | Three independent switches for the date, time and elapsed time since Windows started |
+| Date, local clock and uptime | One wide bar with separate switches for the date, time and elapsed time since Windows started |
 
 The **segment meter** shows a percentage. The **history graph** shows up to 30 recent samples. Both can change sources independently of the large digits. A source with no available data is skipped. CPU and network rates need a second sample before they appear.
 
@@ -300,7 +304,7 @@ Data: [AISHub contributors](https://www.aishub.net/) via [Open Waters AIS](https
 
 Both filters start off and save independently. The HUD applies them locally before picking the nearest ten, so the next closest matches can fill the grid without a new download.
 
-| Example ground map with Starlink and the footer hidden | Satellite settings |
+| Example ground map with Starlink and the time bar hidden | Satellite settings |
 | :---: | :---: |
 | ![Simulated sky over Tokyo with Flock 4H-24 highlighted and labeled Earth imaging](docs/satellites.png) | ![Satellite settings showing the separate Hide Starlink and Hide NORAD-only satellites switches](docs/satellite-settings.png) |
 
@@ -390,7 +394,7 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, vessel filtering and telemetry, satellite positions and filtering, cache backoff, footer controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, vessel filtering and telemetry, satellite positions and filtering, cache backoff, time bar controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --network ` | Check the active adapter and live public IP lookup without printing either address |
 | ` .\build\tests.exe --aircraft ` | After a test build, check the live Tokyo aircraft feed over HTTPS |

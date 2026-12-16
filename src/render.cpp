@@ -10,7 +10,7 @@ Surface::~Surface(){
 }
 bool Surface::resize(Grid next){
     if(next.cell<=0 || next.columns<1 || next.columns>maxGrid || next.rows<1 || next.rows>maxGrid)return false;
-    if(size==next.cell && grid.columns==next.columns && grid.rows==next.rows && grid.showFooter==next.showFooter && dc){
+    if(size==next.cell && grid.columns==next.columns && grid.rows==next.rows && dc){
         grid=next;
         return true;
     }
@@ -783,6 +783,7 @@ struct Painter {
             else if(model.showSong&&model.sample.song.available())player();
             else if(model.showCooling && model.sample.cooling.available())coolingStrip();
             else if(model.showNetwork && model.sample.adapter.available())networkStrip();
+            else if(model.showTime && config.timeEnabled())timeStrip();
             else if(extra(model.auxiliary))dataStrip(model.auxiliary);
             else if(l.graph!=Count)trace(l.graph);
         }
@@ -823,32 +824,34 @@ struct Painter {
             y+=42;
         }
     }
-    void footer(){
-        if(!surface.grid.showFooter || !config.footerEnabled())return;
-        bool clock=config.on(Clock),up=config.on(Uptime);
-        float extra=320.f*(surface.grid.columns-1);
-        g.TranslateTransform(0.f,float(surface.grid.footer()-275));
-        auto local=config.displayTime(utcSeconds());
-        stroke(14,278,306+extra,278,hot,1.6f);
-        constexpr float baseline=291.5f;
-        if(config.on(LocalDate)){
-            auto date=format(L"%04d-%02d-%02d",local.wYear,local.wMonth,local.wDay);
-            label(date,14,baseline,70,11,mint,false,L"Segoe UI");
-        }
-        float left=config.on(LocalDate)?85.f:14.f;
-        if(model.layout.held){
-            label(config.tr(L"Ⅱ HOLD"),left,baseline,51,10,mint,false,L"Segoe UI",true);
-            left+=52;
-        }
-        if(clock){
-            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond)+(config.useUtc?L"Z":L""),211+extra,baseline-.5f,95,config.useUtc?18.f:21.f,hot,true,L"Consolas");
-        }
+    void timeStrip(){
+        auto state=g.Save();
+        if(l.bands)g.TranslateTransform(0,-221);
+        const bool date=config.on(LocalDate),clock=config.on(Clock),up=config.on(Uptime);
+        const int n=int(date)+int(clock)+int(up);
+        const float left=l.left(),right=l.right(),width=(right-left)/std::max(1,n);
+        const auto local=config.displayTime(model.viewUtc?model.viewUtc:utcSeconds());
+        for(float y:{232.f,272.f})stroke(left,y,right,y,faded(ice,105),.8f);
+        int slot=0;
+        auto field=[&](wstring title,const wstring& value,Color color,float size){
+            float x=left+width*slot;
+            if(slot)stroke(x,238,x,266,faded(ice,110),.75f);
+            if(!slot && model.layout.held)title=L"Ⅱ "+title;
+            for(auto& ch:title)ch=towupper(ch);
+            label(title,x+3,241,width-6,10.2f,ice,false,L"Bahnschrift",true,true);
+            label(value,x+3,259,width-6,size,color,false,L"Consolas",true,true);
+            ++slot;
+        };
+        if(date)field(config.tr(L"Date"),format(L"%04d-%02d-%02d",local.wYear,local.wMonth,local.wDay),mint,n==3?14:17);
         if(up){
             auto mins=GetTickCount64()/60000;
-            auto text=mins>=1440?format(config.tr(L"UP %llud %lluh"),mins/1440,mins/60%24):format(config.tr(L"UP %lluh %02llum"),mins/60,mins%60);
-            float right=extra+(clock?201.f:306.f);
-            label(text,left,baseline,right-left,11,ice,true,L"Consolas",true);
+            auto text=mins>=1440?format(config.tr(L"UP %llud %lluh"),mins/1440,mins/60%24):
+                                 format(config.tr(L"UP %lluh %02llum"),mins/60,mins%60);
+            field(config.tr(L"Uptime"),text,ice,n==3?14:17);
         }
+        if(clock)field(config.zoneLabel(),format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond)+
+                       (config.useUtc?L"Z":L""),hot,n==3?18:21);
+        g.Restore(state);
     }
 };
 }
@@ -885,7 +888,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             int x=col*320;
             int center=(grid.laneTop(lane,col)+grid.laneBottom(lane,col))/2;
             bands[i].record(bar.launch?2*Count:bar.music?2*Count+1:bar.cooling?2*Count+2:
-                            bar.network?2*Count+3:extra(bar.auxiliary)?2*Count+bar.auxiliary:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
+                            bar.network?2*Count+3:bar.timeBar?2*Count+4:extra(bar.auxiliary)?2*Count+bar.auxiliary:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
             int y=center-(bar.meter==Count?252:31);
             auto saved=g.Save();
             g.TranslateTransform(float(x),float(y));
@@ -894,12 +897,12 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             else if(bar.music)row.player();
             else if(bar.cooling)row.coolingStrip();
             else if(bar.network)row.networkStrip();
+            else if(bar.timeBar)row.timeStrip();
             else if(extra(bar.auxiliary))row.dataStrip(bar.auxiliary);
             else if(bar.graph!=Count)row.trace(bar.graph);
             else if(bar.meter!=Count)row.forReading(m.sample[bar.meter]).meter();
             g.Restore(saved);
         }
-        Painter(g,*this,m,c,m.layout).footer();
     }
     // A small separable alpha blur creates contrast only underneath lit strokes.
     const int rad=std::max(1,size/160), span=2*rad+1;
@@ -946,7 +949,6 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
                 shade(col*width,top,width,end-top);
             }
         }
-        if(grid.showFooter && c.footerEnabled())shade(0,grid.px(grid.footer()),pitch,grid.visibleHeight()-grid.px(grid.footer()));
     }
     scrollTitles(GetTickCount64(),output);
 }
@@ -989,8 +991,8 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
     };
     // Include the space vacated by a disappearing row so a later growth or
     // staggered update cannot bring back pixels from an older layout.
-    int end=grid.px(grid.footer());
-    if(grid.showFooter || grid.visibleHeight()<grid.height())add(0,{0,end,grid.width(),grid.height()});
+    int end=grid.visibleHeight();
+    if(end<grid.height())add(0,{0,end,grid.width(),grid.height()});
     if(!grid.bodyRows() && !grid.stripRows())add(0,{0,0,grid.width(),end});
     for(int col=0;col<grid.columns;++col){
         // Clear the exact space left by a moving or disappearing strip.

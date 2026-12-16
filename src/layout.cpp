@@ -216,7 +216,7 @@ void Model::arrange(const Config& c,Tick now){
     const bool network=c.on(Adapter) && sample.adapter.available();
     // Reserve one slot for each available dedicated strip. Use remaining
     // slots for the meter and graph without extending the grid.
-    int slots=grid.columns*grid.lanes()-int(launch)-int(music)-int(cooling)-int(network);
+    int slots=grid.columns*grid.lanes()-int(launch)-int(music)-int(cooling)-int(network)-int(c.timeEnabled());
     if(slots==1){
         if(!addBar(!layout.preferGraph))addBar(layout.preferGraph);
     }else if(slots>=2){
@@ -226,7 +226,19 @@ void Model::arrange(const Config& c,Tick now){
     if(launch)bars.emplace_back().launch=true;
     if(music)bars.emplace_back().music=true;
     if(cooling)bars.emplace_back().cooling=true;
+    if(c.timeEnabled())bars.emplace_back().timeBar=true;
     if(network)bars.emplace_back().network=true;
+    // Five dedicated readings can share four slots. Rotate the omitted
+    // reading on the strip timer and always keep an urgent launch visible.
+    layout.overflow=slots<0;
+    if(layout.overflow){
+        auto first=bars.begin()+(launch && strip.urgent?1:0);
+        // Advance the queue, then restore the positions of the readings
+        // that stayed visible. Only the newly available slot changes.
+        std::rotate(first,first+layout.overflowStep%(bars.end()-first),bars.end());
+        bars.pop_back();
+        std::rotate(first,bars.end()-layout.overflowStep%(bars.end()-first),bars.end());
+    }
     if(extra(auxiliary) && available(auxiliary) && int(bars.size())<grid.columns*grid.lanes()){
         bars.emplace_back().auxiliary=auxiliary;
         used.set(auxiliary);
@@ -442,8 +454,9 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         focus=queue.back();queue.pop_back();
         return changed();
     }
-    if(expanded && c.shuffle && now>=stripAt){
+    if(expanded && (c.shuffle || overflow) && now>=stripAt){
         stripAt=now+delay(4+random(3));
+        if(overflow){++overflowStep;return changed();}
         if(stripOrder.size()>1){swapPair(stripOrder);return changed();}
     }
     if(c.shuffle && now>=moveAt){
@@ -458,7 +471,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         if(side.size()>1)choices.push_back(0);
         if(!side.empty())choices.push_back(1);
         if(graph!=Count || meter!=Count || sample.song.available() || sample.cooling.available() ||
-           sample.adapter.available() || c.launches)choices.push_back(2);
+           sample.adapter.available() || c.launches || c.timeEnabled())choices.push_back(2);
         if(small.size()>side.size())choices.push_back(3);
         if(choices.size()>1)choices.erase(std::remove(choices.begin(),choices.end(),lastMove),choices.end());
         if(choices.empty())return false;
@@ -659,7 +672,7 @@ void Grid::pack(const Model& m,const Config& c){
         bool meter=layout.meter!=Count;
         bool strip=m.strip.visible() || (m.showSong && m.sample.song.available()) ||
                    (m.showCooling && m.sample.cooling.available()) || (m.showNetwork && m.sample.adapter.available()) ||
-                   extra(m.auxiliary) || layout.graph!=Count;
+                   (m.showTime && c.timeEnabled()) || extra(m.auxiliary) || layout.graph!=Count;
         usedBars=int(meter)+int(strip);
         lowerOnly=usedBars==1 && (layout.bands?meter:strip);
     }else{
@@ -675,7 +688,7 @@ Grid fitGrid(const Screen& screen,const Config& c){
     int cell=std::min({MulDiv(320*c.scale,screen.dpi,9600),w,h});
     if(cell<=0)return {};
     Grid grid{cell,std::clamp(c.columns,1,std::min(maxGrid,w/cell)),
-                   std::clamp(c.rows,1,maxGrid),c.corner,c.footerEnabled()};
+                   std::clamp(c.rows,1,maxGrid),c.corner};
     while(grid.rows>1 && grid.height()>h)--grid.rows;
     return grid;
 }

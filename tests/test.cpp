@@ -98,7 +98,7 @@ static int testHiddenSettings(){
         CHECK(all);
         SendMessageW(all,BM_CLICK,0,0);
         CHECK(!config.anyReading() && !config.publicIp && config.mode==TimeMode);
-        CHECK(!config.mask && !config.footerEnabled() && config.enabled.none());
+        CHECK(!config.mask && !config.timeEnabled() && config.enabled.none());
         CHECK(!config.nowPlaying && !config.launches && !config.graph && !config.meter);
         CHECK(FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Turn all on")==all);
         CHECK(!IsWindowEnabled(reading(L"Public IP")));
@@ -240,7 +240,7 @@ static int testHiddenSettings(){
         auto date=reading(L"Date");
         CHECK(date && dialog.checked(GetDlgCtrlID(date)));
         SendMessageW(date,BM_CLICK,0,0);
-        CHECK(!config.on(LocalDate) && config.footerEnabled());
+        CHECK(!config.on(LocalDate) && config.timeEnabled());
         SendMessageW(date,BM_CLICK,0,0);
         toggle=reading(L"Flight grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
@@ -881,7 +881,7 @@ static int testNetwork(){
     Sample sample;sample.adapter=lan;
     Model m;m.update(c,sample,1000);m.showNetwork=true;
     Surface frame;
-    CHECK(frame.resize(Grid{400,1,1,0,false}));
+    CHECK(frame.resize(Grid{400,1,1,0}));
     frame.render(m,c);
     vector<uint32_t> original(frame.pixels,frame.pixels+frame.pixelCount());
     c.publicIp=false;m.update(c,sample,2000);
@@ -973,8 +973,35 @@ static int testCooling(){
         auto count=[&](bool Panel::*flag){
             return std::count_if(m.layout.strips.begin(),m.layout.strips.end(),[&](const auto& p){return p.*flag;});
         };
-        CHECK(count(&Panel::cooling)==1 && count(&Panel::music)==1 && count(&Panel::launch)==1);
-        CHECK(count(&Panel::network)==1);
+        const int capacity=grid.columns*grid.lanes();
+        for(bool urgent:{false,true}){
+            m.strip.urgent=urgent;
+            int seen[5]={};
+            vector<int> previous;
+            for(unsigned step=0;step<21;++step){
+                m.layout.overflowStep=step;
+                m.arrange(c,t);
+                int i=0,total=0;
+                for(auto flag:{&Panel::launch,&Panel::cooling,&Panel::music,&Panel::network,&Panel::timeBar}){
+                    int n=int(count(flag));CHECK(n<=1);
+                    total+=n;seen[i++]+=n;
+                }
+                CHECK(total==std::min(5,capacity));
+                if(urgent)CHECK(count(&Panel::launch)==1);
+                if(capacity==4){
+                    vector<int> current;
+                    for(auto& p:m.layout.strips)
+                        current.push_back(p.launch?1:p.cooling?2:p.music?3:p.network?4:5);
+                    if(step){
+                        int changes=0;
+                        for(int j=0;j<capacity;++j)changes+=current[j]!=previous[j];
+                        CHECK(changes==1);
+                    }
+                    previous=current;
+                }
+            }
+            for(int n:seen)CHECK(n>0);
+        }
         CHECK(int(m.layout.strips.size())<=grid.columns*grid.lanes());
         CHECK(m.coolingStep==0);
         m.update(c,data,t+5000);CHECK(m.coolingStep==1);
@@ -989,7 +1016,7 @@ static int testCooling(){
     for(bool top:{false,true}){
         Model m;m.layout.bands=top;m.showCooling=true;m.sample.cooling=sensors;
         Config only;only.mask=bit(Temperatures)|bit(Fans);
-        Surface surface;CHECK(surface.resize(Grid{400,1,1,0,false}));
+        Surface surface;CHECK(surface.resize(Grid{400,1,1,0}));
         surface.render(m,only);
         CHECK(!surface.grid.bodyRows() && surface.grid.stripRows()==1);
         auto start=surface.pixels+surface.grid.px(surface.grid.laneTop(0))*400;
@@ -1059,61 +1086,48 @@ static int testMaps(){
     return 0;
 }
 
-static int testFooter(){
+static int testTimeStrip(){
+    Config c;c.setAllReadings(false);
     Surface frame;
-    Config config;
-    Screen monitor{L"",{0,0,2560,1440},96,true};
-    for(int size:{1,2})for(int corner=0;corner<4;++corner){
-        config.corner=corner;
-        config.rows=config.columns=size;
-        for(unsigned mask:{bit(Clock),bit(LocalDate),bit(Uptime),0u,bit(Clock)|bit(Uptime)|bit(LocalDate)}){
-            config.mask=mask|bit(Satellites);
-            auto grid=fitGrid(monitor,config);
-            CHECK(grid.showFooter==bool(mask));
-            CHECK(grid.height()==grid.px(grid.footer()+(mask?45:0)));
-            auto box=anchor(monitor.work,grid.width(),grid.height(),corner,20);
-            CHECK((corner&2)?box.bottom==1420:box.top==20);
-            CHECK(frame.resize(grid));
-            Model model;
-            model.layout.grid=grid;
-            model.update(config,{},1000);
-            frame.render(model,config);
-            grid=frame.grid;
-            int y=grid.px(grid.footer());
-            auto ink=[&](int x1,int x2,int top,int bottom){
-                for(int j=grid.px(grid.footer()+top);j<grid.px(grid.footer()+bottom);++j)
-                    for(int x=x1;x<x2;++x)if(frame.pixels[j*grid.width()+x]&0xffffff)return true;
-                return false;
-            };
-            if(mask){
-                int right=grid.width();
-                CHECK(ink(0,grid.px(82),10,23)==bool(mask&bit(LocalDate)));
-                CHECK(ink(right-grid.px(86),right,10,23)==bool(mask&(bit(Clock)|bit(Uptime))));
-                if((mask&bit(Clock)) && (mask&bit(Uptime)))
-                    CHECK(ink(right-grid.px(175),right-grid.px(117),10,23));
-                if(size>1)CHECK(!ink(grid.px(92),right-grid.px(218),10,23));
-                CHECK(!ink(0,right,30,42));
-            }
-            if(mask)CHECK(frame.pixels[grid.px(grid.footer()+3)*grid.width()+grid.width()/2]);
-            else CHECK(grid.visibleHeight()==y);
-            vector<uint32_t> blank(frame.pixelCount());
-            for(auto& part:frame.changes(model.layout,blank)){
-                CHECK(part.area.bottom<=grid.height());
-                if(!mask)CHECK(part.area.top<y);
-                frame.reveal(part,blank);
-            }
-            CHECK(std::equal(blank.begin(),blank.end(),frame.pixels));
-        }
+    for(int size:{1,2})for(int corner=0;corner<4;++corner)for(int fields=0;fields<8;fields++){
+        c.mask=(fields&1?bit(LocalDate):0)|(fields&2?bit(Uptime):0)|(fields&4?bit(Clock):0);
+        c.columns=c.rows=size;c.corner=corner;
+        auto grid=fitGrid({L"",{0,0,2560,1440},96,true},c);
+        Model m;m.layout.grid=grid;m.update(c,{},1000);m.showTime=c.timeEnabled();
+        CHECK(frame.resize(grid));frame.render(m,c);
+        auto& g=frame.grid;
+        CHECK(!g.bodyRows() && g.stripRows()==int(fields!=0));
+        CHECK(g.visibleHeight()<=g.px(58));
+        if(size>1)CHECK(m.layout.strips.size()==size_t(fields!=0));
+        auto lit=[](uint32_t p){return (p&0xffffff)!=0;};
+        CHECK(std::any_of(frame.pixels,frame.pixels+frame.pixelCount(),lit)==(fields!=0));
+        CHECK(std::none_of(frame.pixels+g.visibleHeight()*g.width(),frame.pixels+frame.pixelCount(),lit));
+        auto box=anchor({0,0,2560,1440},g.width(),g.visibleHeight(),corner,20);
+        CHECK((corner&2)?box.bottom==1420:box.top==20);
+        vector<uint32_t> blank(frame.pixelCount());
+        for(auto& part:frame.changes(m.layout,blank))frame.reveal(part,blank);
+        CHECK(std::equal(blank.begin(),blank.end(),frame.pixels));
     }
+    LaunchTracker tracker;c.switchSeconds=20;
+    auto band=[&](Tick t,bool hold=false){
+        tracker.display(c,t,utcSeconds(),true,hold,false,false,false,true);
+        return tracker.band;
+    };
+    CHECK(band(1000)==LaunchTracker::Band::Time);
+    CHECK(band(22000,true)==LaunchTracker::Band::Time);
+    CHECK(band(43000)==LaunchTracker::Band::Graph);
+    CHECK(band(64000)==LaunchTracker::Band::Time);
+    c.mask=0;
+    CHECK(band(64500)==LaunchTracker::Band::Graph);
     return 0;
 }
 
 static int testCompactLayout(){
     // A partial horizontal rail must not push the other three columns down.
-    // Exercise changes in both directions, including with a shared footer.
+    // Exercise changes in both directions, including when clock data is enabled.
     for(int corner=0;corner<4;++corner)for(bool footer:{false,true}){
         Config c;c.setAllReadings(false);c.mask=bit(Marine)|(footer?bit(Clock):0);
-        Model m;auto& l=m.layout;l.grid=Grid{321,4,1,corner,footer};
+        Model m;auto& l=m.layout;l.grid=Grid{321,4,1,corner};
         l.rng.seed(49);
         Surface screen;CHECK(screen.resize(l.grid));
         vector<uint32_t> next(screen.pixelCount());
@@ -1138,7 +1152,7 @@ static int testCompactLayout(){
                 CHECK(g.origin(corner&1?3-col:col).y==g.px(top-53));
                 if(top==53)CHECK(g.laneBottom(0,col)==top);
                 if(n && (top==8 || n==2))CHECK(g.laneTop(n-1,col)==top+176);
-                CHECK(g.columnEnd(col)<=g.footer());
+                CHECK(g.columnEnd(col)<=g.contentBottom());
             }
             for(auto& part:screen.changes(l,next))screen.reveal(part,next);
             CHECK(std::equal(next.begin(),next.end(),screen.pixels));
@@ -1176,7 +1190,7 @@ static int testCompactLayout(){
                         for(size_t k=1;k<spans.size();++k)CHECK(spans[k-1].second==spans[k].first);
                         deepest=std::max(deepest,spans.back().second);
                     }
-                    CHECK(deepest==g.footer());
+                    CHECK(deepest==g.contentBottom());
                 }
             }
         }
@@ -1187,7 +1201,7 @@ static int testCompactLayout(){
         Config c;c.mask=bit(Marine)|(footer?bit(Clock):0);
         Model m;
         auto& l=m.layout;
-        l.grid=Grid{321,1,1,corner,footer};l.focus=Marine;
+        l.grid=Grid{321,1,1,corner};l.focus=Marine;
         Surface screen;CHECK(screen.resize(l.grid));
         m.sample.song={L"Example song title long enough for a scrolling marquee",L"Artist",27,148,.5f};
         m.sample[Cpu].digits=L"28";m.sample[Cpu].percent=true;
@@ -1202,8 +1216,8 @@ static int testCompactLayout(){
             CHECK(screen.pixels==original && g.bodyRows()==1);
             CHECK(g.stripRows()==int(l.meter!=Count)+int(m.showSong));
             CHECK(g.bodyTop(0)==((swapped?m.showSong:l.meter!=Count)?53:8));
-            CHECK(g.footer()==g.bodyTop(0)+176+((swapped?l.meter!=Count:m.showSong)?46:0));
-            CHECK(g.visibleHeight()==g.px(g.footer()+(footer?45:0)));
+            CHECK(g.contentBottom()==g.bodyTop(0)+176+((swapped?l.meter!=Count:m.showSong)?46:0));
+            CHECK(g.visibleHeight()==g.px(g.contentBottom()));
             if(m.showSong){
                 CHECK(!screen.titles.empty());
                 for(auto& title:screen.titles){
@@ -1236,7 +1250,7 @@ static int testStacks(){
     data.song={L"A long scrolling title for the movement check",L"Artist",1,200,.4f};
     for(int corner=0;corner<4;++corner){
         Model m;auto& l=m.layout;l.rng.seed(57);
-        l.grid=Grid{321,2,2,corner,false};m.strip.key=L"launch";
+        l.grid=Grid{321,2,2,corner};m.strip.key=L"launch";
         m.update(c,data,1000);m.update(c,data,2000);
         CHECK(l.grid.stacks.strips==4 && l.panels.size()==4 && l.strips.size()==4);
         Surface frame;CHECK(frame.resize(l.grid));
@@ -1303,7 +1317,7 @@ static int testStacks(){
                         y+=176;++body;
                     }
                 }
-                CHECK(y==l.grid.footer());
+                CHECK(y==l.grid.contentBottom());
             }
         }
     }
@@ -1354,7 +1368,7 @@ static int testGrid(){
         Model grouped;
         auto& l=grouped.layout;
         l.grid=Grid{400,5,2};
-        CHECK(l.grid.width()==2000 && l.grid.height()==569 && l.grid.lanes()==1);
+        CHECK(l.grid.width()==2000 && l.grid.height()==513 && l.grid.lanes()==1);
         l.rng.seed(11);
         auto data=s;
         data[Ram].capacityGiB=32;
@@ -1493,40 +1507,33 @@ static int testGrid(){
                 m.strip={};
                 auto quiet=s;quiet.song={};
                 m.update(c,quiet,99000);
-                CHECK(l.strips.size()==2);
+                CHECK(l.strips.size()==3);
                 frame.render(m,c);
                 auto changes=frame.changes(l,after);
                 int bars=0;
                 for(auto& p:changes)if(p.area.right-p.area.left==dimensions.width())++bars;
-                CHECK(bars==1); // Only the footer spans columns.
+                CHECK(bars<=1); // Only clearing unused space may span columns.
             }
-            // A single CPU should occupy exactly one cell. The only line
-            // crossing all columns is the one beneath the last row.
-            Config sparse;
-            sparse.mask=bit(Cpu)|bit(Clock)|bit(Uptime);
+            // With no time fields there is no reserved line. Time alone
+            // occupies a single wide bar no matter how many columns fit.
+            Config sparse;sparse.setAllReadings(false);sparse.mask=bit(Cpu);
             m.strip={};
-            m.update(sparse,{},100000);
             Sample cpu{};cpu[Cpu]=s[Cpu];
             m.update(sparse,cpu,101000);
-            CHECK(l.panels.size()==1 && l.panels[0].focus==Cpu && l.panels[0].side.empty());
-            CHECK(l.panels[0].meter==Count && l.panels[0].graph==Count);
+            CHECK(l.panels.size()==1 && l.panels[0].focus==Cpu && l.strips.empty());
             frame.render(m,sparse);
-            int pitch=dimensions.width(),footer=dimensions.px(frame.grid.footer());
-            auto origin=frame.grid.origin(0);
-            for(int y=0;y<footer;++y)for(int x=0;x<pitch;++x){
-                if(x/240!=origin.x/240 || y<origin.y+38 || y>origin.y+175)CHECK(!frame.pixels[y*pitch+x]);
-            }
-            int line=dimensions.px(frame.grid.footer()+3);
-            for(int x=13;x<pitch-13;++x)CHECK(frame.pixels[line*pitch+x]);
+            CHECK(frame.grid.contentBottom()==184);
             sparse.mask=bit(Clock);
-            m.update(sparse,{},102000);
-            frame.render(m,sparse);
-            footer=frame.grid.px(frame.grid.footer());
-            CHECK(frame.grid.footer()==8);
-            CHECK(std::all_of(frame.pixels,frame.pixels+footer*pitch,[](auto px){return px==0;}));
+            m.update(sparse,{},102000);frame.render(m,sparse);
+            CHECK(l.strips.size()==1 && l.strips.front().timeBar);
+            CHECK(!frame.grid.bodyRows() && frame.grid.contentBottom()<=58);
+            sparse.mask=0;
+            m.update(sparse,{},103000);frame.render(m,sparse);
+            CHECK(frame.grid.contentBottom()==8);
+            CHECK(std::all_of(frame.pixels,frame.pixels+frame.pixelCount(),[](auto px){return px==0;}));
         }
     }
-    std::cout<<"Expanded grids, unique readings, transparent cells and single shared footer passed."<<std::endl;
+    std::cout<<"Expanded grids, unique readings, transparent cells and single time strip passed."<<std::endl;
     return 0;
 }
 int main(int argc,char** argv){
@@ -1585,7 +1592,7 @@ int main(int argc,char** argv){
         CHECK(saveConfig(path,first) && loadConfig(path,restored));
         CHECK(restored.mode==SpaceMode && restored.on(Cpu) && restored.on(Dsn));
         restored.selectMode(TrafficMode);
-        CHECK(!restored.on(Moon) && restored.on(Aircraft) && restored.on(Marine) && !restored.footerEnabled());
+        CHECK(!restored.on(Moon) && restored.on(Aircraft) && restored.on(Marine) && !restored.timeEnabled());
         restored.selectMode(AllMode);
         CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
         restored.selectMode(SpaceMode);
@@ -1816,12 +1823,12 @@ int main(int argc,char** argv){
     std::cout<<"Adapter rotation, address parsing, privacy switches and cache invalidation passed."<<std::endl;
     CHECK(testCooling()==0);
     std::cout<<"Temperature and fan rotation, sensor toggles, full lanes and launch priority passed."<<std::endl;
-    CHECK(testFooter()==0);
-    std::cout<<"Individual footer controls, compact height and corner anchoring passed."<<std::endl;
+    CHECK(testTimeStrip()==0);
+    std::cout<<"Independent time strip controls, compact height and corner anchoring passed."<<std::endl;
     CHECK(testStacks()==0);
     CHECK(testCompactLayout()==0);
     std::cout<<"Compact rows, moving strips, music transitions and all four anchors passed."<<std::endl;
-    std::cout<<"Independent side swaps, both movement axes and footer alignment passed."<<std::endl;
+    std::cout<<"Independent side swaps, both movement axes and column alignment passed."<<std::endl;
     CHECK(testGrid()==0);
     {
         Surface frame;
@@ -1834,10 +1841,10 @@ int main(int argc,char** argv){
                                 L"Artist with a second long name for this test",75,257,.48f};
             player.songSince=GetTickCount64();frame.render(player,c);
             CHECK(frame.titles.size()==2);
-            vector<uint32_t> before(frame.pixels,frame.pixels+width*width);
+            vector<uint32_t> before(frame.pixels,frame.pixels+int(frame.pixelCount()));
             CHECK(frame.scrollTitles(player.songSince+4500));
             int changed=0;
-            for(int y=0;y<width;y++)for(int x=0;x<width;x++)if(before[y*width+x]!=frame.pixels[y*width+x]){
+            for(int y=0;y<frame.grid.height();y++)for(int x=0;x<width;x++)if(before[y*width+x]!=frame.pixels[y*width+x]){
                 ++changed;
                 CHECK(x>=MulDiv(77,width,320)&&x<MulDiv(238,width,320));
                 int offset=frame.grid.origin(0).y;
@@ -1850,7 +1857,7 @@ int main(int argc,char** argv){
         // A row slide must leave the heading, palette, frame and other instruments alone.
         for(int width:{240,400,416,640,832}){
             CHECK(frame.resize(width));
-            vector<uint32_t> before(width*width,0xff112233),after(width*width,0xff345678);
+            vector<uint32_t> before(int(frame.pixelCount()),0xff112233),after(int(frame.pixelCount()),0xff345678);
             for(int flags=0;flags<4;++flags){
                 Layout l;
                 if(flags&1)l.side={Cpu};
@@ -1860,7 +1867,7 @@ int main(int argc,char** argv){
                     std::copy(before.begin(),before.end(),frame.pixels);
                     frame.scrollRows(l,before,after,progress);
                     int moved=0;
-                    for(int y=0;y<width;++y)for(int x=0;x<width;++x){
+                    for(int y=0;y<frame.grid.height();++y)for(int x=0;x<width;++x){
                         bool inside=x>=px(l.mainLeft()+7)&&x<px(l.mainLeft()+181)&&y>=px(99)&&y<px(199);
                         auto i=y*width+x;
                         if(!inside||progress==0.)CHECK(frame.pixels[i]==before[i]);
@@ -1883,26 +1890,26 @@ int main(int argc,char** argv){
             });
         };
         frame.render(alert,c);
-        CHECK(redCount(0,400)==0);
+        CHECK(redCount(0,frame.grid.height())==0);
         d.value=96;d.digits=L"96";
         frame.render(alert,c);
-        CHECK(redCount(0,65)>0 && redCount(70,280)>0 && redCount(345,400)==0);
+        CHECK(redCount(0,65)>0 && redCount(70,280)>0);
         d.value=85;
         alert.strip.key=L"demo";alert.strip.urgent=true;
         frame.render(alert,c);
-        CHECK(redCount(0,280)==0 && redCount(290,342)>0 && redCount(345,400)==0);
+        CHECK(redCount(0,280)==0 && redCount(290,342)>0);
         for(int width:{240,320,400,416,640,832}){
             CHECK(frame.resize(width));
             // Each layout must partition the entire surface without holes
             // or overlaps, then become idle once all regions are current.
-            vector<uint32_t> target(width*width,0xff112233);
+            vector<uint32_t> target(int(frame.pixelCount()),0xff112233);
             for(int n=0;n<=4;++n)for(int flags=0;flags<4;++flags){
                 Layout layout;
                 layout.side.resize(n);
                 layout.flip=flags&1;layout.bands=flags&2;
-                std::fill_n(frame.pixels,width*width,0);
+                std::fill_n(frame.pixels,int(frame.pixelCount()),0);
                 auto parts=frame.changes(layout,target);
-                CHECK(parts.size()==size_t(4+n) && parts.front().delayMs==0);
+                CHECK(parts.size()==size_t(3+n));
                 int area=0;
                 for(size_t i=0;i<parts.size();++i){
                     const auto& p=parts[i];
@@ -1910,7 +1917,7 @@ int main(int argc,char** argv){
                     area+=(p.area.right-p.area.left)*(p.area.bottom-p.area.top);
                     frame.reveal(p,target);
                 }
-                CHECK(area==width*width && std::equal(target.begin(),target.end(),frame.pixels));
+                CHECK(area==int(frame.pixelCount()) && std::equal(target.begin(),target.end(),frame.pixels));
                 CHECK(frame.changes(layout,target).empty());
                 frame.pixels[width/2]=0;
                 auto single=frame.changes(layout,target);
@@ -1920,13 +1927,13 @@ int main(int argc,char** argv){
                 m.update(c,input,710000+i*1000,true,true);
                 frame.render(m,c);
                 int transparent=0,lit=0;
-                for(int k=0;k<width*width;k++){
+                for(int k=0;k<int(frame.pixelCount());k++){
                     auto px=frame.pixels[k];
                     if(!px)transparent++;
                     if((px&0xffffff)!=0)lit++;
                     CHECK((px>>24)>=(px&255) && (px>>24)>=((px>>8)&255) && (px>>24)>=((px>>16)&255));
                 }
-                CHECK(transparent>width*width/4 && lit>width*width/60);
+                CHECK(transparent>int(frame.pixelCount())/4 && lit>int(frame.pixelCount())/60);
             }
         }
     }

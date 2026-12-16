@@ -1,6 +1,6 @@
 # Instrument guide
 
-This guide covers Auto, ten category modes and 70 additional readings in Evangelion HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, ten category modes and 70 additional readings in Evangelion HUD. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -33,13 +33,13 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
 | [Global](READINGS.md#global) | Counts, infrastructure, outages, energy and reservoirs |
 | [Local](READINGS.md#local) | Rail, roads, peaks, lookouts, snowpack, pressure, stations and airport weather |
-| [Time and place](READINGS.md#time-and-place) | Footer, clocks, coordinates, magnetic north and event history |
+| [Time and place](READINGS.md#time-and-place) | Time bar, clocks, coordinates, magnetic north and event history |
 
-The footer appears in any mode when at least one footer reading is on. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
+In any mode, enable Date, Uptime or Local clock to add the time bar. The enabled fields share its width. Turn off all three to remove it. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
 
 ![Traffic mode selected with aircraft and marine controls and Radio switched off](docs/traffic-mode.png)
 
-**Clear all** applies to the current mode. It turns off every reading, including the footer, meter, graph, music, public IP and launches. You can start again with one switch. If the HUD is blank, use the tray icon to open **Readings** and check the selected mode. **Turn all on** enables every reading, including optional inputs. Location, map preferences, event priority and sounds keep their current settings.
+**Clear all** applies to the current mode. It turns off every reading, including the time bar, meter, graph, music, public IP and launches. You can start again with one switch. If the HUD is blank, use the tray icon to open **Readings** and check the selected mode. **Turn all on** enables every reading, including optional inputs. Location, map preferences, event priority and sounds keep their current settings.
 
 ## Where the readings come from
 
