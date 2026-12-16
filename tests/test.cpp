@@ -78,6 +78,20 @@ static int testHiddenSettings(){
         CHECK(config.hideNorad && !config.hideStarlink);
         SendMessageW(norad,BM_CLICK,0,0);
         CHECK(!config.hideNorad);
+        auto tabMarine=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Marine");
+        CHECK(tabMarine);
+        SendMessageW(tabMarine,BM_CLICK,0,0);
+        CHECK(dialog.tab==6 && !IsWindowVisible(dialog.window));
+        auto marineMap=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"City and coastline map");
+        auto moving=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Hide stationary vessels");
+        toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Marine traffic");
+        CHECK(marineMap && moving && toggle && dialog.checked(GetDlgCtrlID(toggle)));
+        SendMessageW(marineMap,BM_CLICK,0,0);
+        SendMessageW(moving,BM_CLICK,0,0);
+        CHECK(config.hideStationary && !config.marineMap && config.aircraftMap);
+        SendMessageW(marineMap,BM_CLICK,0,0);
+        SendMessageW(toggle,BM_CLICK,0,0);
+        CHECK(!config.on(Marine) && config.marineMap);
         auto change=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Change location");
         CHECK(change && !FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
         SendMessageW(change,BM_CLICK,0,0);
@@ -89,7 +103,7 @@ static int testHiddenSettings(){
         CHECK(results && SendMessageW(results,CB_SETCURSEL,1,0)==1);
         dialog.action(GetDlgCtrlID(results),CBN_SELCHANGE);
         CHECK(config.place.name==L"Osaka" && !config.on(Aircraft) && !config.on(Satellites));
-        for(int tab:{3,4,5}){
+        for(int tab:{3,4,5,6}){
             dialog.tab=tab;dialog.build();
             CHECK(FindWindowExW(dialog.window,nullptr,L"STATIC",L"Osaka, JP"));
             CHECK(!FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
@@ -105,8 +119,9 @@ static int testHiddenSettings(){
         SendMessageW(adapter,BM_CLICK,0,0);
         CHECK(config.on(Adapter) && IsWindowEnabled(ip) && !config.publicIp);
         SendMessageW(ip,BM_CLICK,0,0);
-        for(auto key:{L"Flight grid",L"Satellite grid"})
+        for(auto key:{L"Flight grid",L"Satellite grid",L"Marine traffic",L"Hide stationary vessels"})
             SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",key),BM_CLICK,0,0);
+        CHECK(config.on(Marine) && !config.hideStationary);
         for(auto id:{Temperatures,Fans}){
             auto sensor=FindWindowExW(dialog.window,nullptr,L"BUTTON",names[id]);
             CHECK(sensor && config.on(id));
@@ -343,6 +358,89 @@ static int testFlightGrid(){
         CHECK(p->details[2].value==L"+1152" && p->details[3].value==L"043");
         live.update(view,data,t+FlightGrid::interval);
         CHECK(flightPanel() && flightPanel()->details.empty());
+    }
+    return 0;
+}
+
+static int testMarine(){
+    const Place port{L"Test",0,0};
+    const auto utc=parseLaunchTime(L"2026-12-16T10:00:00Z");
+    CHECK(marineQueries({}).empty() && marineQueries(port).size()==1);
+    CHECK(marineQueries({L"Dateline",0,179.9}).size()==2);
+    CHECK(marineQueries({L"Polar",89.8,-35}).size()>1);
+    CHECK(!parseMarine("{}",port,utc).ok);
+    const std::string body=R"({"type":"FeatureCollection","features":[
+      {"geometry":{"type":"Point","coordinates":[0.1,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":111111111,"name":"  DAWN@@ ","sog":12.4,"cog":359.9,"heading":3,"type":74,"length":218,"seen":"2026-12-16T09:58:20.8Z"}},
+      {"geometry":{"type":"Point","coordinates":[0,0.2]},"properties":{"kind":"vessel","source":"aishub","mmsi":222222222,"name":"@@","callsign":" TEST ","sog":0,"cog":360,"heading":29,"type":52,"seen":"2026-12-16T09:45:00Z"}},
+      {"geometry":{"type":"Point","coordinates":[0.3,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":333333333,"sog":102.3,"cog":360,"heading":511,"type":0,"seen":"2026-12-16T09:59:50Z"}},
+      {"geometry":{"type":"Point","coordinates":[0.4,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":444444444,"sog":2.5,"nav_status":5,"seen":"2026-12-16T09:59:50Z"}},
+      {"geometry":{"type":"Point","coordinates":[0,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":501,"seen":"2026-12-16T09:44:59Z"}},
+      {"geometry":{"type":"Point","coordinates":[0,0]},"properties":{"kind":"vessel","source":"other","mmsi":502,"seen":"2026-12-16T10:00:00Z"}},
+      {"geometry":{"type":"Point","coordinates":[0,0]},"properties":{"kind":"station","source":"aishub","mmsi":503,"seen":"2026-12-16T10:00:00Z"}},
+      {"geometry":{"type":"Point","coordinates":[0.65,0.65]},"properties":{"kind":"vessel","source":"aishub","mmsi":504,"seen":"2026-12-16T10:00:00Z"}}
+    ]})";
+    auto feed=parseMarine(body,port,utc);
+    CHECK(feed.ok && feed.nearest.size()==4 && feed.moving.size()==1);
+    const auto& ship=feed.moving.front();
+    CHECK(ship.call==L"DAWN" && ship.speed==12.4 && ship.length==218 && wstring(ship.category())==L"CARGO");
+    CHECK(ship.miles>6.8 && ship.miles<7 && std::abs(ship.bearing-90)<.01);
+    CHECK(feed.nearest[1].stationary && feed.nearest[1].call==L"TEST" && feed.nearest[1].track<0);
+    const auto& unknown=feed.nearest[2];
+    CHECK(unknown.call==L"333333333" && !unknown.category() && unknown.speed<0 && unknown.heading<0 && unknown.track<0);
+    CHECK(feed.nearest[3].stationary);
+    MarineFeed harbor;
+    harbor.ok=true;
+    for(unsigned i=25;i>0;--i){
+        Vessel v{i,L"SHIP",double(i),30,40,i<=12?0.:3.,-1,35,30,i<=12};
+        harbor.include(v);
+        harbor.include(v);
+    }
+    CHECK(harbor.nearest.size()==10 && harbor.nearest.front().mmsi==1 && harbor.nearest.back().mmsi==10);
+    CHECK(harbor.moving.size()==10 && harbor.moving.front().mmsi==13 && harbor.moving.back().mmsi==22);
+    MarineGrid sea;
+    const Tick t=10000;
+    sea.select(port,false);
+    CHECK(!sea.due(t,false) && sea.due(t,true));
+    sea.accept(harbor,port,t);
+    sea.select(port,true);
+    CHECK(sea.ships().front().mmsi==13 && !sea.due(t+299999,true) && !sea.due(t+300000,false));
+    CHECK(sea.due(t+300000,true) && sea.status(t+300000));
+    Place next{L"Elsewhere",22,12};
+    sea.select(next,true);
+    sea.accept(feed,port,t);
+    CHECK(sea.ships().empty() && sea.due(t,true));
+    auto empty=parseMarine(R"({"type":"FeatureCollection","features":[]})",port,utc);
+    CHECK(empty.ok);
+    sea.accept(empty,next,t);
+    CHECK(wstring(sea.status(t))==L"No moving vessels");
+    sea.select(next,false);
+    CHECK(wstring(sea.status(t))==L"No recent vessels");
+    MarineFeed limited;limited.retrySeconds=900;
+    sea.accept(limited,next,t);
+    sea.select(port,false);
+    CHECK(!sea.due(t+899999,true) && sea.due(t+900000,true));
+    for(auto dims:{Grid{400,1,1},Grid{400,2,2}}){
+        Config c;c.place=port;c.mask=bit(Marine)|bit(Cpu);
+        Model m;
+        m.layout.grid=dims;m.layout.held=true;
+        m.showMarine(t);m.marine.select(port,false);m.marine.accept(feed,port,t);
+        auto panel=[&]()->const Panel&{return dims.capacity()==1?m.layout:m.layout.panels.front();};
+        Sample data;data[Cpu].digits=L"10";
+        m.update(c,data,t);
+        CHECK(m.layout.shows(Marine) && panel().focus==Marine && panel().side.empty());
+        CHECK(panel().details.size()==4 && panel().details[0].value==L"12.4" && panel().details[1].value==L"000");
+        CHECK(panel().details[2].value==L"218" && panel().details[3].value==L"CARGO");
+        m.update(c,data,t+4000);
+        CHECK(m.marine.index==1 && panel().details.size()==3 && panel().details[0].value==L"0.0");
+        CHECK(panel().details[1].title==L"HEADING" && panel().details[2].value==L"TUG");
+        m.update(c,data,t+8000);
+        CHECK(m.marine.index==2 && panel().details.empty());
+        c.hideStationary=true;m.update(c,data,t+9000);
+        CHECK(m.marine.index==0 && panel().details.size()==4 && !m.marine.due(t+9000,true));
+        m.update(c,data,t+MarineGrid::interval);
+        CHECK(panel().details.empty());
+        c.mask=bit(Cpu);m.update(c,data,t+MarineGrid::interval+1000);
+        CHECK(!m.layout.shows(Marine));
     }
     return 0;
 }
@@ -1037,6 +1135,10 @@ static int testGrid(){
         auto t=GetTickCount64();
         grouped.update(c,data,t);
         grouped.air.accept({{{L"A123",1,2,3},{L"B234",2,3,4}},true},c.place,t);
+        MarineFeed ships;
+        ships.ok=true;
+        ships.include({123456789,L"SHIP",4,5,30,12,31,125,70});
+        grouped.marine.accept(ships,c.place,t);
         grouped.satellites.accept({c.place,{{L"TEST 1",1,300,60,75},{L"TEST 2",2,400,120,45}},utcSeconds(),false},t);
         grouped.update(c,data,t+1000);
         CHECK(l.panels.size()==10 && l.strips.size()==5);
@@ -1130,9 +1232,15 @@ static int testGrid(){
                     CHECK(claim(bar.graph) && claim(bar.meter));
                     launches+=bar.launch;music+=bar.music;
                 }
-                CHECK(launches==1 && music==1 && (l.shows(Aircraft)||l.shows(Satellites)));
+                CHECK(launches==1 && music==1 && (l.shows(Aircraft)||l.shows(Satellites)||l.shows(Marine)));
                 CHECK(l.panels.size()<=size_t(dimensions.capacity()));
-                if(dimensions.capacity()>=6)CHECK(unique.size()==14 && l.shows(Aircraft) && l.shows(Satellites));
+                if(dimensions.capacity()>=6){
+                    // At six slots a promoted number can displace one of the six large-only views.
+                    size_t large=0;
+                    for(auto id:{SystemInfo,Weekly,Weather,Aircraft,Satellites,Marine})large+=l.shows(id);
+                    CHECK(large>=(dimensions.capacity()==6?5u:6u) && unique.size()==9+large);
+                    CHECK(l.shows(Aircraft) && l.shows(Satellites) && l.shows(Marine));
+                }
             }
             if(dimensions.capacity()==100)continue;
             CHECK(frame.resize(dimensions));
@@ -1198,6 +1306,8 @@ int main(int argc,char** argv){
     CHECK(testSatellites()==0);
     std::cout<<"SGP4 reference position, horizon, nearest ten, Starlink filtering, shared location and cache backoff passed."<<std::endl;
     CHECK(testFlightGrid()==0);
+    CHECK(testMarine()==0);
+    std::cout<<"Marine reports, distance, moving filter, synchronized details, visibility and backoff passed."<<std::endl;
     std::cout<<"Flight grid, nearest ten, locations, five-minute refresh and provider backoff passed."<<std::endl;
     CHECK(testWeeklyForecast()==0);
     std::cout<<"Seven-day forecast, hourly retries, cache expiry, restarts and weekly-only mode passed."<<std::endl;
@@ -1230,12 +1340,14 @@ int main(int argc,char** argv){
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && !restored.on(SystemInfo));
         custom.mask=defaults & ~bit(Weekly);
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && restored.mask==custom.mask);
-        custom.mask=defaults & ~(bit(Satellites)|bit(LocalDate));
+        custom.mask=defaults & ~(bit(Satellites)|bit(LocalDate)|bit(Marine));
+        custom.marineMap=false;custom.hideStationary=true;
         custom.place={L"Paris",48.85,2.35};custom.hideStarlink=true;custom.hideNorad=true;
         custom.aircraftMap=false;
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && restored.mask==custom.mask);
         CHECK(restored.place.name==L"Paris" && restored.hideStarlink && restored.hideNorad);
         CHECK(!restored.aircraftMap && restored.satelliteMap);
+        CHECK(!restored.on(Marine) && !restored.marineMap && restored.hideStationary);
         custom.aircraftMap=true;custom.satelliteMap=false;
         custom.mask=defaults & ~bit(Aircraft);
         custom.place={L"Berlin",52.52,13.405,L", DE"};
@@ -1540,6 +1652,16 @@ int main(int argc,char** argv){
         auto feed=fetchLaunches(true);
         CHECK(feed.ok && !feed.items.empty());
         std::cout<<"Development schedule parsed "<<feed.items.size()<<" dated launches."<<std::endl;
+    }
+    if(argc>1 && std::string(argv[1])=="--marine"){
+        auto live=fetchMarine({L"Long Beach",33.767,-118.193});
+        CHECK(live.ok && live.nearest.size()<=MarineGrid::limit && live.moving.size()<=MarineGrid::limit);
+        unsigned speeds=0,types=0,lengths=0;
+        for(auto& v:live.moving){
+            speeds+=v.speed>=0;types+=v.category()!=nullptr;lengths+=v.length>0;
+        }
+        std::cout<<"Long Beach: "<<live.nearest.size()<<" nearest vessels, "<<live.moving.size()
+                 <<" moving. Moving reports with speed/type/length: "<<speeds<<"/"<<types<<"/"<<lengths<<std::endl;
     }
     if(argc>1 && std::string(argv[1])=="--aircraft"){
         auto live=fetchAircraft(Config{}.place);

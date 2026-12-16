@@ -84,6 +84,7 @@ bool loadConfig(const wstring& path, Config& c){
     if(savedCount<=LocalDate && (c.on(Clock)||c.on(Uptime)))c.mask|=bit(LocalDate);
     if(savedCount<=Temperatures && (c.on(Cpu)||c.on(Gpu)||c.on(Disk)))c.mask|=bit(Temperatures)|bit(Fans);
     if(savedCount<=Adapter && (c.on(Rx)||c.on(Tx)))c.mask|=bit(Adapter);
+    if(savedCount<=Marine && c.on(Aircraft))c.mask|=bit(Marine);
     flag("publicIp",c.publicIp);
     c.color=integer("primaryBGR",c.color,0,0xffffff);
     c.brightness=integer("brightness",100,20,100);
@@ -108,6 +109,8 @@ bool loadConfig(const wstring& path, Config& c){
     flag("hideNorad",c.hideNorad);
     flag("aircraftMap",c.aircraftMap);
     flag("satelliteMap",c.satelliteMap);
+    flag("marineMap",c.marineMap);
+    flag("hideStationary",c.hideStationary);
     // The original top-level weather location is now shared by all four
     // readings. Fall back to an older tracker location if it was missing.
     auto p=location(obj);
@@ -143,6 +146,8 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["hideNorad"]=Json(c.hideNorad);
     obj["aircraftMap"]=Json(c.aircraftMap);
     obj["satelliteMap"]=Json(c.satelliteMap);
+    obj["marineMap"]=Json(c.marineMap);
+    obj["hideStationary"]=Json(c.hideStationary);
     return saveObject(path,obj);
 }
 
@@ -261,7 +266,8 @@ bool WeatherCache::load(const wstring& path,const Place& place,Tick utc){
 // to send a location to a different service.
 static string download(const wchar_t* host,const wstring& path,bool schedule=false,unsigned* retrySeconds=nullptr){
     const bool orbit=!wcscmp(host,L"celestrak.org");
-    const size_t limit=orbit?8*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
+    const bool marine=!wcscmp(host,L"ais.openwaters.io");
+    const size_t limit=orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
     Handle session(WinHttpOpen(L"EvangelionHUD/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
@@ -353,6 +359,76 @@ AircraftFeed fetchAircraft(Place center){
     auto feed=parseAircraft(download(L"api.adsb.lol",path,false,&delay));
     feed.retrySeconds=delay;
     return feed;
+}
+MarineFeed parseMarine(const string& body,const Place& center,Tick utc){
+    Json root;
+    if(!center.valid() || !picojson::parse(root,body).empty() || !root.is<picojson::object>() ||
+       str(root,"type")!=L"FeatureCollection" || !root.get("features").is<picojson::array>())return {};
+    MarineFeed result;
+    result.ok=true;
+    for(const auto& feature:root.get("features").get<picojson::array>()){
+        if(!feature.is<picojson::object>())continue;
+        const auto& props=feature.get("properties");
+        const auto& geom=feature.get("geometry");
+        // Accept only the source whose credited app display terms we use.
+        if(!props.is<picojson::object>() || str(props,"source")!=L"aishub" || str(props,"kind")!=L"vessel" ||
+           !geom.is<picojson::object>() || str(geom,"type")!=L"Point" ||
+           !geom.get("coordinates").is<picojson::array>())continue;
+        const auto& xy=geom.get("coordinates").get<picojson::array>();
+        if(xy.size()<2 || !xy[0].is<double>() || !xy[1].is<double>())continue;
+        double lon=xy[0].get<double>(),lat=xy[1].get<double>();
+        if(!(std::abs(lat)<=90 && std::abs(lon)<=180))continue;
+        auto id=num(props,"mmsi",0);
+        if(id<1 || id>999999999 || std::floor(id)!=id)continue;
+        auto seen=parseLaunchTime(str(props,"seen"));
+        if(!seen || seen>utc+60 || seen+15*60<utc)continue;
+        Vessel ship;
+        ship.mmsi=unsigned(id);
+        ship.miles=distanceMiles(center.lat,center.lon,lat,lon);
+        if(ship.miles>MarineGrid::radius)continue;
+        constexpr double rad=3.14159265358979323846/180;
+        double phi=center.lat*rad,d=(lon-center.lon)*rad,t=lat*rad;
+        ship.bearing=std::atan2(std::sin(d)*std::cos(t),
+              std::cos(phi)*std::sin(t)-std::sin(phi)*std::cos(t)*std::cos(d))/rad;
+        if(ship.bearing<0)ship.bearing+=360;
+        for(auto key:{"name","callsign"}){
+            ship.call=str(props,key).substr(0,40);
+            for(auto& ch:ship.call)if(ch<32)ch=L' ';
+            auto first=ship.call.find_first_not_of(L" @");
+            if(first!=wstring::npos){
+                ship.call=ship.call.substr(first,ship.call.find_last_not_of(L" @")-first+1);
+                break;
+            }
+            ship.call.clear();
+        }
+        if(ship.call.empty())ship.call=format(L"%09u",ship.mmsi);
+        auto speed=num(props,"sog",-1),course=num(props,"cog",-1),heading=num(props,"heading",-1);
+        if(speed>=0 && speed<102.3)ship.speed=speed;
+        if(course>=0 && course<360)ship.track=course;
+        if(heading>=0 && heading<360)ship.heading=heading;
+        auto length=num(props,"length",0),type=num(props,"type",0),nav=num(props,"nav_status",-1);
+        if(length>=1 && length<=1022)ship.length=int(std::round(length));
+        if(type>=1 && type<=99 && std::floor(type)==type)ship.type=int(type);
+        ship.stationary=nav==1 || nav==5 || nav==6 || (ship.speed>=0 && ship.speed<1);
+        result.include(ship);
+    }
+    return result;
+}
+MarineFeed fetchMarine(Place center){
+    MarineFeed all;
+    for(const auto& path:marineQueries(center)){
+        unsigned retry=0;
+        auto body=download(L"ais.openwaters.io",path,false,&retry);
+        if(body.empty()){MarineFeed failed;failed.retrySeconds=retry;return failed;}
+        auto part=parseMarine(body,center,utcSeconds());
+        if(!part.ok)return {};
+        if(!all.ok)all=std::move(part);
+        else{
+            for(auto& ship:part.nearest)all.include(ship);
+            for(auto& ship:part.moving)all.include(ship);
+        }
+    }
+    return all;
 }
 LaunchFeed parseLaunches(const string& body){
     Json root;

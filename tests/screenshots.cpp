@@ -162,6 +162,37 @@ bool captureFlightGrid(Model& m,const Config& config){
     m.arrange(config);
     return captureHud(m,config,L"docs/flight-grid.png");
 }
+bool captureMarine(){
+    // Synthetic reports only. Never save identities from a live harbor feed.
+    Config c;
+    c.place={L"Long Beach",33.767,-118.193};
+    Model m;
+    m.layout.meter=Cpu;m.layout.graph=Cpu;
+    m.sample[Cpu].shortName=L"CPU";m.sample[Cpu].unit=L"%";
+    m.sample[Cpu].value=38;m.sample[Cpu].digits=L"38";m.sample[Cpu].percent=true;
+    m.history[Cpu]={23,28,19,42,44,58,45,30,25,33,35,72,64,68,43,27,30,40,38,32,18,17,20,33,55,44,42,48,40,38};
+    MarineFeed feed;
+    feed.ok=true;
+    feed.nearest={
+        {1,L"WEST PIER",2.4,228,105,6.1,104,32,52},
+        {2,L"KELP",4.8,140,255,8.4,254,17,36},
+        {3,L"DAYBREAK",6.9,184,346,11.0,346,55,60},
+        {4,L"PACIFIC DAWN",8.3,222,138,14.2,136,218,70},
+        {5,L"ORCHID",9.5,126,115,9.3,116,82,30},
+        {6,L"BAY RUNNER",10.5,156,324,16.1,324,34,40},
+        {7,L"ASTRA",12.4,194,165,10.3,165,196,80},
+        {8,L"TRIDENT",13.2,246,120,12.3,120,141,70},
+        {9,L"BLUE HOUR",14.3,135,314,7.8,310,14,37},
+        {10,L"SUNSET",14.8,172,190,13.2,190,88,70}
+    };
+    auto now=GetTickCount64();
+    m.marine.select(c.place,false);
+    m.marine.accept(std::move(feed),c.place,now);
+    m.marine.index=3;
+    m.showMarine(now);
+    m.arrange(c,now);
+    return captureHud(m,c,L"docs/marine.png");
+}
 bool captureGrid(Model& m,Config config){
     config.columns=2;
     m.layout.grid=Grid{400,2,1};
@@ -207,6 +238,10 @@ int render(){
     s.satelliteStatus=L"Updates when the satellite grid is visible.";
     s.tab=5;s.build();
     ok&=capture(s,L"docs/satellite-settings.png");
+    s.marineStatus=L"Updates when marine traffic is visible.";
+    s.tab=6;s.build();
+    ok&=capture(s,L"docs/marine-settings.png");
+    ok&=captureMarine();
     config.hideStarlink=false;
     config.hideNorad=false;
     ok&=captureSatellites();

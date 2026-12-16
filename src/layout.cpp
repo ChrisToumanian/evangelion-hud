@@ -67,13 +67,25 @@ void Model::details(Panel& p,const Config& c) const {
 }
 
 void Model::arrange(const Config& c,Tick now){
-    auto flightReadings=[&](Panel& p){
-        if(air.status(now) || air.index>=air.feed.planes.size())return;
-        const auto& plane=air.feed.planes[air.index];
-        // The highlighted marker, call sign and this column all describe one report.
+    // Keep the column, highlighted marker and name on a single report.
+    auto trafficReadings=[&](Panel& p){
         auto row=[&](const wchar_t* title,wstring value,const wchar_t* unit){
             p.details.push_back({c.tr(title),std::move(value),unit});
         };
+        if(p.focus==Marine){
+            if(marine.status(now) || marine.index>=marine.ships().size())return;
+            const auto& ship=marine.ships()[marine.index];
+            if(ship.speed>=0)row(L"SPEED",format(L"%.1f",ship.speed),L"KT");
+            if(ship.track>=0)row(L"COURSE",format(L"%03d",int(std::round(ship.track))%360),L"°");
+            else if(ship.heading>=0)row(L"HEADING",format(L"%03d",int(std::round(ship.heading))%360),L"°");
+            if(ship.length>0)row(L"LENGTH",std::to_wstring(ship.length),L"m");
+            if(auto category=ship.category())row(L"VESSEL TYPE",c.tr(category),L"");
+            else if(ship.type)row(L"AIS TYPE",std::to_wstring(ship.type),L"");
+            if(!p.details.empty())p.side.clear();
+            return;
+        }
+        if(p.focus!=Aircraft || air.status(now) || air.index>=air.feed.planes.size())return;
+        const auto& plane=air.feed.planes[air.index];
         if(plane.altitudeFt)row(L"ALTITUDE",std::to_wstring(*plane.altitudeFt),L"FT");
         if(plane.groundSpeedKt)row(L"GND SPEED",std::to_wstring(*plane.groundSpeedKt),L"KT");
         if(plane.verticalFpm){
@@ -89,7 +101,7 @@ void Model::arrange(const Config& c,Tick now){
     cells.clear();bars.clear();
     layout.details.clear();
     if(grid.capacity()<=1){
-        if(layout.focus==Aircraft)flightReadings(layout);
+        trafficReadings(layout);
         layout.grid.stacks.strips=0;
         layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
         layout.companions.clear();layout.cycleSlot=0;
@@ -100,7 +112,7 @@ void Model::arrange(const Config& c,Tick now){
         if(id==Count || !c.on(id) || (used&bit(id)))return false;
         if(id==SystemInfo)return !sample.info.rows.empty();
         if(id==Weekly)return !sample.week.empty();
-        return id==Aircraft || id==Satellites || !sample[id].digits.empty();
+        return id==Aircraft || id==Satellites || id==Marine || !sample[id].digits.empty();
     };
     auto promote=[&](Metric id){
         if(int(cells.size())==grid.capacity() || !available(id))return;
@@ -117,7 +129,7 @@ void Model::arrange(const Config& c,Tick now){
             // Prefer a number that can move to a side column. Keep large-only
             // instruments on screen when the grid can accommodate them.
             auto rank=[](Metric id){
-                if(id==Aircraft || id==Satellites)return 2;
+                if(id==Aircraft || id==Satellites || id==Marine)return 2;
                 return id==SystemInfo || id==Weather || id==Weekly?1:0;
             };
             size_t best=layout.cycleSlot%sources.size();
@@ -132,7 +144,7 @@ void Model::arrange(const Config& c,Tick now){
     }
     for(auto id:sources)promote(id);
     promote(layout.focus);
-    for(auto id:{Aircraft,Satellites,SystemInfo,Weekly,Weather})promote(id);
+    for(auto id:{Aircraft,Satellites,Marine,SystemInfo,Weekly,Weather})promote(id);
     constexpr Metric compact[]{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle};
     for(auto id:compact)promote(id);
     sources.clear();
@@ -193,8 +205,8 @@ void Model::arrange(const Config& c,Tick now){
         bar.innerRight=col<grid.columns-1;
     }
     bars.swap(placedBars);
-    // Reserve the flight column before distributing unrelated system readings.
-    for(auto& p:cells)if(p.focus==Aircraft)flightReadings(p);
+    // Reserve traffic columns before distributing unrelated system readings.
+    for(auto& p:cells)trafficReadings(p);
     // Refill only vacated side slots when a reading changes roles.
     auto& companions=layout.companions;
     companions.resize(cells.size());
@@ -220,7 +232,7 @@ void Model::arrange(const Config& c,Tick now){
     for(size_t i=0;i<cells.size();++i){
         auto& p=cells[layout.order[i]];
         p.compact=true;
-        if(grid.capacity()>2 && p.focus!=Aircraft)details(p,c);
+        if(grid.capacity()>2 && p.focus!=Aircraft && p.focus!=Marine)details(p,c);
         p.flip=layout.flip!=bool(i%2);
         if(c.shuffle && layout.reversed[i])p.flip=!p.flip;
         int x=int(i)%grid.columns;
@@ -316,6 +328,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     }
     if(c.on(Aircraft))pool.push_back(Aircraft);
     if(c.on(Satellites))pool.push_back(Satellites);
+    if(c.on(Marine))pool.push_back(Marine);
     if(!c.graph) live.clear();
     if(!c.meter) percent.clear();
     if(!contains(pool,focus)) {
@@ -452,6 +465,12 @@ void Model::showAircraft(Tick now){
     air.advance(now,true);
 }
 
+void Model::showMarine(Tick now){
+    layout.focus=Marine;
+    layout.focusAt=now+layout.delay(6);
+    marine.advance(now,true);
+}
+
 void Model::showSatellites(Tick now){
     layout.focus=Satellites;
     layout.focusAt=now+layout.delay(6);
@@ -461,6 +480,8 @@ void Model::showSatellites(Tick now){
 
 bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
     const bool wasAircraft=layout.shows(Aircraft);
+    const bool wasMarine=layout.shows(Marine);
+    marine.select(c.place,c.hideStationary);
     air.select(c.place);
     satellites.select(c.place,c.hideStarlink,c.hideNorad);
     if(layout.shows(Satellites))satellites.advance(now);
@@ -535,13 +556,15 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     const bool enabled=sample.info.rows.empty()&&!input.info.rows.empty();
     sample=std::move(input);
     bool moved=layout.update(c,sample,now,next);
-    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites){
+    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites && layout.focus!=Marine){
         showSystemInfo(now);
         moved=true;
     }
     if(wasAircraft)air.advance(now,false);
+    if(wasMarine)marine.advance(now,false);
     arrange(c,now);
     if(!wasAircraft && layout.shows(Aircraft))air.advance(now,true);
+    if(!wasMarine && layout.shows(Marine))marine.advance(now,true);
     if(!layout.shows(SystemInfo) || entering || sample.info.rows.size()<=SystemSummary::visible){
         firstRow=0;
         nextRowAt=now+4000;

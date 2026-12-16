@@ -15,7 +15,7 @@ namespace hud {
 constexpr wchar_t hostName[]=L"EvangelionHUD.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,CornerFirst=20 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -94,6 +94,8 @@ struct App {
     bool discardAddress=false;
     std::future<AircraftFeed> aircraftTask;
     Place aircraftRequest;
+    std::future<MarineFeed> marineTask;
+    Place marineRequest;
     LaunchTracker tracker;
     std::future<LaunchFeed> launchTask;
     bool scrolling=false,rollingRows=false;
@@ -445,6 +447,22 @@ struct App {
                 message=config.tr(L"Updates when the flight grid is visible.");
             if(settings.aircraftStatus!=message){settings.aircraftStatus=message;settings.sync();}
         }
+        auto& sea=model.marine;
+        sea.select(config.place,config.hideStationary);
+        if(ready(marineTask))sea.accept(marineTask.get(),marineRequest,now);
+        if(config.on(Marine)){
+            const bool showing=!hidden && model.layout.shows(Marine);
+            if(!marineTask.valid() && sea.due(now,showing)){
+                marineRequest=sea.center;
+                marineTask=std::async(std::launch::async,fetchMarine,marineRequest);
+            }
+            auto status=sea.status(now);
+            wstring message=status?config.tr(status):format(config.tr(L"%u vessels  ·  %02d:%02d"),
+                              unsigned(sea.ships().size()),sea.stamp.wHour,sea.stamp.wMinute);
+            if(!showing && now>=sea.refreshAt && now>=sea.blockedUntil)
+                message=config.tr(L"Updates when marine traffic is visible.");
+            if(settings.marineStatus!=message){settings.marineStatus=message;settings.sync();}
+        }
         auto& sat=model.satellites;
         const auto utc=utcSeconds();
         sat.select(config.place,config.hideStarlink,config.hideNorad);
@@ -492,6 +510,8 @@ struct App {
         if(config.on(Satellites) && (!(activeMask&bit(Satellites)) ||
            model.satellites.sky.hideStarlink!=config.hideStarlink || model.satellites.sky.hideNorad!=config.hideNorad))
             model.showSatellites(GetTickCount64());
+        if(config.on(Marine) && (!(activeMask&bit(Marine)) || model.marine.hideStationary!=config.hideStationary))
+            model.showMarine(GetTickCount64());
         web(true);place();update();
         if(!hidden&&(activeMask!=config.mask || activeMusic!=config.nowPlaying))worker.request(config,displayId);
         activeMask=config.mask;activeMusic=config.nowPlaying;
@@ -520,6 +540,7 @@ struct App {
         if(config.on(Weekly)&&!model.sample.week.empty())
             AppendMenuW(m,MF_STRING,ShowWeek,config.tr(names[Weekly]));
         if(config.on(Satellites))AppendMenuW(m,MF_STRING,ShowSat,config.tr(names[Satellites]));
+        if(config.on(Marine))AppendMenuW(m,MF_STRING,ShowMarine,config.tr(names[Marine]));
         if(config.on(Aircraft))AppendMenuW(m,MF_STRING,ShowAir,config.tr(names[Aircraft]));
         AppendMenuW(m,MF_STRING,Hide,config.tr(hidden?L"S&how HUD":L"H&ide HUD"));
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
@@ -544,6 +565,7 @@ struct App {
             credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n";
             credits+=L"CelesTrak  ·  celestrak.org  ·  SGP4  ·  github.com/aholinch/sgp4\n";
             credits+=config.tr(L"Public IP");credits+=L"  ·  ipify.org\n";
+            credits+=L"Open Waters AIS  ·  openwaters.io/ais/  ·  Data: AISHub contributors  ·  www.aishub.net\n";
             credits+=L"adsb.lol  ·  ODbL 1.0  ·  opendatacommons.org/licenses/odbl/1-0/\n\n";
             if(res){
                 auto p=static_cast<const char*>(LockResource(LoadResource(module,res)));
@@ -556,15 +578,16 @@ struct App {
         }else if(cmd==Hold){
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
-        }else if(cmd==ShowInfo||cmd==ShowWeek||cmd==ShowAir||cmd==ShowSat){
+        }else if(cmd==ShowInfo||cmd==ShowWeek||cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine){
             if(hidden)showHud();
-            if(cmd==ShowSat)model.showSatellites(GetTickCount64());
+            if(cmd==ShowMarine)model.showMarine(GetTickCount64());
+            else if(cmd==ShowSat)model.showSatellites(GetTickCount64());
             else if(cmd==ShowAir){
                 model.showAircraft(GetTickCount64());
             }else if(cmd==ShowWeek)model.showWeekly(GetTickCount64());
             else model.showSystemInfo(GetTickCount64());
             model.arrange(config);
-            if(cmd==ShowAir||cmd==ShowSat)web();
+            if(cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine)web();
             draw(true);
         }else if(cmd==Next)update(false,true);
         else if(cmd){
@@ -665,7 +688,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
 
-static int run(HINSTANCE module,bool settings,bool showSatellites){
+static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarine){
     App a;
     a.settings.startup=StartupShortcut::currentUser();
     a.path=settingsPath(false);
@@ -686,7 +709,8 @@ static int run(HINSTANCE module,bool settings,bool showSatellites){
     wc.lpszClassName=hudName;wc.lpfnWndProc=hudProc;
     if(!RegisterClassW(&wc))return 1;
     if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"Evangelion HUD tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
-    if(showSatellites && a.config.on(Satellites))a.model.showSatellites(GetTickCount64());
+    if(showMarine && a.config.on(Marine))a.model.showMarine(GetTickCount64());
+    else if(showSatellites && a.config.on(Satellites))a.model.showSatellites(GetTickCount64());
     a.place();
     if(!a.hud)return 1;
     a.activeMask=a.config.mask;a.activeMusic=a.config.nowPlaying;
@@ -716,7 +740,7 @@ int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
     Gdiplus::GdiplusStartupInput in;
     ULONG_PTR token{};
     if(Gdiplus::GdiplusStartup(&token,&in,nullptr)!=Gdiplus::Ok)return 1;
-    int code=hud::run(module,wcsstr(args,L"--settings")!=nullptr,wcsstr(args,L"--satellites")!=nullptr);
+    int code=hud::run(module,wcsstr(args,L"--settings")!=nullptr,wcsstr(args,L"--satellites")!=nullptr,wcsstr(args,L"--marine")!=nullptr);
     Gdiplus::GdiplusShutdown(token);
     if(single)CloseHandle(single);
     return code;

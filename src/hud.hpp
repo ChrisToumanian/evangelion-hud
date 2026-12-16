@@ -27,7 +27,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
     return buf;
 }
 
-enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Count };
+enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count };
 constexpr unsigned bit(Metric m) { return 1u << m; }
 constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
@@ -40,7 +40,7 @@ constexpr int defaultSwitchSeconds=20;
 constexpr int launchRadii[]{100,250,500,750,1000,2000};
 constexpr const wchar_t* names[Count]{
     L"CPU load", L"Memory", L"Local drives", L"Download", L"Upload", L"GPU load",
-    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid", L"Satellite grid", L"Date", L"PC temperatures", L"Fan speeds", L"Network adapter"
+    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid", L"Satellite grid", L"Date", L"PC temperatures", L"Fan speeds", L"Network adapter", L"Marine traffic"
 };
 constexpr const wchar_t* corners[]{L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
 
@@ -81,6 +81,7 @@ struct Config {
     Place place{L"Tokyo",35.6895,139.6917};
     bool hideStarlink=false,hideNorad=false;
     bool aircraftMap=true,satelliteMap=true;
+    bool marineMap=true,hideStationary=false;
     bool publicIp=true;
     bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return (mask & bit(m))!=0; }
@@ -155,6 +156,41 @@ struct FlightGrid {
     void advance(Tick now,bool entering);
     const wchar_t* status(Tick now) const;
 };
+
+struct Vessel {
+    unsigned mmsi=0;
+    wstring call;
+    double miles=0,bearing=0,track=-1,speed=-1,heading=-1;
+    int length=0,type=0;
+    bool stationary=false;
+    const wchar_t* category() const;
+};
+struct MarineFeed {
+    vector<Vessel> nearest,moving;
+    bool ok=false;
+    unsigned retrySeconds=0;
+    void include(const Vessel& ship);
+};
+struct MarineGrid {
+    static constexpr int radius=50;
+    static constexpr size_t limit=10;
+    static constexpr Tick interval=300000,highlight=4000;
+    Place center;
+    MarineFeed feed;
+    bool hideStationary=false;
+    SYSTEMTIME stamp{};
+    Tick refreshAt=0,blockedUntil=0,rotateAt=0;
+    size_t index=0;
+    const vector<Vessel>& ships() const {return hideStationary?feed.moving:feed.nearest;}
+    void select(const Place& p,bool movingOnly);
+    bool due(Tick now,bool visible) const;
+    void accept(MarineFeed result,const Place& request,Tick now);
+    void advance(Tick now,bool entering);
+    const wchar_t* status(Tick now) const;
+};
+vector<wstring> marineQueries(const Place& center);
+MarineFeed parseMarine(const std::string& body,const Place& center,Tick utc);
+MarineFeed fetchMarine(Place center);
 
 struct Satellite {
     wstring name;
@@ -412,6 +448,7 @@ struct Model {
     std::deque<float> levels;
     FlightGrid air;
     SatelliteGrid satellites;
+    MarineGrid marine;
     Tick driveAt=0;
     static constexpr Tick driveInterval=5000;
     wstring driveId;
@@ -422,6 +459,7 @@ struct Model {
     void showSystemInfo(Tick now);
     void showWeekly(Tick now);
     void showAircraft(Tick now);
+    void showMarine(Tick now);
     void showSatellites(Tick now);
     void arrange(const Config& c,Tick now=GetTickCount64());
     void details(Panel& panel,const Config& c) const;
@@ -438,7 +476,7 @@ struct MapLayer {
     bool prepare(const Place& place,int miles,int cell,bool satellite);
 };
 struct Surface {
-    MapLayer airMap,satMap;
+    MapLayer airMap,satMap,seaMap;
     struct Part { unsigned delayMs; RECT area; bool moving=false; };
     // Keep lightweight identities, independent of live values and artwork.
     struct Slot {
@@ -500,7 +538,7 @@ struct Settings {
     Config* cfg=nullptr;
     StartupShortcut startup;
     bool runAtStartup=false;
-    wstring status,launchStatus,aircraftStatus,satelliteStatus;
+    wstring status,launchStatus,aircraftStatus,satelliteStatus,marineStatus;
     SYSTEMTIME forecastTime{};
     PlaceSearch lookup;
     int tab=0, dpi=96;

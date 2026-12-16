@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include <commdlg.h>
+#include <shellapi.h>
 #include <commctrl.h>
 #include <dwmapi.h>
 
@@ -7,10 +8,10 @@ namespace hud {
 namespace {
 constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),muted=RGB(176,182,191);
 enum Control {
-    Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
+    Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MetricStart=400
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, MetricStart=400
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -178,12 +179,13 @@ void Settings::build(){
         for(const auto& p:lookup.results)populate(cities,p.name+p.region);
         choose(cities,0);
     };
-    button(Appearance,tr(L"Appearance"),6,16,88);
-    button(Readings,tr(L"Readings"),94,16,75);
-    button(LocationTab,tr(L"Location"),169,16,68);
-    button(LaunchTab,tr(L"Launches"),237,16,78);
-    button(AircraftTab,tr(L"Aircraft"),315,16,62);
-    button(SatelliteTab,tr(L"Satellites"),377,16,77);
+    button(Appearance,tr(L"Appearance"),6,16,78);
+    button(Readings,tr(L"Readings"),84,16,64);
+    button(LocationTab,tr(L"Location"),148,16,62);
+    button(LaunchTab,tr(L"Launches"),210,16,65);
+    button(AircraftTab,tr(L"Aircraft"),275,16,54);
+    button(SatelliteTab,tr(L"Satellites"),329,16,67);
+    button(MarineTab,tr(L"Marine"),396,16,58);
     if(tab==0){
         text(tr(L"Primary color"),20,58,155);
         button(ColorPick,tr(L"Choose color"),20,78,134,36);
@@ -243,7 +245,7 @@ void Settings::build(){
         button(Startup,tr(L"Run at startup"),20,452,420,32);
     }else if(tab==1){
         auto option=[&](int id,const wchar_t* key,int col,int row){
-            button(id,tr(key),20+215*col,60+31*row,205,28);
+            button(id,tr(key),20+215*col,59+29*row,205,27);
         };
         auto reading=[&](Metric id,int col,int row){
             option(MetricStart+id,names[id],col,row);
@@ -259,25 +261,32 @@ void Settings::build(){
         reading(Adapter,0,11);option(PublicIp,L"Public IP",1,11);
         option(Meter,L"Segment meter",0,12);
         option(Graph,L"History graph",1,12);
+        reading(Marine,0,13);option(HideStationary,L"Hide stationary vessels",1,13);
         text(L"",20,464,426,22,Warning);
     }else if(tab==2){
         text(tr(L"Current location"),20,65,155);
         text(L"",178,65,262,22,Selected);
-        text(tr(L"Weather, launches, aircraft and satellites use this location."),20,90,420,40);
+        text(tr(L"Weather, launches, aircraft, satellites and vessels share this location."),20,90,420,40);
         text(tr(L"Find a city or postal code"),20,132,420);
         locationSearch(156);
         text(L"",20,233,420,46,Status);
         button(MetricStart+Weather,tr(L"Show local weather"),20,282,420,34);
         button(MetricStart+Weekly,tr(names[Weekly]),20,323,420,34);
-        text(tr(L"Open-Meteo receives searches and forecast coordinates. The flight grid sends coordinates to adsb.lol. Launch and satellite distances are calculated on this PC."),20,378,420,110);
-    }else if(tab==4 || tab==5){
-        Metric id=tab==4?Aircraft:Satellites;
+        text(tr(L"Open-Meteo receives searches and weather coordinates, adsb.lol receives flight coordinates and Open Waters receives the marine search area. Launch and satellite distances stay local."),20,378,420,110);
+    }else if(tab==4 || tab==5 || tab==6){
+        Metric id=tab==4?Aircraft:tab==5?Satellites:Marine;
         button(MetricStart+id,tr(names[id]),20,65,420,34);
         text(tr(L"Current location"),20,118,155);
         text(L"",178,118,262,22,Selected);
         button(ChangeLocation,tr(L"Change location"),20,148,420,34);
-        text(L"",20,tab==5?306:246,420,38,Status);
-        if(tab==5){
+        text(L"",20,tab==5?306:tab==6?270:246,420,38,Status);
+        if(tab==6){
+            button(HideStationary,tr(L"Hide stationary vessels"),20,190,420,34);
+            button(MarineMap,tr(L"City and coastline map"),20,230,420,34);
+            text(tr(L"Up to 10 vessels within 50 miles. Refreshes every five minutes while visible."),20,310,420,54);
+            text(tr(L"Open Waters AIS receives the search area. For personal, noncommercial display only."),20,368,420,63);
+            button(MarineCredit,L"Data: AISHub contributors   ·   www.aishub.net ↗",20,438,420,34);
+        }else if(tab==5){
             button(HideStarlink,tr(L"Hide Starlink"),20,190,420,34);
             button(HideNorad,tr(L"Hide NORAD-only satellites"),20,230,420,34);
             button(SatelliteMap,tr(L"Ground map with cities"),20,270,420,34);
@@ -334,6 +343,8 @@ bool Settings::checked(int id)const{
     case HideNorad:return cfg->hideNorad;
     case AirMap:return cfg->aircraftMap;
     case SatelliteMap:return cfg->satelliteMap;
+    case MarineMap:return cfg->marineMap;
+    case HideStationary:return cfg->hideStationary;
     case TrackLaunches:return cfg->launches;
     case SpaceXOnly:return cfg->spaceXOnly;
     case HideEmpty:return cfg->hideEmptyLaunches;
@@ -361,6 +372,7 @@ void Settings::sync(){
     wstring message;
     if(tab==2 && lookup.searching)message=cfg->tr(L"Looking up cities…");
     else if(tab==2 && !lookup.notice.empty())message=cfg->tr(lookup.notice);
+    else if(tab==6)message=cfg->on(Marine)?marineStatus:cfg->tr(L"Tracker off.");
     else if(tab==5)message=cfg->on(Satellites)?satelliteStatus:cfg->tr(L"Tracker off.");
     else if(tab==4)message=cfg->on(Aircraft)?aircraftStatus:cfg->tr(L"Tracker off.");
     else if(tab==3)message=cfg->launches?launchStatus:cfg->tr(L"Tracker off.");
@@ -393,7 +405,7 @@ void Settings::action(int id,int code){
     if(id==ChangeLocation && code==BN_CLICKED){
         tab=2;build();SetFocus(GetDlgItem(window,City));return;
     }
-    if(id>=Appearance&&id<=SatelliteTab&&code==BN_CLICKED){
+    if(id>=Appearance&&id<=MarineTab&&code==BN_CLICKED){
         tab=id-Appearance;build();SetFocus(GetDlgItem(window,id));return;
     }
     if(code==CBN_SELCHANGE){
@@ -456,6 +468,9 @@ void Settings::action(int id,int code){
         case HideNorad:cfg->hideNorad=!cfg->hideNorad;break;
         case AirMap:cfg->aircraftMap=!cfg->aircraftMap;break;
         case SatelliteMap:cfg->satelliteMap=!cfg->satelliteMap;break;
+        case MarineMap:cfg->marineMap=!cfg->marineMap;break;
+        case HideStationary:cfg->hideStationary=!cfg->hideStationary;break;
+        case MarineCredit:ShellExecuteW(window,L"open",L"https://www.aishub.net/",nullptr,nullptr,SW_SHOWNORMAL);return;
         case TrackLaunches:cfg->launches=!cfg->launches;break;
         case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
         case HideEmpty:cfg->hideEmptyLaunches=!cfg->hideEmptyLaunches;break;
@@ -480,9 +495,9 @@ void Settings::action(int id,int code){
 void Settings::paintItem(const DRAWITEMSTRUCT& item){
     auto dc=item.hDC;auto r=item.rcItem;
     int id=item.CtlID;
-    bool tabButton=id>=Appearance&&id<=SatelliteTab,active=tabButton&&id==Appearance+tab;
+    bool tabButton=id>=Appearance&&id<=MarineTab,active=tabButton&&id==Appearance+tab;
     if(id==UnitC||id==UnitF)active=checked(id);
-    bool toggle=(id>=HideStarlink&&id<=SatelliteMap)||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
+    bool toggle=(id>=HideStarlink&&id<=HideStationary)||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

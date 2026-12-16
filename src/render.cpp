@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include <objidl.h>
+#include <type_traits>
 #include <gdiplus.h>
 
 namespace hud {
@@ -218,7 +219,7 @@ struct Painter {
         // put as the highlight rotates. Keep the compass and legends clear.
         const float cx=94,cy=satellite?78.f:84.f,half=satellite?47.f:54.f;
         vector<RectF> busy={{7,29,13,30},{130,29,51,18},{133,cy+half-15,48,16},{cx-8,cy-8,16,16}};
-        if(satellite && model.satellites.sky.cached)busy.emplace_back(7,109,45,16);
+        if(satellite && (&map==&surface.seaMap || model.satellites.sky.cached))busy.emplace_back(7,109,45,16);
         for(size_t i=0;i<count;++i)busy.emplace_back(points[i].X-10,points[i].Y-10,20,20);
         auto clear=[&](const RectF& r){
             if(r.X<9 || r.Y<cy-half+1 || r.GetRight()>179 || r.GetBottom()>cy+half-1)return false;
@@ -256,30 +257,32 @@ struct Painter {
             if(placed==4)break;
         }
     }
-    void flightGrid(){
-        const auto& grid=model.air;
-        const auto& planes=grid.feed.planes;
+    template<class GridType,class Target>
+    void trafficGrid(const GridType& grid,const vector<Target>& contacts){
+        constexpr bool marine=std::is_same_v<Target,Vessel>;
+        constexpr float chip=marine?109.f:91.f;
         const auto* mono=L"Consolas";
-        polygon({{7,7},{91,7},{83,25},{7,25}},line);
+        polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
         bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
-        label(config.tr(L"AIR TRAFFIC"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        label(config.place.name,91,16,89,12.6f,ice,true,L"Segoe UI",true);
-        constexpr float cx=94,cy=84,extent=48;
+        label(config.tr(marine?L"MARINE TRAFFIC":L"AIR TRAFFIC"),11,16,chip-20,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        label(config.place.name,chip,16,180-chip,12.6f,ice,true,L"Segoe UI",true);
+        constexpr float cx=94,cy=marine?78.f:84.f,extent=marine?43.f:48.f;
         auto status=grid.status(GetTickCount64());
-        int range=FlightGrid::radius;
+        int range=GridType::radius;
         // Fit busy areas to the smallest range that still includes every marker.
-        if(!status && !planes.empty()){
-            for(int r:{2,5,10,15,20})if(planes.back().miles<=r){range=r;break;}
+        if(!status && !contacts.empty()){
+            for(int r:{2,5,10,15,20,25,35})if(r<range && contacts.back().miles<=r){range=r;break;}
         }
-        bool mapped=config.aircraftMap && backdrop(surface.airMap,range,false);
+        auto& map=marine?surface.seaMap:surface.airMap;
+        bool mapped=(marine?config.marineMap:config.aircraftMap) && backdrop(map,range,marine);
         for(int i=-4;i<=4;i++){
             Color guide=faded(ice,mapped?(i?38:89):(i?55:129));
-            float offset=i*19.2f;
-            stroke(cx+offset,30,cx+offset,137,guide,.7f);
+            float offset=i*extent*.4f;
+            stroke(cx+offset,30,cx+offset,marine?125.f:137.f,guide,.7f);
             if(std::abs(i)<=2)stroke(8,cy+offset,180,cy+offset,guide,.7f);
         }
         Pen ring(faded(ice,100),.7f);
-        for(float r:{19.2f,38.4f}){
+        for(float r:{extent*.4f,extent*.8f}){
             g.DrawEllipse(&ring,cx-r,cy-r,2*r,2*r);
             ring.SetDashStyle(DashStyleDash);
         }
@@ -287,27 +290,32 @@ struct Painter {
         stroke(12,43,12,55,ice);stroke(9,46,12,42,ice);stroke(12,42,15,46,ice);
         polygon({{cx,cy-4},{cx+4,cy},{cx,cy+4},{cx-4,cy}},mint);
         polygon({{cx,cy-2},{cx+2,cy},{cx,cy+2},{cx-2,cy}},Color(20,43,38));
-        stroke(8,140,180,140,faded(line,185));
+        const float divider=marine?128.f:140.f;
+        stroke(8,divider,180,divider,faded(line,185));
+        if constexpr(marine){
+            label(L"Data: AISHub contributors",9,154,119,9.7f,ice,false,L"Bahnschrift",true);
+            label(L"aishub.net",130,154,49,9.5f,ice,true,L"Bahnschrift",true);
+        }
         label(format(L"%d %ls",range,config.tr(L"MI")),132,36,47,10,ice,true,mono,true);
-        if(status||planes.empty()){
-            if(mapped)cityLabels(surface.airMap,false);
-            label(config.tr(status?status:L"No aircraft reported"),10,152,168,11.7f,ice,false,L"Segoe UI",true);
+        if(status||contacts.empty()){
+            if(mapped)cityLabels(map,marine);
+            label(config.tr(status?status:(marine?L"No recent vessels":L"No aircraft reported")),10,marine?138.f:152.f,168,11.7f,ice,false,L"Segoe UI",true);
             return;
         }
-        label(format(L"%02d:%02d",grid.stamp.wHour,grid.stamp.wMinute),137,130,42,10.4f,mint,true,mono);
-        const size_t selected=grid.index%planes.size();
-        std::array<PointF,FlightGrid::limit> points;
-        for(size_t i=0;i<planes.size();++i){
+        label(format(L"%02d:%02d",grid.stamp.wHour,grid.stamp.wMinute),137,marine?119.f:130.f,42,10.4f,mint,true,mono);
+        const size_t selected=grid.index%contacts.size();
+        std::array<PointF,GridType::limit> points;
+        for(size_t i=0;i<contacts.size();++i){
             constexpr double radians=3.14159265358979323846/180;
-            const float radius=float(planes[i].miles/range*extent);
-            points[i]={cx+radius*float(std::sin(planes[i].bearing*radians)),
-                       cy-radius*float(std::cos(planes[i].bearing*radians))};
+            const float radius=float(contacts[i].miles/range*extent);
+            points[i]={cx+radius*float(std::sin(contacts[i].bearing*radians)),
+                       cy-radius*float(std::cos(contacts[i].bearing*radians))};
         }
-        if(mapped)cityLabels(surface.airMap,false,points.data(),planes.size());
+        if(mapped)cityLabels(map,marine,points.data(),contacts.size());
         auto marker=[&](size_t i,bool active){
-            const auto& flight=planes[i];
+            const auto& contact=contacts[i];
             float nearest=1000;
-            for(size_t j=0;j<planes.size();++j)if(i!=j){
+            for(size_t j=0;j<contacts.size();++j)if(i!=j){
                 float dx=points[i].X-points[j].X,dy=points[i].Y-points[j].Y;
                 nearest=std::min(nearest,dx*dx+dy*dy);
             }
@@ -320,13 +328,24 @@ struct Painter {
                 Pen outline(ice,1.1f);
                 g.DrawEllipse(&outline,-8.f,-8.f,16.f,16.f);
             }
-            // Keep reported positions fixed even in a tight airport cluster.
+            // Keep reported positions fixed even in a tight cluster.
             if(!active && nearest<13*13)g.ScaleTransform(.7f,.7f);
-            if(flight.track<0 || (!active && nearest<6*6)){
+            double direction=contact.track;
+            if constexpr(marine){
+                if(contact.heading>=0 && (contact.stationary || direction<0))direction=contact.heading;
+            }
+            if(direction<0 || (!active && nearest<6*6)){
                 SolidBrush dot(tint);
                 g.FillEllipse(&dot,-2.7f,-2.7f,5.4f,5.4f);
+            }else if constexpr(marine){
+                g.RotateTransform(float(direction));
+                polygon({{0,-6.5f},{3,-2.f},{2.7f,5.f},{-2.7f,5.f},{-3,-2}},tint);
+                box(-1.8f,.4f,3.6f,1.8f,Color(18,39,53));
+                if(!contact.stationary && contact.speed>=1 && nearest>14*14){
+                    for(float side:{-1.f,1.f})stroke(side*2,6,side*4,9,faded(tint,145));
+                }
             }else{
-                g.RotateTransform(float(flight.track));
+                g.RotateTransform(float(direction));
                 if(nearest>14*14){
                     stroke(0,6.3f,0,9,faded(tint,167),1.1f);
                     stroke(0,10,0,12,faded(tint,115));
@@ -338,13 +357,19 @@ struct Painter {
             g.Restore(saved);
         };
         auto clip=g.Save();
-        g.SetClip(RectF(6,27,176,112));
-        for(size_t i=0;i<planes.size();i++)if(i!=selected)marker(i,false);
-        const auto& current=planes[selected];
+        g.SetClip(RectF(6,27,176,divider-28));
+        for(size_t i=0;i<contacts.size();i++)if(i!=selected)marker(i,false);
+        const auto& current=contacts[selected];
         marker(selected,true);
         g.Restore(clip);
+        if constexpr(marine){
+            label(format(L"%02u/%02u",unsigned(selected+1),unsigned(contacts.size())),9,119,40,10.4f,mint,false,mono);
+            label(current.call,9,138,108,12.6f,ice,false,L"Bahnschrift",true);
+            label(format(L"%.1f %ls",current.miles,config.tr(L"MI")),121,138,58,12,ice,true,mono,true);
+            return;
+        }
         polygon({{9,148},{14,152},{9,156}},ice);
-        label(format(L"%02u/%02u",unsigned(selected+1),unsigned(planes.size())),17,152,39,11.4f,ice,false,mono);
+        label(format(L"%02u/%02u",unsigned(selected+1),unsigned(contacts.size())),17,152,39,11.4f,ice,false,mono);
         label(current.call,60,152,61,13.2f,ice,false,mono,true);
         label(format(L"%.1f %ls",current.miles,config.tr(L"MI")),122,152,57,12.6f,ice,true,mono,true);
     }
@@ -469,8 +494,10 @@ struct Painter {
         if(l.focus==Satellites){
             satelliteGrid();g.Restore(saved);return;
         }
-        if(l.focus==Aircraft){
-            flightGrid();g.Restore(saved);return;
+        if(l.focus==Aircraft || l.focus==Marine){
+            if(l.focus==Marine)trafficGrid(model.marine,model.marine.ships());
+            else trafficGrid(model.air,model.air.feed.planes);
+            g.Restore(saved);return;
         }
         polygon({{7,7},{98,7},{90,25},{7,25}},line);
         bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
@@ -777,7 +804,8 @@ struct Painter {
             auto ink=model.sample[l.focus].lowSpace()?red:hot;
             label(detail.title,x,y+2,width,11,ink,false,L"Bahnschrift",true);
             float numberWidth=detail.unit.empty()?width:width-30;
-            label(detail.value,x,y+22,numberWidth,20,ink,false,L"Bahnschrift",true);
+            float size=l.focus==Marine && detail.value.size()>7?15.5f:20.f;
+            label(detail.value,x,y+22,numberWidth,size,ink,false,L"Bahnschrift",true);
             label(detail.unit,x+width-30,y+26,30,11,ice,true,L"Consolas",true);
             stroke(x,y+35,x+width,y+35,faded(ink,110));
             y+=42;
@@ -983,8 +1011,8 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
                 if(index)delay=80+(delay+index*137)%720;
                 add(delay,{a,y(start),b,y(end)});
             };
-            // Never pair a newly highlighted flight with the previous one's readings.
-            if(p.focus==Aircraft){
+            // Reveal the contact and its readings together.
+            if(p.focus==Aircraft || p.focus==Marine){
                 part(115,left,53,right,229);
                 left=right;
                 continue;

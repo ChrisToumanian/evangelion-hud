@@ -1,10 +1,10 @@
 # Evangelion HUD
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft, orbiting satellites and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -21,7 +21,7 @@ The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Wind
 1. Put `EvangelionHUD.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
 3. Find the **orange bars** in the Windows notification area near the clock. If the icon is hidden, open the up-arrow menu. Right-click the icon and choose **Settings**. You can also left-click the icon or launch the executable again.
-4. Choose your monitor and corner in **Appearance** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft and satellites.
+4. Choose your monitor and corner in **Appearance** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft, vessels and satellites.
 5. Changes take effect immediately and save automatically. **Done** closes Settings and leaves the HUD running.
 6. To exit, right-click the tray icon and choose **Quit**.
 
@@ -89,7 +89,7 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 ### Readings
 
-**Every reading except Battery starts on**, including Now playing, the flight grid, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. The satellite grid initially follows your previous Flight grid switch.
+**Every reading except Battery starts on**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
 **Hide the footer** by switching off **Date**, **Local clock** and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
 
@@ -104,6 +104,7 @@ Use **Readings → Rocket launches** to show or hide the launch strip. **Launche
 | Fan speeds | Measured RPM when available, or a labeled GPU fan setting in percent |
 | Now playing | Track title, artist, playback progress and recent output levels when available |
 | Flight grid | Up to ten aircraft within 25 miles, with altitude, ground speed, vertical speed and track for the highlighted aircraft |
+| Marine traffic | The nearest ten vessels reporting within 50 miles, with speed, course or heading, length and vessel type when available |
 | Satellite grid | Up to ten nearby satellites above the horizon, estimated distance, elevation and purpose, with optional Starlink and NORAD filters |
 | System info | A scrolling hardware and Windows summary in the large block |
 | Weather | Current conditions, daily low and high, and precipitation chance for your city |
@@ -169,7 +170,7 @@ The screenshot uses a fictional song. You can keep the strip in place with **Hol
 
 ### Weather
 
-Choose a city in **Settings → Location**. This selection also centers the aircraft, launch and satellite trackers. On upgrade, the HUD uses the previously saved weather city for all four. The default is **Tokyo, Japan** in **°C**. Use **Show local weather** for current conditions and **Weekly forecast** for a seven-day outlook. You can enable either one or both.
+Choose a city in **Settings → Location**. The same city centers the aircraft, vessel, launch and satellite trackers. The HUD keeps your saved weather city on upgrade. The default is **Tokyo, Japan** in **°C**. Use **Show local weather** for current conditions and **Weekly forecast** for a seven-day outlook. You can enable either one or both.
 
 | Current conditions | Weekly forecast |
 | :---: | :---: |
@@ -201,13 +202,28 @@ North is up. The green diamond marks the selected location. The HUD plots the **
 
 **City and coastline map** starts on. A thin blue line traces the coast and a pale tint marks the water. The HUD chooses up to four nearby city labels that fit around the aircraft, compass and scale. Turn off the switch in **Settings → Aircraft** for the plain grid.
 
-Both maps use an [offline atlas](third_party/maps/README.md) embedded in the EXE. Its 34,294 place names and two coastline detail levels add about 1.48 MB. The HUD caches the view around your selected location. Maps make no network requests. City labels use the names in the source data and coastlines are approximate.
+The aircraft, marine and satellite maps use an [offline atlas](third_party/maps/README.md) embedded in the EXE. Its 34,294 place names and two coastline detail levels add about 1.48 MB. The HUD caches the view around your selected location. Maps make no network requests. City labels use the names in the source data and coastlines are approximate.
 
 The blue ring starts on the nearest aircraft and moves about every three seconds. It visits the rest in random order before starting another round. The line under the plot shows the selected aircraft’s distance rank, call sign or registration when available, and distance in miles.
 
 The side column follows the blue ring. It shows **altitude** in feet, **ground speed** in knots, **vertical speed** in feet per minute and **track** in degrees clockwise from true north. Positive vertical speed means climbing and negative means descending. The HUD skips missing fields. It uses barometric altitude and vertical speed when available, with geometric values as a fallback. See the [readsb field definitions](https://github.com/wiedehopf/readsb/blob/dev/README-json.md) for the units in the feed.
 
 The green time is the snapshot time on your PC. Positions refresh **every five minutes while the grid is showing**. Switching to another instrument pauses requests. Returning within five minutes reuses the snapshot. Highlighting a flight does not contact the provider. These snapshots can miss traffic or lag actual positions. Use them for display only.
+
+### Marine traffic
+
+Right-click the tray icon and choose **Marine traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
+
+| Simulated traffic off Long Beach | Marine settings |
+| :---: | :---: |
+| ![Pacific Dawn selected near Long Beach with a speed of 14.2 knots, course of 138 degrees, length of 218 metres and cargo vessel type](docs/marine.png) | ![Marine controls for location, stationary vessels and the coastline map](docs/marine-settings.png) |
+
+Data: [AISHub contributors](https://www.aishub.net/) via [Open Waters AIS](https://openwaters.io/api/ais/) · [AISHub terms](https://www.aishub.net/terms)
+
+- Look below the map for the vessel’s name and distance. If the name is missing, the HUD uses its call sign or nine-digit maritime identity (MMSI).
+- The side column shows **speed over ground** in knots, **course** in degrees, **length** in metres and **vessel type** when available. Heading can substitute for missing course. Recognized types include tugs, fishing boats, cargo ships and tankers. Other reported types show their AIS code.
+- Under **Settings → Marine**, turn on **Hide stationary vessels** to see up to ten vessels reporting at least one knot, excluding those marked anchored, moored or aground. Switching filters reuses the same snapshot. **City and coastline map** toggles the offline background.
+- The green time shows when your PC received the snapshot. Reports can be up to 15 minutes old when fetched. The HUD refreshes every five minutes while the map is visible. Coverage varies and many small boats do not transmit AIS. Use this display for personal, noncommercial viewing only. Never rely on it for navigation.
 
 ### Satellite grid
 
@@ -267,13 +283,15 @@ The tracker requests up to 100 upcoming launches from [Launch Library 2](https:/
 
 The flight grid sends the shared location’s coordinates to [adsb.lol](https://www.adsb.lol/docs/open-data/api). It uses the public feed without an account or API key. Only the current snapshot is kept in memory. Selecting a different city can request a new snapshot immediately. Turn off **Flight grid** to stop requests.
 
+**Marine traffic** sends a rectangular search area around the shared location to [Open Waters AIS](https://openwaters.io/api/ais/). No account or API key is needed. The HUD filters AISHub reports by distance locally and keeps only the nearest results in memory. A new location can trigger a new request. Disable **Marine traffic** in **Readings** or **Marine** to stop requests.
+
 The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\EvangelionHUD.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
 
 ## Tray shortcuts
 
 | Command | Effect |
 | --- | --- |
-| **Settings** | Open Appearance, Readings, Location, Launches, Aircraft and Satellites |
+| **Settings** | Open Appearance, Readings, Location, Launches, Aircraft, Satellites and Marine |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Click through** | Change whether lit areas accept clicks |
 | **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |
@@ -281,6 +299,7 @@ The satellite grid requests the global active satellite catalog from [CelesTrak]
 | **System info** | Show the hardware summary immediately when enabled in Readings |
 | **Weekly forecast** | Show all seven days immediately when enabled and available |
 | **Flight grid** | Display nearby aircraft immediately when enabled |
+| **Marine traffic** | Display nearby vessels immediately when enabled |
 | **Satellite grid** | Show estimated satellite positions immediately when enabled |
 | **Next reading** | Advance the main instrument, including while held |
 | **Hide HUD** / **Show HUD** | Hide or restore the overlay without exiting |
@@ -303,12 +322,14 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, satellite positions and filtering, cache backoff, footer controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, vessel filtering and telemetry, satellite positions and filtering, cache backoff, footer controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --network ` | Check the active adapter and live public IP lookup without printing either address |
 | ` .\build\tests.exe --aircraft ` | After a test build, check the live Tokyo aircraft feed over HTTPS |
+| ` .\build\tests.exe --marine ` | Check the live Long Beach feed and count available vessel details without printing identifiers |
 | ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
-| ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated playback, aircraft, satellite and launch examples. Allow about 30 seconds for history |
+| ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated playback, aircraft, vessel, satellite and launch examples. Allow about 30 seconds for history |
+| ` .\dist\EvangelionHUD.exe --marine ` | Start on Marine traffic if enabled and the HUD is closed |
 | ` .\dist\EvangelionHUD.exe --satellites ` | Start on the satellite grid if enabled and the HUD is closed |
 | ` .\dist\EvangelionHUD.exe --settings ` | Launch directly into Settings |
 
@@ -321,8 +342,9 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 - [language.cpp](src/language.cpp) embeds the translations and checks their formatting arguments at compile time. Switching languages works offline.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds. [system.cpp](src/system.cpp) queries Windows and display details locally. The worker caches those details for a minute and refreshes them when you change monitors or display mode.
 - [cooling.cpp](src/cooling.cpp) reads GPU and drive sensors and checks for optional hardware monitors on the sampling thread. Disabling both sensor switches stops these queries.
-- [data.cpp](src/data.cpp) handles preferences, city search, public IP lookup, weather, aircraft, orbit and launch downloads. WinHTTP requests run separately from rendering.
+- [data.cpp](src/data.cpp) handles preferences, city search, public IP lookup, weather, aircraft, vessel, orbit and launch downloads. WinHTTP requests run separately from rendering.
 - [aircraft.cpp](src/aircraft.cpp) manages snapshot expiry, rate limits and local flight highlighting.
+- [marine.cpp](src/marine.cpp) computes search bounds and maintains the nearest vessels, moving filter and refresh timer.
 - [satellites.cpp](src/satellites.cpp) uses [SGP4](https://celestrak.org/software/tutorials/sgp4.php) to estimate positions on a background thread. A full scan once a minute finds nearby candidates. The five-second updates recalculate their directions and distances. Changing the location or either satellite filter starts a new local scan.
 - [media.cpp](src/media.cpp) reads Windows media metadata and timing on the sensor worker. It uses MinGW’s WinRT interfaces and the system runtime through `-lruntimeobject`.
 - [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local times and controls countdowns, rotation and warnings.
@@ -337,6 +359,7 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 - **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in Appearance.
 - **No weather** — Open **Settings → Location**. Check the switches, city and last update. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
 - **No satellites** — Enable **Satellite grid** and choose it in the tray menu. If the catalog is unavailable, check your PC's date and time and internet connection. The [provider’s usage policy](https://celestrak.org/usage-policy.php) limits repeated requests, so restarting the widget preserves the retry time.
+- **No vessels** — Check **Settings → Marine**, switch off **Hide stationary vessels** and check the shared city. A location far inland or outside receiver coverage may have no recent reports.
 - **No aircraft** — Check the selected city and **Flight grid** switch in **Settings → Aircraft**. [Receiver coverage](https://www.adsb.lol/docs/open-data/coverage) varies. The HUD skips ground traffic and reports with positions over a minute old at download. If requests are rate limited, it waits for the provider’s retry interval.
 - **No song information** — Check **Settings → Readings → Now playing** and choose **Resume shuffle**. If Windows media controls don’t show the title either, the player may not share it. The HUD cannot identify a track from sound alone.
 - **No launch strip** — Open **Settings → Launches** and check the nearby count. Allow up to a minute for the first download. If the count is zero, confirm the launch city, widen the radius or turn off **SpaceX only**. With matches available, choose **Resume shuffle** if the layout is held. The graph shares the strip by default.
@@ -349,9 +372,10 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 | Reading | Source | How the HUD uses it |
 | --- | --- | --- |
 | Current weather and seven-day forecast | [Open-Meteo](https://open-meteo.com/) · [Forecast API](https://open-meteo.com/en/docs) | The HUD rounds temperatures, converts units, draws symbols from weather codes and shows the highest hourly precipitation chance for each day. |
-| City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the shared weather, aircraft, satellite and launch location. |
+| City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the shared weather, aircraft, vessel, satellite and launch location. |
 | Offline maps | [GeoNames cities15000](https://download.geonames.org/export/dump/readme.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Natural Earth land](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) | The [atlas generator](tools/build_atlas.py) ranks and uppercases city names, simplifies coastlines and packages both as geographic tiles. |
 | Aircraft positions, flight IDs and telemetry | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and reads the selected aircraft’s altitude, ground speed, vertical speed and track from the same snapshot. |
+| Vessel positions and details | Data: [AISHub contributors](https://www.aishub.net/) · [Terms](https://www.aishub.net/terms) · [Open Waters AIS](https://openwaters.io/api/ais/) | Anonymous snapshots for personal, noncommercial use. Distance, bearing and type labels are calculated locally. |
 | Satellite orbits and names | [CelesTrak](https://celestrak.org/) · [General Perturbations data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) | Active satellites in CSV format, including six-digit catalog numbers. All positions and distances are estimates calculated locally. |
 | Upcoming rocket launches | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) | Mission names, launch providers, pads, schedules and status. The HUD computes distances, countdowns and the ten-minute warning locally. |
 | Now playing | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) | The active player supplies the metadata. Windows provides the output level. |
