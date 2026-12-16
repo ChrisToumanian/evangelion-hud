@@ -1,0 +1,146 @@
+## System
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| CPU load | Processor busy time and the highest load in the past 30 seconds. | [Windows CPU times](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) |
+| Memory | Physical RAM in use, in GiB and as a percentage of total RAM. | [Windows memory status](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex) |
+| GPU load | Utilization of the busiest graphics engine. | [Windows performance counters](https://learn.microsoft.com/en-us/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data) |
+| Local drives | Drive letter, volume label, used percentage and free space for each readable drive. | [Windows disk space](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw) · [Windows volume labels](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw) |
+| System info | Windows version, CPU, GPU, RAM, display resolution and refresh rate. | [Windows display and registry data](src/system.cpp) · [Windows memory status](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex) |
+| Processes | Number of running processes and their total thread count. | [Windows process snapshot](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot) |
+| Volume | Volume and mute status of the default audio output. | [Windows Core Audio](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nn-endpointvolume-iaudioendpointvolume) |
+| Idle time | Time since the last keyboard, mouse or other input in this session. | [Windows last input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo) |
+| Now playing | Track, artist, playback progress and output level for a supported player. | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) |
+| Battery | Remaining charge and whether the PC is on battery or external power. | [Windows power status](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus) |
+| Segment meter | Displays an enabled percentage reading as a segmented bar. | [HUD readings](src/layout.cpp) |
+| History graph | Plots up to 30 recent samples of a rotating reading. | [HUD sample history](src/layout.cpp) |
+
+## Hardware
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| PC temperatures | CPU, GPU and drive temperatures where sensors are available. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Windows GPU performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) · [Windows drive temperatures](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ns-ntddstor-_storage_temperature_info) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) |
+| Fan speeds | Fan RPM or GPU fan setting when the driver only reports a percentage. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Windows GPU performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) |
+| GPU memory | Dedicated video memory in use and total capacity. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1) · [Windows performance counters](https://learn.microsoft.com/en-us/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data) |
+| GPU power | Current and recent peak graphics card power in watts. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) · [Optional `power.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| CPU power | CPU package power and recent peak in watts. | [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) · [Optional `power.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Disk activity | Combined read and write speeds across physical disks. | [Windows performance counters](https://learn.microsoft.com/en-us/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data) |
+| Drive health | Disk status, model, capacity and estimated life remaining when wear data is available. | [Windows Storage](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-physicaldisk) · [Drive wear](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagereliabilitycounter) · [Optional `health.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Network latency | Round-trip time, jitter and packet loss for a ping to 1.1.1.1. | [Windows ICMP](https://learn.microsoft.com/en-us/windows/win32/api/icmpapi/nf-icmpapi-icmpsendecho) · [Cloudflare 1.1.1.1](https://one.one.one.one/) |
+| Connectivity | Internet connection status and the duration of observed outages. | [Windows Network List Manager](https://learn.microsoft.com/en-us/windows/win32/api/netlistmgr/nn-netlistmgr-inetworklistmanager) |
+| Top processes | Applications ranked by CPU use and resident memory. | [Windows process snapshot](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot) · [Windows process statistics](src/telemetry.cpp) |
+| Audio spectrum | Frequency levels calculated from the default playback device. | [Windows audio loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audclnt-streamflags-xxx-constants) |
+| Battery health | Full-charge capacity compared with the battery’s original design capacity. | [Windows battery data](src/telemetry.cpp) |
+| Local inference | Loaded models, video memory, job queue or token rate from local AI services. | [Ollama](https://docs.ollama.com/api/ps) · [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) · [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) · [Optional `ai.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| UPS telemetry | Backup power status, load, input voltage and remaining runtime where available. | [Windows UPS](https://learn.microsoft.com/en-us/previous-versions/aa394503%28v%3Dvs.85%29) · [Network UPS Tools](https://networkupstools.org/) · [Optional `ups.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+
+## Network
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Download | Incoming data rate across active physical network adapters. | [Windows interface counters](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getiftable2) |
+| Upload | Outgoing data rate across active physical network adapters. | [Windows interface counters](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getiftable2) |
+| Network adapter | Active outbound adapter, link speed and local IP address. | [Windows IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page) |
+| Public IP | Optional external IP address shown on the network adapter strip. | [ipify](https://www.ipify.org/) |
+
+## Traffic
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Flight grid | Up to ten nearby aircraft with callsigns, distance, altitude, speed and track. | [adsb.lol API](https://www.adsb.lol/docs/open-data/api) |
+| Marine traffic | Up to ten nearby vessels with distance, speed, course and vessel type. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) |
+| Flight map | Offline coastlines and city labels behind aircraft positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
+| Marine map | Offline coastlines and city labels behind vessel positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
+
+## Radio
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| HAM repeaters | Nearby amateur repeaters with callsign, frequency, offset, tone and mode. | [HearHam](https://hearham.com/) · [Offline catalog](third_party/stations/README.md) · [Optional `repeaters.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| AM / FM radio | Nearby US broadcast stations, frequencies, cities and service classes. | [US AM towers](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_AM_Transmission_Towers/FeatureServer/0) · [US FM towers](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_FM_TransTowers/FeatureServer/0) · [Optional `broadcast.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Weather radio | Nearby US weather transmitters, frequencies and rated power. | [NOAA Weather Radio](https://www.weather.gov/nwr/) · [Offline catalog](third_party/stations/README.md) |
+| HF propagation | Estimated daytime and nighttime radio band conditions and solar indices. | [N0NBH / HamQSL](https://www.hamqsl.com/solar.html) |
+| APRS traffic | Recent amateur radio position and weather packets from local data or an opt-in feed. | [APRS-IS](https://www.aprs-is.net/Connecting.aspx) · [Tier 2 network](https://aprs2.net/) · [Optional `aprs.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Airports | Nearby airfields with identifiers, elevations, runway lengths and frequencies. | [OurAirports](https://ourairports.com/data/) · [Offline catalog](third_party/stations/README.md) |
+| Cell towers | Recorded US tower locations, licensees, structure types and heights. | [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0) · [Optional `towers.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Amateur passes | Predicted amateur satellite passes and reference radio frequencies. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [AMSAT](https://www.amsat.org/) |
+
+## Space
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Rocket launches | Upcoming launches within the selected radius, with mission, provider, pad, status and countdown. | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) |
+| Satellite grid | Estimated satellite positions, distances and purpose labels for recognized objects. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Satellite labels](src/satellites.cpp) |
+| Ground map with cities | Offline coastlines and cities beneath projected satellite positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
+| Solar activity | Geomagnetic activity, solar wind, radio flux and X-ray history. | [NOAA SWPC](https://services.swpc.noaa.gov/) |
+| ISS visibility | Predicted passes of the sunlit International Space Station during local darkness. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Local orbit calculations](src/satellites.cpp) |
+| Moon | Lunar phase, illumination, distance, moonrise and moonset. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
+| Sun | Sun position, dawn, sunrise, sunset and dusk at the selected location. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
+| Planets | Positions and apparent brightness of planets above the local horizon. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
+| Asteroids | Upcoming close approaches to Earth with distance, speed and estimated size. | [NASA JPL Close Approach Data](https://ssd-api.jpl.nasa.gov/doc/cad.html) |
+| Meteor showers | Estimated peak times and sky positions for nine major meteor showers. | [IMO](https://www.imo.net/) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) · [HUD calculations](src/ephemeris.cpp) |
+| Starlink trains | Predicted groups of Starlink satellites from the same launch passing close together. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Local orbit calculations](src/satellites.cpp) |
+| Day and night | World map showing the current boundary between daylight and darkness. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) · [Natural Earth](https://www.naturalearthdata.com/) |
+| Reentries | Estimated atmospheric reentry windows for tracked objects. | [SIS](https://sicto.si/api/sis-reentry.php?a=list) · [Optional `reentry.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Voyager | Distance, one-way light travel time and radial speed relative to Earth for both probes. | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) |
+
+## Environment
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Weather | Current temperature and conditions, daily low and high, and chance of precipitation. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
+| Weekly forecast | Seven days of weather symbols, highs, lows and precipitation chances. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
+| Earthquakes | Earthquakes within 250 miles over the past day, with magnitude and depth. | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) |
+| Fire hotspots | Satellite detections of intense heat in the past day, including possible fires. | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) |
+| Lightning | Recent lightning flashes near the selected location where coverage is available. | [WxAlerts](https://api.wxalerts.org/) |
+| Air quality | Modeled US air quality index, pollutant levels and overhead smoke where available. | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) · [CAMS](https://atmosphere.copernicus.eu/) · [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) · [WildfireData](https://wildfiredata.dev/) |
+| Weather radar | Up to four recent precipitation radar frames for the selected area. | [RainViewer](https://www.rainviewer.com/api.html) |
+| Volcanoes | Monitored US volcanoes with elevated alert levels. | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/) |
+| Ocean buoys | Nearby buoy reports for waves, wind, water temperature and swell. | [NOAA NDBC](https://www.ndbc.noaa.gov/) |
+| Tides | Next high and low tides and a 48-hour prediction for a nearby US tide gauge. | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/) · [Offline catalog](third_party/stations/README.md) |
+| Weather alerts | Active US weather alerts for the selected location, including severity. | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) |
+| Radiation | Ambient gamma dose rates from monitoring stations in Germany or a local file. | [German BfS](https://odlinfo.bfs.de/) · [Optional `radiation.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+
+## Global
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Quake count | Worldwide earthquake count and hourly distribution over the past 24 hours. | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) |
+| World flights | Global count of tracked aircraft with airborne and ground totals where available. | [adsb.lol statistics](https://www.adsb.lol/live) · [Optional `aircraft.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Above horizon | Estimated number of satellites above the local horizon, split into Starlink and others. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) |
+| Internet outages | Country-level internet disruption signals over the past day, plotted at country centers. | [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) · [Google DSPL](https://raw.githubusercontent.com/google/dspl/master/samples/google/canonical/countries.csv) · [Natural Earth](https://www.naturalearthdata.com/) |
+| Subsea cables | Submarine cable routes and approximate distances to sampled points along each route. | [TeleGeography Submarine Cable Map](https://www.submarinecablemap.com/) |
+| Grid load | Electricity demand in the California ISO region, in megawatts, with generation details. | [California ISO](https://www.caiso.com/todays-outlook) · [CAISO demand](https://www.caiso.com/outlook/current/demand.csv) · [CAISO generation](https://www.caiso.com/outlook/current/fuelsource.csv) |
+| Renewables | Renewable share of California ISO generation, excluding imports and batteries. | [California ISO](https://www.caiso.com/todays-outlook) · [CAISO generation](https://www.caiso.com/outlook/current/fuelsource.csv) |
+| Reservoirs | Storage and percentage of capacity for nearby California reservoirs. | [California DWR / CDEC](https://cdec.water.ca.gov/) · [Reservoir dataset](https://services.arcgis.com/aa38u6OgfNoCkTJ6/ArcGIS/rest/services/CDEC_Reservoir_Levels_Daily_Updated_Points/FeatureServer/0) |
+
+## Local
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Passenger trains | Nearby US passenger trains with route, destination, speed and heading. | [Amtraker](https://amtraker.com/) |
+| Highway traffic | California highway incidents, construction reports and traffic notices. | [California Highway Patrol](https://media.chp.ca.gov/) |
+| Mountain peaks | Nearby US peaks with elevation, distance and bearing. | [GeoNames](https://www.geonames.org/) · [Offline catalog](third_party/stations/README.md) |
+| Fire lookouts | Named US lookout sites, including historical locations, with elevation and bearing. | [GeoNames](https://www.geonames.org/) · [Offline catalog](third_party/stations/README.md) |
+| Snowpack | Modeled snow depth and snowfall over the past 24 hours. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
+| Air pressure | Sea-level pressure and its trend over the past day. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
+| Weather stations | Nearby aviation weather stations with identifiers, locations and elevations. | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
+| Airport weather | Airport observations including flight category, visibility, temperature and wind. | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
+
+## Time and place
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| Local clock | The PC’s local time in hours, minutes and seconds. | [Windows local time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getlocaltime) |
+| Date | The PC’s local calendar date. | [Windows local time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getlocaltime) |
+| Uptime | Elapsed time since Windows started. | [Windows uptime](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) |
+| UTC clock | Current time and date in Coordinated Universal Time. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+| Julian date | Julian date and modified Julian date calculated from UTC. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD calculations](src/ephemeris.cpp) |
+| GPS week | GPS week number, day, seconds into the week and offset from UTC. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD leap-second table](src/ephemeris.cpp) |
+| Sidereal time | Local and Greenwich mean sidereal time for tracking the sky. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD calculations](src/ephemeris.cpp) |
+| Grid locator | Maidenhead amateur radio grid code for the selected location. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) · [HUD calculations](src/ephemeris.cpp) |
+| Magnetic north | Estimated angle between magnetic and true north at the selected location. | [NOAA / BGS World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) · [HUD calculations](src/ephemeris.cpp) |
+| Coordinates | WGS84 latitude and longitude of the selected city or postal code. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) |
+| Antipode | Coordinates of the point directly opposite the selected location on Earth. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) · [HUD calculations](src/ephemeris.cpp) |
+| World clocks | Local times and dates for ten cities using Windows time-zone rules. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
+| Event history | The most recent 36 events from the current HUD session, timestamped in UTC. | [HUD event log](src/instruments.cpp) · [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
