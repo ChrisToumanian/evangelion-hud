@@ -10,20 +10,25 @@ using namespace hud;
 int main(int argc,char** argv){
     Config c;
     CHECK(c.scale==130 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
-    CHECK(c.switchSeconds==15);
+    CHECK(c.switchSeconds==15 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
     c.scale=150;c.mask|=bit(Audio);c.shuffle=false;c.place.name=L"東京";c.color=RGB(62,194,235);c.switchSeconds=120;
+    c.behindIcons=true;
+    CHECK(c.useDesktopLayer());
     CHECK(saveConfig(path,c));
     Config read;
     CHECK(loadConfig(path,read));
     CHECK(read.scale==150 && read.on(Audio) && !read.shuffle && read.place.name==L"東京" && read.color==c.color);
-    CHECK(read.switchSeconds==120);
+    CHECK(read.switchSeconds==120 && read.useDesktopLayer());
+    read.passthrough=false;
+    CHECK(!read.useDesktopLayer());
     for(auto json:{R"({"scale":150})",R"({"scale":150,"switchSeconds":-1})",R"({"scale":150,"switchSeconds":4.5})"}){
         auto f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
         fputs(json,f);
         fclose(f);
-        CHECK(loadConfig(path,read) && read.scale==150 && read.switchSeconds==15);
+        read=Config{};
+        CHECK(loadConfig(path,read) && read.scale==150 && read.switchSeconds==15 && !read.useDesktopLayer());
     }
     DeleteFileW(path.c_str());
     c=Config{};

@@ -14,7 +14,7 @@ namespace hud {
 constexpr wchar_t hostName[]=L"EvangelionHUD.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
 enum : UINT { OneSecond=1,SaveSoon,Fade };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,CornerFirst=20 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,CornerFirst=20 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -64,6 +64,8 @@ struct App {
     unsigned activeMask=0;
     wstring path;
     DesktopLayer layer;
+    POINT position{};
+    bool layerFailed=false;
     Tick probeAt=0;
     Model model;
     Worker worker;
@@ -98,7 +100,7 @@ struct App {
     }
     void syncWindow(){
         DesktopLayer target;
-        if(config.passthrough){
+        if(config.useDesktopLayer() && !layerFailed){
             if(layer.available())target=layer;
             else{
                 auto now=GetTickCount64();
@@ -144,13 +146,13 @@ struct App {
         int size=std::min({MulDiv(320*config.scale,target.dpi,9600),int(a.right-a.left),int(a.bottom-a.top)});
         if(size>0&&screen.resize(size)){
             auto dest=anchor(a,size,config.corner,MulDiv(config.margin,target.dpi,96));
-            POINT position{dest.left,dest.top};
-            if(layer.parent)MapWindowPoints(nullptr,layer.parent,&position,1);
+            position={dest.left,dest.top};
+            POINT origin=position;
+            if(layer.parent)MapWindowPoints(nullptr,layer.parent,&origin,1);
             auto style=GetWindowLongPtrW(hud,GWL_EXSTYLE);
             if(config.passthrough)style|=WS_EX_TRANSPARENT;else style&=~LONG_PTR(WS_EX_TRANSPARENT);
             SetWindowLongPtrW(hud,GWL_EXSTYLE,style);
-            SetWindowPos(hud,layer.insertAfter(),position.x,position.y,size,size,
-                         SWP_NOACTIVATE|SWP_FRAMECHANGED|(hidden?SWP_HIDEWINDOW:SWP_SHOWWINDOW));
+            SetWindowPos(hud,layer.insertAfter(),origin.x,origin.y,size,size,SWP_NOACTIVATE|SWP_FRAMECHANGED);
         }
         BOOL enabled=TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
@@ -162,7 +164,18 @@ struct App {
         POINT start{};
         SIZE size{screen.size,screen.size};
         BLENDFUNCTION alpha{AC_SRC_OVER,0,BYTE(config.brightness*255/100),AC_SRC_ALPHA};
-        UpdateLayeredWindow(hud,nullptr,nullptr,&size,screen.dc,&start,0,&alpha,ULW_ALPHA);
+        if(!UpdateLayeredWindow(hud,nullptr,layer.parent?nullptr:&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA)){
+            RemovePropW(hud,frameProperty);
+            if(layer.parent && !layerFailed){
+                layerFailed=true;
+                place();
+                if(!layer.parent)present();
+            }
+            return;
+        }
+        // Only expose a window after Windows accepts its first frame.
+        if(!IsWindowVisible(hud))ShowWindow(hud,SW_SHOWNOACTIVATE);
+        SetPropW(hud,frameProperty,reinterpret_cast<HANDLE>(GetTickCount64()));
     }
     void frame(){
         if(!transition||hidden||newFrame.size()!=size_t(screen.size*screen.size)){
@@ -251,6 +264,13 @@ struct App {
         if(!hidden&&activeMask!=config.mask)worker.request(config.mask);
         activeMask=config.mask;
     }
+    void showHud(){
+        hidden=false;
+        place();
+        model.layout.settle(GetTickCount64());
+        update();
+        worker.request(config.mask);
+    }
     void menu(){
         HMENU m=CreatePopupMenu(),corner=CreatePopupMenu();
         for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,corners[i]);
@@ -258,6 +278,8 @@ struct App {
         SetMenuDefaultItem(m,SettingsItem,FALSE);
         AppendMenuW(m,MF_POPUP,UINT_PTR(corner),L"&Corner");
         AppendMenuW(m,MF_STRING|(config.passthrough?MF_CHECKED:0),ClickThrough,L"Click t&hrough");
+        AppendMenuW(m,MF_STRING|(config.useDesktopLayer() && !layerFailed?MF_CHECKED:0),
+                    BehindIcons,L"Behind desktop &icons (experimental)");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,Hold,model.layout.held?L"&Resume shuffle":L"&Hold layout");
         AppendMenuW(m,MF_STRING,Next,L"&Next reading");
@@ -280,15 +302,19 @@ struct App {
             }
             MessageBoxW(settings.window,credits.c_str(),L"About Evangelion HUD",MB_OK);
         }else if(cmd==Hide){
-            hidden=!hidden;
-            if(!hidden){place();model.layout.settle(GetTickCount64());update();worker.request(config.mask);}
-            else if(hud)ShowWindow(hud,SW_HIDE);
+            if(hidden)showHud();
+            else {hidden=true;if(hud)ShowWindow(hud,SW_HIDE);}
         }else if(cmd==Hold){
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
         }else if(cmd==Next)update(false,true);
         else if(cmd){
             if(cmd==ClickThrough)config.passthrough=!config.passthrough;
+            else if(cmd==BehindIcons){
+                config.behindIcons=!config.useDesktopLayer()||layerFailed;
+                if(config.behindIcons)config.passthrough=true;
+                layerFailed=false;probeAt=0;
+            }
             else if(cmd>=CornerFirst&&cmd<CornerFirst+4)config.corner=cmd-CornerFirst;
             change();if(settings.window)settings.build();
         }
@@ -311,7 +337,10 @@ static LRESULT CALLBACK hudProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
     case WM_CLOSE:
         if(!app->layer.parent){PostMessageW(host,WM_CLOSE,0,0);return 0;}
         break;
-    case WM_NCDESTROY:if(app->hud==w)app->hud=nullptr;break;
+    case WM_NCDESTROY:
+        RemovePropW(w,frameProperty);
+        if(app->hud==w)app->hud=nullptr;
+        break;
     }
     return DefWindowProcW(w,m,wp,lp);
 }
@@ -330,7 +359,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(wp==OneSecond){
             if(!a.icon)a.addIcon();
             if(!a.hud || (a.layer.parent && !a.layer.available()) ||
-               (a.config.passthrough && !a.layer.parent && GetTickCount64()>=a.probeAt))
+               (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
                 a.place();
             a.web();
             if(!a.hidden)a.worker.request(a.config.mask);
@@ -349,7 +378,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         else if(LOWORD(lp)==NIN_SELECT||LOWORD(lp)==NIN_KEYSELECT||(!a.modernTray&&LOWORD(lp)==WM_LBUTTONUP))a.settings.open(hwnd,a.config);
         return 0;
     case menuEvent:if(wp==Next)a.update(false,true);else a.menu();return 0;
-    case openSettings:a.settings.open(hwnd,a.config);return 0;
+    case openSettings:a.showHud();a.settings.open(hwnd,a.config);return 0;
     case changedMsg:a.change();return 0;
     case searchMsg:
         if(!a.cityTask.valid())a.cityTask=std::async(std::launch::async,searchPlaces,a.settings.query);

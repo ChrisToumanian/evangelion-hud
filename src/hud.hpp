@@ -54,6 +54,8 @@ struct Config {
     int brightness=100, corner=0, scale=130, margin=20;
     int switchSeconds=defaultSwitchSeconds;
     bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
+    bool behindIcons=false;
+    bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
     bool on(Metric m) const { return (mask & bit(m))!=0; }

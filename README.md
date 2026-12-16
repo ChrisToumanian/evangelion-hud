@@ -1,6 +1,6 @@
 # Evangelion HUD
 
-Evangelion HUD is a portable Windows desktop widget inspired by the orange instruments of a windshield display. It sits behind your windows, lets the wallpaper show through and rearranges individual readings at a pace you choose. The clock stays put.
+Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It sits behind your windows, lets the wallpaper show through and rearranges individual readings at a pace you choose. The clock stays put.
 
 | Processor and network activity | Weather in Tokyo |
 | :---: | :---: |
@@ -34,7 +34,7 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 - The default **130%** size is 416 × 416 logical pixels. Windows display scaling applies on top of that. Choose 100% for the compact 320 × 320 layout.
 - **Switching pace** controls four independent timers. Choose an average grid shuffle interval from 4 seconds to 5 minutes. The default is about **15 seconds**. At this pace the main reading changes about every 19–26 seconds, the meter every 30–45 seconds and the graph every 34–49 seconds. Choose the 4-second option for the original speed. Sensor updates and weather refreshes keep their usual cadence.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
-- **Let clicks pass through the HUD** is on by default. It keeps desktop icons in front of the HUD when Explorer provides separate icon and wallpaper layers. Turn it off to put the HUD above the icons so you can left-click a lit part for the next reading or right-click for the tray menu. The HUD stays behind other applications either way.
+- **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu. The HUD stays behind other applications either way.
 
 ### Readings
 
@@ -78,6 +78,7 @@ Weather is enabled on first run. [Open-Meteo](https://open-meteo.com/) receives 
 | **Settings** | Open the three settings tabs |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Click through** | Change whether lit areas accept clicks |
+| **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |
 | **Hold layout** / **Resume shuffle** | Freeze or resume placement and instrument selection. Measurements continue updating |
 | **Next reading** | Advance the main instrument, including while held |
 | **Hide HUD** / **Show HUD** | Hide or restore the overlay without exiting |
@@ -105,11 +106,11 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | ` .\build.ps1 -Screenshots ` | Regenerate the five README images in `docs` using live system readings and the Tokyo forecast. Allow about 30 seconds for history |
 | ` .\dist\EvangelionHUD.exe --settings ` | Launch directly into Settings |
 
-After a test build, start the HUD with click-through enabled and run ` .\build\desktop-test.exe ` in the same Windows session to check that the HUD sits below the desktop icons. This separate check requires a visible HUD and a compatible Explorer desktop.
+After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the same Windows session. It checks placement and whether Windows accepts new frames. Visually check the desktop as well, especially with experimental icon placement enabled.
 
 ### How it works
 
-- [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay. [desktop.cpp](src/desktop.cpp) detects Explorer's [desktop layers](https://github.com/lively-community/lively/issues/2074) and requests a separate wallpaper layer if needed. This uses an undocumented Explorer message. If the shell cannot provide the layers, the HUD falls back to the bottom of the application window stack.
+- [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay at the bottom of the application window stack. Optional placement behind icons uses [desktop.cpp](src/desktop.cpp) to detect Explorer's [desktop layers](https://github.com/lively-community/lively/issues/2074) and request a separate wallpaper layer through an undocumented Explorer message.
 - [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds.
 - [data.cpp](src/data.cpp) handles preferences, city search and weather. WinHTTP requests run separately from rendering.
@@ -119,7 +120,7 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 
 ## Troubleshooting
 
-- **No visible HUD** — Check the desktop behind your windows, choose **Show HUD** if offered, then choose **Primary display** in Settings. If a system only has unsupported readings enabled, switch on CPU and memory.
+- **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In Appearance, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
 - **Missing Japanese characters** — Install Japanese supplemental fonts through Windows language settings. Numeric readings and English labels remain available.
 - **No weather** — Check the Weather tab for status, confirm a city is selected and verify access to Open-Meteo. An offline build test does not require a network connection.

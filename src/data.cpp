@@ -67,6 +67,7 @@ bool loadConfig(const wstring& path, Config& c){
     c.switchSeconds=match==std::end(switchIntervals)?defaultSwitchSeconds:*match;
     c.monitor=str(obj,"monitor");
     flag("shuffle",c.shuffle);flag("animate",c.animate);flag("clickThrough",c.passthrough);
+    flag("behindIcons",c.behindIcons);
     flag("graph",c.graph);flag("meter",c.meter);flag("fahrenheit",c.fahrenheit);
     auto p=location(obj);
     if(p.valid())c.place=p;
@@ -81,6 +82,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["switchSeconds"]=Json(double(c.switchSeconds));
     obj["monitor"]=Json(utf8(c.monitor));obj["shuffle"]=Json(c.shuffle);
     obj["animate"]=Json(c.animate);obj["clickThrough"]=Json(c.passthrough);
+    obj["behindIcons"]=Json(c.behindIcons);
     obj["graph"]=Json(c.graph);obj["meter"]=Json(c.meter);obj["fahrenheit"]=Json(c.fahrenheit);
     obj["name"]=Json(utf8(c.place.name));obj["latitude"]=Json(c.place.lat);obj["longitude"]=Json(c.place.lon);
     auto encoded=Json(obj).serialize(true);
