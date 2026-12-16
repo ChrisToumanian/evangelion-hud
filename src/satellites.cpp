@@ -260,7 +260,7 @@ void OrbitCatalog::passes(const Place& p,Tick utc,PassData& data){
         return a;
     };
     auto record=[](const Pass& a,const wstring& name){
-        Contact v;v.name=name;v.utc=a.start;v.subtitle=utcLabel(a.start,true);
+        Contact v;v.name=name;v.utc=a.start;v.subtitleAt=a.start;v.withDate=true;
         v.fields={{L"MAX ELEV",format(L"%.0f°",a.peak),L""},{L"AZIMUTH",format(L"%03d°",int(a.az+.5)%360),L""},
                   {L"DURATION",format(L"%llu:%02llu",(a.end-a.start)/60,(a.end-a.start)%60),L""}};
         return v;
@@ -300,7 +300,7 @@ void OrbitCatalog::passes(const Place& p,Tick utc,PassData& data){
         }
     }
     if(!all)return;
-    auto& count=out[TotalSats];count.headline=std::to_wstring(over);count.caption=L"HORIZON";count.legend=utcLabel(utc);
+    auto& count=out[TotalSats];count.headline=std::to_wstring(over);count.caption=L"HORIZON";count.stamp=utc;
     count.add(L"PROPAGATED",std::to_wstring(all));count.add(L"STARLINK",std::to_wstring(star));count.add(L"OTHER",std::to_wstring(over-star));
     int scanned=0;
     for(const auto& [launch,list]:groups){
@@ -329,7 +329,7 @@ void OrbitCatalog::passes(const Place& p,Tick utc,PassData& data){
         auto& card=out[id];card.kind=Instrument::Table;
         std::sort(card.points.begin(),card.points.end(),[](auto& a,auto& b){return a.utc<b.utc;});
         if(!card.points.empty()){
-            card.deadline=card.points.front().utc;card.caption=L"NEXT PASS";card.legend=L"UTC";
+            card.deadline=card.points.front().utc;card.caption=L"NEXT PASS";card.showZone=true;
         }
     }
 }

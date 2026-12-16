@@ -25,29 +25,132 @@ static int testInstruments(){
         }
     }
     c.language=Language::English;
-    c.mode=SystemMode;CHECK(c.active().on(DiskIO)&&!c.active().on(Moon)&&!c.active().launches);
-    c.mode=OrbitMode;CHECK(c.active().on(Moon)&&c.active().on(Satellites)&&!c.active().on(Rail));
-    c.mode=EnvironmentMode;CHECK(c.active().on(Weather)&&c.active().on(Quakes)&&!c.active().on(Cpu));
-    c.mode=RegionMode;CHECK(c.active().on(Rail)&&c.active().on(Marine)&&c.active().on(Repeater));
-    c.mode=MarineMode;CHECK(c.active().on(Marine)&&c.active().on(Tides)&&c.active().on(Ocean)&&!c.active().on(Aircraft));
-    c.mode=TrafficMode;CHECK(c.active().on(Marine)&&c.active().on(Aircraft)&&c.active().on(Rail)&&c.active().on(Road)&&!c.active().on(Weather));
-    c.mode=RadioMode;CHECK(c.active().on(Repeater)&&c.active().on(HF)&&c.active().on(HamPass)&&!c.active().on(Marine)&&!c.active().on(Aprs));
-    c.mode=AviationMode;CHECK(c.active().on(Aircraft)&&c.active().on(Metar)&&!c.active().on(Marine));
-    c.mode=WeatherMode;CHECK(c.active().on(Weekly)&&c.active().on(Weather)&&c.active().on(Radar)&&!c.active().on(Quakes));
-    c.mode=AstronomyMode;CHECK(c.active().on(Moon)&&c.active().on(Sidereal)&&!c.active().on(Satellites));
-    c.mode=NetworkMode;CHECK(c.active().on(Rx)&&c.active().on(Adapter)&&!c.active().on(Gpu));
-    c.mode=PowerMode;CHECK(c.active().on(GpuWatts)&&c.active().on(PowerGrid)&&!c.active().on(Ram));
-    c.mode=GlobalMode;CHECK(c.active().on(TotalSats)&&c.active().on(WorldTime)&&!c.active().on(Road));
-    c.mode=TimeMode;CHECK(c.active().on(Zulu)&&c.active().on(Position)&&!c.active().on(Weather));
+    const vector<vector<Metric>> categories{
+        {},
+        {Cpu,Ram,Gpu,Disk,SystemInfo,Processes,Audio,Idle,Battery},
+        {Temperatures,Fans,Vram,GpuWatts,CpuWatts,DiskIO,Health,Latency,Connectivity,TopApps,Spectrum,BatteryLife,LocalAI,Ups},
+        {Rx,Tx,Adapter},
+        {Aircraft,Marine},
+        {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
+        {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno},
+        {Weather,Weekly,Quakes,Fires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},
+        {TotalQuakes,TotalPlanes,TotalSats,Outages,Cables,PowerGrid,Renewables,Water},
+        {Rail,Road,Peaks,Lookouts,Snow,Pressure,Stations,Metar},
+        {Clock,LocalDate,Uptime,Zulu,Julian,GpsWeek,Sidereal,Locator,Declination,Position,Antipode,WorldTime,EventLog}
+    };
+    CHECK(categories.size()==ModeCount);
+    Config all;all.setAllReadings(true);
     for(int i=0;i<ModeCount;++i){
-        c.mode=Mode(i);
-        auto selected=c.active();
-        CHECK(selected.on(Clock)&&selected.on(LocalDate)&&selected.on(Uptime)&&selected.on(EventLog));
-        CHECK(selected.launches==(i==AllMode||i==OrbitMode));
+        all.mode=Mode(i);
+        const auto selected=all.active();
+        const auto& group=categories[i];
+        for(int j=0;j<EndMetric;j++)if(j!=Count)
+            CHECK(selected.on(Metric(j))==(i==AllMode || std::count(group.begin(),group.end(),Metric(j))==1));
+        CHECK(selected.footerEnabled()==(i==AllMode||i==TimeMode));
+        CHECK(selected.launches==(i==AllMode||i==SpaceMode) && selected.launches==selected.satelliteMap);
         CHECK(selected.nowPlaying==(i==AllMode||i==SystemMode));
-        CHECK(selected.enabled.any() && (selected.enabled & ~c.enabled).none());
+        CHECK(selected.graph==selected.nowPlaying && selected.meter==selected.nowPlaying);
+        CHECK(selected.publicIp==(i==AllMode||i==NetworkMode));
+        CHECK(selected.aircraftMap==(i==AllMode||i==TrafficMode) && selected.aircraftMap==selected.marineMap);
     }
-    c.mode=AllMode;
+    CHECK(!c.on(Latency) && c.on(Dsn) && channel(Dsn).seconds==300);
+    Config utc;utc.useUtc=true;
+    auto instant=parseLaunchTime(L"2026-01-01T00:15:00Z");
+    CHECK(!c.useUtc && utc.timeLabel(instant,true)==L"01/01 00:15Z");
+    SYSTEMTIME local{},source=utc.displayTime(instant);
+    CHECK(SystemTimeToTzSpecificLocalTimeEx(nullptr,&source,&local));
+    CHECK(c.timeLabel(instant,true)==format(L"%02d/%02d %02d:%02d",local.wMonth,local.wDay,local.wHour,local.wMinute));
+    auto sampleDsn=[](const wchar_t*,const wstring&)->string{
+        return R"(<dsn>
+        <station friendlyName="Goldstone"/>
+        <dish name="DSS25" azimuthAngle="174" elevationAngle="31">
+          <upSignal active="false" spacecraft="BEPI"/>
+          <downSignal active="true" spacecraft="BEPI" dataRate="2731" band="X" power="-140"/>
+        </dish>
+        <station friendlyName="Canberra"/>
+        <dish name="DSS34" azimuthAngle="7" elevationAngle="43">
+          <upSignal active="true" spacecraft="B101" band="S" power="0.1"/>
+          <downSignal active="true" spacecraft="B101" dataRate="10000" band="S" power="-100"/>
+          <downSignal active="true" spacecraft="B101" dataRate="7000000" band="X" power="-83"/>
+          <upSignal active="true" spacecraft="TEST" signalType="none"/>
+        </dish>
+        <dish name="DSS36" activity="Spacecraft Test or Training" azimuthAngle="0" elevationAngle="90">
+          <downSignal active="true" spacecraft="TEST"/>
+        </dish>
+        <timestamp>1797433951000</timestamp></dsn>)";
+    };
+    auto dsn=getViews(Dsn,c,time,sampleDsn);
+    CHECK(dsn.count(Dsn) && dsn.at(Dsn).links.size()==3);
+    const auto& card=dsn.at(Dsn);
+    CHECK(card.stamp==time && card.pick(time+4)==1 && card.pick(time+12)==0);
+    CHECK(card.links[0].station==L"Goldstone" && card.links[0].elevation==31 && !card.links[0].transmitting);
+    CHECK(card.links[2].station==L"Canberra" && card.links[2].rate==7000000 && card.links[2].transmitting);
+    CHECK(getViews(Dsn,c,time+600,sampleDsn).empty() && getViews(Dsn,c,time-300,sampleDsn).empty());
+    CHECK(readDsn(sampleDsn(nullptr,L"")+"<",time).empty());
+    auto later=card;later.stamp+=300;later.links[2].power=-84;
+    appendDsnHistory(later,card);
+    CHECK(later.links[2].history.size()==2 && later.links[2].history.front()==-83);
+    CHECK(later.links[1].history.front()==-100);
+    {
+        // Finish an in-flight Space request in a different mode. Returning to
+        // Space and switching time zones should both reuse the same sample.
+        Model live;
+        Config prefs;prefs.setAllReadings(false);prefs.enabled.set(Dsn);
+        prefs.mode=SystemMode;
+        Instruments worker;Settings settings;
+        worker.update(live,prefs.active(),settings,1000,L"");
+        auto stamp=utcSeconds();auto snapshot=card;snapshot.stamp=stamp;
+        worker.due[Dsn]=stamp+300;
+        auto& task=worker.tasks.front();task.feed=Dsn;task.revision=worker.revision;
+        std::promise<Series> response;task.work=response.get_future();
+        response.set_value({{Dsn,snapshot}});
+        worker.update(live,prefs.active(),settings,1100,L"");
+        live.update(prefs.active(),{},1100);
+        CHECK(!live.layout.shows(Dsn));
+        prefs.mode=SpaceMode;worker.show(live,Dsn,1200);
+        worker.update(live,prefs.active(),settings,1200,L"");
+        live.update(prefs.active(),{},1200);
+        CHECK(live.layout.shows(Dsn) && live.layout.details.size()==4);
+        CHECK(worker.notices[Dsn].find(prefs.timeLabel(stamp))==0);
+        prefs.useUtc=true;prefs.place=c.place;
+        worker.update(live,prefs.active(),settings,1300,L"");
+        CHECK(worker.notices[Dsn].find(prefs.timeLabel(stamp))==0);
+        CHECK(worker.due[Dsn]==stamp+300 && !task.work.valid() && live.instruments.at(Dsn).links.size()==3);
+    }
+    // Two ten-minute samples from the JPL Jupiter-centered vector table.
+    auto junoFeed=[](const wchar_t* host,const wstring&)->string{
+        if(!wcscmp(host,L"naif.jpl.nasa.gov"))
+            return "91 2027 JAN 01 15:13:50 5/0852089021.212 2027 JAN 17 23:16:11\n";
+        return R"(Target body name: Juno (spacecraft) (-61)
+Center body name: Jupiter (599)
+Output type : GEOMETRIC cartesian states
+Output units : KM-S
+Reference frame : ICRF
+JDUT
+$$SOE
+2461391.250000000, A.D. 2026-Dec-16 18:00:00.0000, 2880.307399,619523.062647,-574746.330683,2.365949,7.832384,-13.780225,
+2461391.256944444, A.D. 2026-Dec-16 18:10:00.0000, 4299.755371,624199.284698,-582992.876676,2.365517,7.755337,-13.708473,
+$$EOE)";
+    };
+    CHECK(c.on(Juno) && channel(Juno).seconds==86400);
+    const auto observed=parseLaunchTime(L"2026-12-16T18:44:00Z");
+    auto j=junoView(junoFeed,c.place,observed);
+    CHECK(j.kind==Instrument::Jovian && j.jovian && j.jovian->tracked && j.fields.size()==4);
+    CHECK(j.jovian->orbit.size()==2 && j.caption==L"PJ 91");
+    CHECK(!j.jovian->outside && j.fields[0].unit==L"Rj" && !j.fields[2].value.empty());
+    auto peri=parseLaunchTime(L"2027-01-17T23:16:11Z");
+    CHECK(j.jovian->nextObservation>peri+1800 && j.jovian->nextObservation<peri+3600);
+    auto distant=j;distant.jovian=std::make_shared<JovianView>(*j.jovian);
+    for(auto& state:distant.jovian->orbit)state.km={0,0,5500000};
+    projectJuno(distant,c.place,observed);
+    const auto& zoom=*distant.jovian;
+    CHECK(zoom.outside && zoom.tracked && zoom.radius==j.jovian->radius);
+    CHECK(std::abs(std::max(std::abs(zoom.craft.x)/78,std::abs(zoom.craft.y)/42)-1)<.0001);
+    for(auto& p:zoom.moons)CHECK(std::abs(p.x)<75 && std::abs(p.y)<40);
+    projectJuno(distant,c.place,observed+1800);
+    CHECK(!zoom.tracked && !zoom.outside);
+    auto missing=junoView(recordedFeed,c.place,observed);
+    CHECK(!missing.jovian->tracked && !missing.empty());
     auto quakes=getViews(Quakes,c,time,recordedFeed);
     CHECK(quakes.size()==2 && quakes.at(TotalQuakes).headline==L"2" && quakes.at(Quakes).points.size()==1);
     CHECK(quakes.at(Quakes).warning && quakes.at(Quakes).alertUntil==time+900);
@@ -73,8 +176,8 @@ static int testInstruments(){
     }
     CHECK(!tile('t',c.place).empty()&&!continents().empty());
     Model model;auto& views=model.instruments;
-    clocks(views,c.place,parseLaunchTime(L"2000-01-01T12:00:00Z"));CHECK(views[Julian].headline==L"2451545.00000");
-    clocks(views,c.place,time);ephemeris(views,c.place,time);
+    clocks(views,c,parseLaunchTime(L"2000-01-01T12:00:00Z"));CHECK(views[Julian].headline==L"2451545.00000");
+    clocks(views,c,time);ephemeris(views,c.place,time);
     CHECK(views[Locator].headline==L"DM04vb" && views[GpsWeek].fields.back().value==L"18");
     CHECK(views[Moon].phase>78&&views[Moon].phase<90 && views[Moon].fields.size()==4);
     CHECK(views[Sun].phase>1&&views[Sun].phase<8 && views[Planets].points.size()>=2);
@@ -85,6 +188,9 @@ static int testInstruments(){
         "ISS (ZARYA),1998-067A,2026-12-16T05:23:27.484224,15.49891222,.0007036,51.6313,119.1403,134.0570,226.0999,0,U,25544,999,59997,.96173365E-4,.5017E-4,0\n")==1);
     PassData passes;catalog.passes(c.place,time,passes);
     CHECK(passes.series.at(HamPass).deadline>time && !passes.series.at(TotalSats).empty());
+    views[Juno]=j;
+    views[Dsn]=later;
+    CHECK(views[Sun].fields[1].text(utc).back()==L'Z' && views[Sun].fields[1].text(c).back()!=L'Z');
     views.insert(quakes.begin(),quakes.end());views.insert(grid.begin(),grid.end());
     views.insert(light.begin(),light.end());
     views[Repeater]=stationViews(Repeater,c,time).at(Repeater);

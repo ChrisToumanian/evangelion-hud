@@ -10,32 +10,17 @@ Channels defaultChannels(){
     return result;
 }
 bool inMode(Mode mode,Metric id){
-    if(mode==AllMode || id==Clock || id==LocalDate || id==Uptime || id==EventLog)return true;
-    const auto group=extra(id)?channel(id).group:GroupCount;
-    switch(mode){
-    case SystemMode:return group==HardwareGroup || id==Outages || (id<Count && id!=Weather &&
-        id!=Weekly && id!=Aircraft && id!=Marine && id!=Satellites);
-    case OrbitMode:return id==Satellites || group==SpaceGroup || id==HamPass || id==TotalSats ||
-        id==Sidereal || id==Julian || id==Zulu;
-    case RegionMode:return group==LocalGroup || group==RadioGroup || group==TimeGroup ||
-        group==GlobalGroup || id==Ocean || id==Tides || id==Weather || id==Weekly || id==Aircraft || id==Marine;
-    case EnvironmentMode:return group==EarthGroup || id==TotalQuakes || id==Water ||
-        id==Snow || id==Pressure || id==Stations || id==SpaceWx || id==Weather || id==Weekly;
-    case MarineMode:return id==Marine || id==Ocean || id==Tides || id==Weather || id==Pressure || id==Alerts;
-    case TrafficMode:return id==Marine || id==Aircraft || id==Rail || id==Road || id==TotalPlanes;
-    case RadioMode:return group==RadioGroup || id==SpaceWx || id==Locator;
-    case AviationMode:return id==Aircraft || id==Airfields || id==Metar || id==Stations ||
-        id==Radar || id==Pressure || id==TotalPlanes || id==Zulu;
-    case WeatherMode:return id==Weather || id==Weekly || id==Radar || id==Alerts || id==Lightning ||
-        id==AirQuality || id==Snow || id==Pressure || id==Stations || id==Metar || id==RadioWx;
-    case AstronomyMode:return id==Moon || id==Sun || id==Planets || id==Meteors || id==Asteroids ||
-        id==Daylight || id==Sidereal || id==Julian;
-    case NetworkMode:return id==Adapter || id==Rx || id==Tx || id==Connectivity || id==Latency ||
-        id==Outages || id==Cables;
-    case PowerMode:return id==CpuWatts || id==GpuWatts || id==Battery || id==BatteryLife ||
-        id==Ups || id==PowerGrid || id==Renewables;
-    case GlobalMode:return group==GlobalGroup || id==WorldTime;
-    case TimeMode:return group==TimeGroup;
+    if(mode==AllMode)return true;
+    if(extra(id))return mode==groupModes[channel(id).group];
+    switch(id){
+    case Cpu:case Ram:case Gpu:case Disk:case SystemInfo:case Processes:case Audio:case Idle:case Battery:
+        return mode==SystemMode;
+    case Temperatures:case Fans:return mode==HardwareMode;
+    case Rx:case Tx:case Adapter:return mode==NetworkMode;
+    case Aircraft:case Marine:return mode==TrafficMode;
+    case Satellites:return mode==SpaceMode;
+    case Weather:case Weekly:return mode==EnvironmentMode;
+    case Clock:case LocalDate:case Uptime:return mode==TimeMode;
     default:return false;
     }
 }
@@ -50,8 +35,10 @@ Config Config::active() const{
     if(mode!=AllMode){
         for(int i=0;i<Count;i++)if(!inMode(mode,Metric(i)))result.mask&=~bit(Metric(i));
         for(auto& ch:channels)if(!inMode(mode,ch.id))result.enabled.reset(ch.id);
-        if(mode!=OrbitMode)result.launches=false;
-        if(mode!=SystemMode)result.nowPlaying=false;
+        if(mode!=SpaceMode)result.launches=result.satelliteMap=false;
+        if(mode!=SystemMode)result.nowPlaying=result.graph=result.meter=false;
+        if(mode!=TrafficMode)result.aircraftMap=result.marineMap=false;
+        if(mode!=NetworkMode)result.publicIp=false;
     }
     return result;
 }
@@ -62,14 +49,6 @@ wstring fromBytes(string_view s){
     wstring v(buffer,n);
     for(auto& ch:v)if(ch<32)ch=' ';
     return v;
-}
-wstring utcLabel(Tick t,bool date){
-    t*=10000000;
-    FILETIME ft{DWORD(t),DWORD(t>>32)};
-    SYSTEMTIME d{};
-    if(!FileTimeToSystemTime(&ft,&d))return {};
-    return date?format(L"%02d/%02d %02d:%02dZ",d.wMonth,d.wDay,d.wHour,d.wMinute):
-                format(L"%02d:%02dZ",d.wHour,d.wMinute);
 }
 wstring remaining(Tick t,Tick utc){
     auto n=t>utc?t-utc:0;
@@ -95,9 +74,10 @@ void Instrument::nearby(const Place& p,Contact v,size_t limit,double radius){
     kind=Map;
 }
 size_t Instrument::pick(Tick utc) const{
-    if(points.empty())return 0;
+    const size_t count=links.empty()?points.size():links.size();
+    if(!count)return 0;
     if(deadline && utc<=deadline+30)return 0;
-    return size_t((utc>=stamp?utc-stamp:0)/4)%points.size();
+    return size_t((utc>=stamp?utc-stamp:0)/4)%count;
 }
 void sound(int kind){
     // One tiny PCM buffer per tone. Never touch system volume or the microphone.
@@ -118,8 +98,9 @@ void sound(int kind){
     }();
     PlaySoundW(reinterpret_cast<LPCWSTR>(&tones[kind]),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT|SND_NOSTOP);
 }
-void Instruments::note(wstring title,wstring text,Tick utc){
+void Instruments::note(wstring title,wstring text,Tick utc,Tick eventAt){
     Contact v;v.name=std::move(title);v.subtitle=std::move(text);v.utc=utc;
+    v.subtitleAt=eventAt;v.withDate=eventAt!=0;
     events.insert(events.begin(),std::move(v));
     if(events.size()>36)events.pop_back();
 }
@@ -153,10 +134,19 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     bool changed=false;
     if(!now)note(L"HUD",L"ONLINE",utc);
     now=utc;
+    if(useUtc!=c.useUtc){
+        useUtc=c.useUtc;clockAt=0;
+        for(auto& [id,v]:views)if(!v.offline && v.stamp)
+            notices[id]=c.timeLabel(v.stamp==1?utc:v.stamp)+L"  "+channel(id).source;
+    }
     const unsigned filter=c.radioModes+32*c.radioBands+unsigned(c.fahrenheit)*512;
     if(c.place.lat!=place.lat || c.place.lon!=place.lon || !place.valid()){
         ++revision;place=c.place;filters=filter;
-        views.clear();due.fill(0);expires.fill(0);notices.fill({});clockAt=0;
+        // Reproject the global ephemeris for a new city without fetching it again.
+        for(auto& spec:channels)if(spec.id!=Dsn && spec.id!=Juno){
+            views.erase(spec.id);due[spec.id]=expires[spec.id]=0;notices[spec.id].clear();
+        }
+        clockAt=0;
         note(L"LOCATION",place.name,utc);
     }else if(filters!=filter){
         ++revision;
@@ -170,34 +160,54 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     for(auto& spec:channels)if(c.on(spec.id) && notices[spec.id].empty() && !views.count(spec.id))
         due[spec.feed]=0;
     auto publish=[&](Series result,Metric feed){
-        for(auto& spec:channels)if(spec.feed==feed && c.on(spec.id)){
+        // A mode change may hide a feed while it is downloading. Cache the
+        // completed snapshot for its next turn without firing hidden alerts.
+        for(auto& spec:channels)if(spec.feed==feed && (c.on(spec.id) || feed!=Zulu)){
             Metric id=spec.id;
             auto found=result.find(id);
             if(found==result.end() || found->second.empty()){
                 notices[id]=c.tr(id==Iss?L"No visible pass":id==TrainsSky?L"No group pass":L"No reports");
-                if(!views.count(id) || views[id].offline || id==Alerts || id==Lightning)views.erase(id);
+                if(!views.count(id) || views[id].offline || id==Alerts || id==Lightning || id==Dsn)views.erase(id);
                 continue;
             }
             auto& v=found->second;
             if(!v.stamp)v.stamp=utc;
-            if(!v.event.empty() && v.event!=seen[id]){
+            if(c.on(id) && !v.event.empty() && v.event!=seen[id]){
                 seen[id]=v.event;note(spec.name,v.event,utc);
                 if(c.priority && v.alertUntil>=utc && tick>=priorityAt && !m.layout.held && !extra(requested)){
                     m.layout.focus=id;m.layout.focusAt=tick+22000;priorityAt=tick+60000;
                     if(c.tones)sound(1);
                 }
             }else if(v.event.empty())seen[id].clear();
-            expires[id]=utc+std::max<unsigned>(8,spec.seconds*2);
-            notices[id]=utcLabel(v.stamp==1?utc:v.stamp)+L"  "+spec.source;
+            if(id==Dsn){
+                auto previous=views.find(id);
+                if(previous!=views.end())appendDsnHistory(v,previous->second);
+            }
+            if(id==Juno && v.jovian){
+                if(v.jovian->orbit.empty()){
+                    due[Juno]=utc+3600;
+                    if(views.count(Juno) && views.at(Juno).jovian && views.at(Juno).jovian->tracked)continue;
+                }
+                if(v.jovian->perijoves.empty() && views.count(id) && views.at(id).jovian)
+                    v.jovian->perijoves=views.at(id).jovian->perijoves;
+            }
+            expires[id]=(id==Dsn?v.stamp:utc)+std::max<unsigned>(8,spec.seconds*2);
+            notices[id]=c.timeLabel(v.stamp==1?utc:v.stamp)+L"  "+spec.source;
             views[id]=std::move(v);
         }
     };
     for(auto& task:tasks)if(ready(task.work)){
         Series result;
         try{result=task.work.get();}catch(...){}
-        if(task.revision==revision){
+        if(task.revision==revision || task.feed==Dsn || task.feed==Juno){
             publish(std::move(result),task.feed);
         }else due[task.feed]=0;
+    }
+    if(c.on(Juno)){
+        auto& v=views[Juno];
+        if(!v.jovian || v.stamp>utc || utc>=v.stamp+60 || v.jovian->lat!=c.place.lat || v.jovian->lon!=c.place.lon)
+            projectJuno(v,c.place,utc);
+        if(v.jovian && !v.jovian->tracked)notices[Juno]=c.tr(L"Moons only");
     }
     if(ready(pcTask)){
         Series results;
@@ -222,15 +232,17 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
                 }
             }
             expires[spec.id]=utc+std::max(12u,spec.seconds*2);
-            notices[spec.id]=utcLabel(utc)+L"  "+spec.source;
+            notices[spec.id]=c.timeLabel(utc)+L"  "+spec.source;
             views[spec.id]=std::move(v);
         }
     }
     if(utc!=clockAt){
         clockAt=utc;
         Series time;
-        clocks(time,c.place,utc);
-        publish(std::move(time),Zulu);
+        if(std::any_of(std::begin(channels),std::end(channels),[&](auto& ch){return ch.feed==Zulu && c.on(ch.id);})){
+            clocks(time,c,utc);
+            publish(std::move(time),Zulu);
+        }
         bool any=false;
         for(auto& spec:channels)if(hardware(spec.feed) && c.on(spec.id))any=true;
         if(any && !pcTask.valid()){
@@ -243,7 +255,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     }
     if(c.on(EventLog)){
         auto& log=views[EventLog];
-        log.kind=Instrument::Table;log.points=events;log.caption=L"UTC";log.legend=L"SESSION";
+        log.kind=Instrument::Table;log.points=events;log.caption=c.zoneLabel();log.legend=L"SESSION";
         log.stamp=events.front().utc;
     }
     for(auto it=views.begin();it!=views.end();){
@@ -269,8 +281,8 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     }
     if(auto it=views.find(Iss);c.on(Iss) && it!=views.end()){
         auto t=it->second.deadline;
-        if(t>utc && t-utc<=300 && seen[Iss]!=utcLabel(t,true)){
-            seen[Iss]=utcLabel(t,true);note(L"ISS",seen[Iss],utc);
+        if(t>utc && t-utc<=300 && seen[Iss]!=std::to_wstring(t)){
+            seen[Iss]=std::to_wstring(t);note(L"ISS",L"",utc,t);
             if(c.priority && !m.layout.held && !extra(requested) && tick>=priorityAt){
                 m.layout.focus=Iss;m.layout.focusAt=tick+20000;priorityAt=tick+60000;
                 if(c.tones)sound(1);
@@ -289,10 +301,11 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             if(rank>best){best=rank;target=feed;}
         }
         if(!extra(target))break;
-        if(target==Voyager||target==Asteroids){
+        auto usesJpl=[](Metric id){return id==Voyager || id==Asteroids || id==Juno;};
+        if(usesJpl(target)){
             // JPL permits one query at a time per client.
             bool busy=false;
-            for(auto& other:tasks)if(other.work.valid() && (other.feed==Voyager||other.feed==Asteroids))busy=true;
+            for(auto& other:tasks)if(other.work.valid() && usesJpl(other.feed))busy=true;
             if(busy)break;
         }
         auto interval=channel(target).seconds;

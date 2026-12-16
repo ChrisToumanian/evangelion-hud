@@ -76,6 +76,21 @@ void Model::arrange(const Config& c,Tick now){
             auto it=instruments.find(p.focus);
             if(it==instruments.end())return;
             const auto& v=it->second;
+            if(!v.links.empty()){
+                p.side.clear();
+                const auto& a=v.links[v.pick(viewUtc)];
+                if(a.rate>0){
+                    auto unit=a.rate>=1e6?L"Mb/s":a.rate>=1000?L"kb/s":L"b/s";
+                    double rate=a.rate/(a.rate>=1e6?1e6:a.rate>=1000?1000:1);
+                    auto value=format(L"%.*f",rate==std::floor(rate)?0:rate>=100?1:2,rate);
+                    row(a.receiving?L"DOWNLINK":L"UPLINK",value,unit);
+                }
+                if(a.power<0)row(L"RX POWER",format(L"%.0f",a.power),L"dBm");
+                if(a.power>0)row(L"TX POWER",format(L"%.1f",a.power),L"kW");
+                row(L"AZIMUTH",format(L"%03d",int(std::round(a.azimuth))%360),L"°");
+                row(L"ELEVATION",format(L"%02d",int(std::round(a.elevation))),L"°");
+                return;
+            }
             auto fields=v.fields;
             if(!v.points.empty()){
                 const auto& pt=v.points[v.pick(viewUtc)];
@@ -89,7 +104,7 @@ void Model::arrange(const Config& c,Tick now){
                 p.side.clear();
                 for(auto& f:fields){
                     if(p.details.size()==4)break;
-                    row(f.title.c_str(),c.tr(f.value),f.unit.c_str());
+                    row(f.instant && f.title.empty()?c.zoneLabel():f.title.c_str(),f.text(c),f.unit.c_str());
                 }
             }
             return;

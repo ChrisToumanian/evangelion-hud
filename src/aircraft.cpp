@@ -24,7 +24,7 @@ void FlightGrid::accept(AircraftFeed result,const Place& request,Tick now){
     std::shuffle(upcoming.begin(),upcoming.end(),rng);
     refreshAt=now+interval;
     index=0;rotateAt=now+highlight;
-    if(feed.ok)GetLocalTime(&stamp);
+    if(feed.ok)stamp=utcSeconds();
 }
 void FlightGrid::advance(Tick now,bool entering){
     if(entering || !rotateAt || index>=feed.planes.size()){

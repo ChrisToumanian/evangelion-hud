@@ -1,10 +1,10 @@
 # Evangelion HUD
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites, NASA deep-space communications and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -14,25 +14,45 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
+**New in [v1.4.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.4.0)** · Follow Juno around Jupiter, see which spacecraft NASA’s antennas are tracking, or choose one of the ten [reading categories](READINGS.md) as your operating mode. Times now default to your PC’s local 24-hour clock. Switch to **UTC (Zulu)** in **Settings → General**.
+
 ## Choose what rotates
 
-Choose from 15 [operating modes](INSTRUMENTS.md#operating-modes). Pick **Traffic** to follow ships, aircraft, trains and roads together, or **Marine** for vessels, tides and coastal weather. To build a custom rotation, open **Settings → Readings**, choose **Auto**, click **Clear all** and enable the readings you want.
+**Auto** rotates through everything you enable. Each of the ten other [operating modes](INSTRUMENTS.md#operating-modes) matches one [Readings category](READINGS.md). **Traffic** shows ships and aircraft. **Local** includes trains and roads. To build a custom rotation, choose **Auto** in **Settings → Readings**, click **Clear all** and enable the readings you want.
 
-The [instrument guide](INSTRUMENTS.md) covers 67 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+The [instrument guide](INSTRUMENTS.md) covers 69 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
 Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu. **Operating mode** narrows the rotation without clearing your choices.
 
 ![Moon phase, local earthquakes, amateur repeaters, day and night, solar activity and airports](docs/instrument-preview.png)
 
+### Deep Space Network
+
+Select **Instruments → Space → Deep Space Network** from the tray menu to see which spacecraft NASA is communicating with. The dish tilts to the reported elevation. Green **RX** and **TX** indicators show which directions were active when NASA took the snapshot.
+
+![A NASA DSN snapshot showing ACE and the DSS26 antenna at Goldstone](docs/dsn.png)
+
+The HUD checks [NASA DSN Now](https://eyes.nasa.gov/apps/dsn-now/) every five minutes while enabled in **Auto** or **Space**. The card cycles through contacts from that snapshot every four seconds. A history graph appears under the signal meter after the same link reports power twice.
+
+### Juno dashboard
+
+Open **Instruments → Space → Juno dashboard** in the tray menu. This reading adapts [Juno Perijove Tools](https://github.com/ChrisToumanian/juno-perijove-tools) to the HUD. Jupiter stays centered and the zoom follows Io, Europa, Ganymede and Callisto. A gold **Y** marks Juno. When the spacecraft moves beyond the frame, a gold arrow points toward it.
+
+| Juno in view | Juno beyond the edge |
+| :---: | :---: |
+| ![Juno below Jupiter with all four Galilean moons labeled](docs/juno.png) | ![Gold arrow pointing toward Juno beyond the lower edge of the view](docs/juno-edge.png) |
+
+The two examples use predicted positions at different times. **PJ** gives the next perijove number and the estimated time the light reaches Earth. See the [instrument guide](INSTRUMENTS.md#space) for units and data sources.
+
 ## Adaptive layout
 
-**New in 1.3.0** · The HUD closes up empty rows automatically. If a mode has no horizontal strips, the footer sits directly below the instruments. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
+The HUD closes up empty rows automatically. Only enabled readings take up space. In Auto and Time and place, the optional footer sits below the last reading. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
 
-Both examples use **2×2** in **Settings → Appearance**. Traffic fits two maps into one row. Astronomy uses both rows for four instruments. The previews use sample data.
+Both examples use **2×2** in **Settings → General**. Traffic fits two maps into one row. Space uses both rows for four instruments. The previews use sample data.
 
-![Traffic mode with ship and aircraft maps sharing one row above the footer](docs/compact-traffic.png)
+![Traffic mode with ship and aircraft maps sharing one row](docs/compact-traffic.png)
 
-![Astronomy mode with the Moon, Sun, planets and daylight map in two rows above the footer](docs/compact-sky.png)
+![Space mode with the Moon, Sun, planets and daylight map in two rows](docs/compact-sky.png)
 
 ## Start here
 
@@ -41,7 +61,7 @@ The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Wind
 1. Put `EvangelionHUD.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
 3. Find the **orange bars** in the Windows notification area near the clock. If the icon is hidden, open the up-arrow menu. Right-click the icon and choose **Settings**. You can also left-click the icon or launch the executable again.
-4. Choose your monitor and corner in **Appearance** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft, vessels and satellites.
+4. Choose your monitor and corner in **General** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft, vessels and satellites.
 5. Changes take effect immediately and save automatically. **Done** closes Settings and leaves the HUD running.
 6. To exit, right-click the tray icon and choose **Quit**.
 
@@ -49,7 +69,7 @@ The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Wind
 
 The orange bracket marks the main reading. The four smaller readings can swap places, and the graph and meter can trade rows. Each section has its own label, so a graph marked **CPU / 30s** still shows processor history while the main reading shows the weather.
 
-The green date at the lower left follows your PC's calendar. **HOLD** appears beside it when you pause the layout. Uptime sits just left of the clock at the lower right and moves to the right edge if you hide the clock. The clock ticks once per second. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
+The green date at the lower left follows your selected time zone. **HOLD** appears beside it when you pause the layout. Uptime sits just left of the clock at the lower right and moves to the right edge if you hide the clock. The clock ticks once per second. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
 
 To watch one reading, right-click the tray icon and choose **Hold layout**. Use **Next reading** until the one you want appears. The numbers keep updating. Choose **Resume shuffle** to restart rotation.
 
@@ -71,13 +91,15 @@ Use the **Language** menu at the bottom of any Settings tab. Choose English, 日
 
 Choose **°C** or **°F** beside **Language** to set the units for PC temperatures, current weather and the weekly forecast. The change takes effect immediately and saves automatically. New installations start in °C. Upgrades keep your previous weather setting.
 
-**Appearance → Decorative Japanese text** controls the extra Japanese captions on the main instrument and meter. It starts on. Switching it off leaves the selected language, city names and drive labels intact. Launch names stay in English as supplied by the feed. The system color picker follows Windows.
+**General → Decorative Japanese text** controls the extra Japanese captions on the main instrument and meter. It starts on. Switching it off leaves the selected language, city names and drive labels intact. Launch names stay in English as supplied by the feed. The system color picker follows Windows.
 
-### Appearance
+### General
+
+**Use UTC (Zulu)** starts off. Times use your PC’s local time zone and a 24-hour clock. Turn the switch on for UTC timestamps marked **Z**. The setting changes how times appear on the HUD, including the footer, event history and precise launch times. It leaves countdowns, world city clocks and forecast dates unchanged.
 
 Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock and lower divider follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
 
-![Appearance settings with separate width and height sliders, 400 px size, the color picker and a 20-second switching pace](docs/appearance.png)
+![General settings with separate width and height sliders, 400 px size, the color picker and a 20-second switching pace](docs/appearance.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
 - At the default **125%** size, a full 1×1 grid measures **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
@@ -101,7 +123,7 @@ A full **2×2** grid fits two large instruments and two horizontal strips in eac
 
 ### Run at startup
 
-Open **Settings → Appearance** and turn on **Run at startup** to launch the HUD when you sign in to Windows. It starts off. Choose a permanent folder for the executable first.
+Open **Settings → General** and turn on **Run at startup** to launch the HUD when you sign in to Windows. It starts off. Choose a permanent folder for the executable first.
 
 The switch creates `Evangelion HUD.lnk` in [your Windows Startup folder](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows). Turning it off removes that shortcut. This setting belongs to your Windows account and stays out of the portable JSON file.
 
@@ -111,13 +133,13 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 **The original Readings switches start on except Battery**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
-**Hide the footer** by switching off **Date**, **Local clock** and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
+The footer is available in **Auto** and **Time and place**. To hide it, turn off **Date**, **Local clock** (or **UTC clock**) and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
 
 **Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus.
 
 **Clear all** above the category list switches off readings in every category. The HUD goes transparent and stays in the tray. Enable just the readings you want, or click **Turn all on** to enable everything, including optional readings such as public IP, process names, audio spectrum and network latency. Both actions save automatically and preserve your mode, location, map options and filters.
 
-Choose one of [15 operating modes](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. **Traffic** combines aircraft, ships, rail and road reports. **Marine** focuses on vessels and coastal conditions. **Radio** includes repeaters, broadcast stations and propagation. **Auto** brings back the full set of readings you enabled.
+Choose an [operating mode](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. Switching modes preserves your individual switches. Return to **Auto** to combine readings from different categories.
 
 Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and footer controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
 
@@ -208,7 +230,7 @@ The weekly forecast rotates into the large block. To see it immediately once dat
 
 1. Enter a city or postal code and click **Search**.
 2. Choose the correct city and region from the results. Changing the location updates the enabled readings. Any readings you turned off stay off.
-3. Choose **°C** or **°F** beside **Language** for weather and PC temperatures. The date and clock in the footer stay on your PC's local time.
+3. Choose **°C** or **°F** beside **Language** for weather and PC temperatures. Changing the city leaves the clock and date settings alone.
 
 Current conditions and the full week share **one request per hour at most** for the selected city. The HUD waits at least an hour even after a failed request. Restarting the widget, switching units and opening the forecast reuse the saved data.
 
@@ -284,7 +306,7 @@ The launch tracker starts on and uses the shared location. The strip stays hidde
 | :---: | :---: |
 | ![Launch strip with a countdown and local time](docs/launch-strip.png) | ![Red CAUTION strip and diagonal rails around a countdown](docs/launch-caution.png) |
 
-The two launch examples use **simulated schedules**. The strip shows the provider, vehicle, mission, site and approximate straight-line distance from your selected city. **01/03** means the first of three nearby launches. Precise times use your PC's time zone. Day-only estimates show the UTC date.
+The two launch examples use **simulated schedules**. The strip shows the provider, vehicle, mission, site and approximate straight-line distance from your selected city. **01/03** means the first of three nearby launches. Precise times follow **General → Use UTC (Zulu)**. Day-only estimates show the UTC date.
 
 | Indicator | Meaning |
 | --- | --- |
@@ -319,7 +341,7 @@ The satellite grid requests the global active satellite catalog from [CelesTrak]
 
 | Command | Effect |
 | --- | --- |
-| **Settings** | Open Appearance, Readings, Location, Launches, Aircraft, Satellites and Marine |
+| **Settings** | Open General, Readings, Location, Launches, Aircraft, Satellites and Marine |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Click through** | Change whether lit areas accept clicks |
 | **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |
@@ -375,16 +397,18 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 - [marine.cpp](src/marine.cpp) computes search bounds and maintains the nearest vessels, moving filter and refresh timer.
 - [satellites.cpp](src/satellites.cpp) uses [SGP4](https://celestrak.org/software/tutorials/sgp4.php) to estimate positions on a background thread. A full scan once a minute finds nearby candidates. The five-second updates recalculate their directions and distances. Changing the location or either satellite filter starts a new local scan.
 - [media.cpp](src/media.cpp) reads Windows media metadata and timing on the sensor worker. It uses MinGW’s WinRT interfaces and the system runtime through `-lruntimeobject`.
-- [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local times and controls countdowns, rotation and warnings.
+- [juno.cpp](src/juno.cpp) projects the Juno trajectory and Galilean moons onto the sky for the selected location.
+- [dsn.cpp](src/dsn.cpp) reads NASA’s public DSN XML with Windows XmlLite and keeps up to 24 power samples per active link in memory.
+- [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local and UTC times and controls countdowns, rotation and warnings.
 - [layout.cpp](src/layout.cpp) shuffles compatible slots and keeps each reading's history. [render.cpp](src/render.cpp) draws the seven-segment digits, labels and graph using GDI+ and per-pixel alpha.
 
 The [design notes](HUD-PLAN.md) include three early concepts and ideas for future readings.
 
 ## Troubleshooting
 
-- **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In Appearance, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
+- **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In General, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
-- **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in Appearance.
+- **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in General.
 - **No weather** — Check the switches in **Readings → Environment**, then check the city and last update in **Location**. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
 - **No satellites** — Enable **Satellite grid** and choose it in the tray menu. If the catalog is unavailable, check your PC's date and time and internet connection. The [provider’s usage policy](https://celestrak.org/usage-policy.php) limits repeated requests, so restarting the widget preserves the retry time.
 - **No vessels** — Check **Settings → Marine**, switch off **Hide stationary vessels** and check the shared city. A location far inland or outside receiver coverage may have no recent reports.

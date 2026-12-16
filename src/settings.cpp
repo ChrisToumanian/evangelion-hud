@@ -11,16 +11,15 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
 // The control coordinates below use this compact layout as their reference.
 constexpr int layoutWidth=460,layoutHeight=540;
 constexpr wchar_t readingClass[]=L"EvangelionHUD.Readings";
-constexpr const wchar_t* categories[]={L"System",L"Hardware",L"Network",L"Traffic",L"Radio",
-    L"Space",L"Environment",L"Global",L"Local",L"Time and place"};
-constexpr int categoryCount=int(std::size(categories));
+constexpr auto categories=modes+1;
+constexpr int categoryCount=ModeCount-1;
 void fill(HDC dc,RECT r,COLORREF color){
     SetDCBrushColor(dc,color);
     FillRect(dc,&r,HBRUSH(GetStockObject(DC_BRUSH)));
@@ -322,7 +321,7 @@ void Settings::buildReadings(int top,int bottom){
     section();
     instruments(LocalGroup);
     section();
-    metrics(Clock,LocalDate);
+    pair(MetricStart+Clock,cfg->useUtc?L"UTC clock":names[Clock],MetricStart+LocalDate,names[LocalDate]);
     pair(MetricStart+Uptime,names[Uptime],Decorative,L"Decorative Japanese text");
     instruments(TimeGroup);
     SCROLLINFO range{};range.cbSize=sizeof(range);
@@ -373,7 +372,7 @@ void Settings::build(){
         choose(cities,0);
     };
     constexpr int widths[]={78,61,58,64,57,68,62};
-    const wchar_t* sections[]={L"Appearance",L"Readings",L"Location",L"Launches",L"Aircraft",L"Satellites",L"Marine"};
+    const wchar_t* sections[]={L"General",L"Readings",L"Location",L"Launches",L"Aircraft",L"Satellites",L"Marine"};
     for(int i=0,x=6;i<int(std::size(sections));x+=widths[i++])button(Appearance+i,tr(sections[i]),x,14,widths[i]);
     if(tab==0){
         text(tr(L"Primary color"),20,58,155);
@@ -431,7 +430,8 @@ void Settings::build(){
         button(Pass,tr(L"Let clicks pass through the HUD"),20,376,420,32);
         button(Decorative,tr(L"Decorative Japanese text"),20,414,420,32);
         runAtStartup=startup.enabled();
-        button(Startup,tr(L"Run at startup"),20,452,420,32);
+        button(Startup,tr(L"Run at startup"),20,452,204,32);
+        button(UseUtc,tr(L"Use UTC (Zulu)"),235,452,205,32);
     }else if(tab==1){
         text(tr(L"Operating mode"),14,69,105);
         auto mode=combo(ModePick,123,65,104);
@@ -489,7 +489,7 @@ void Settings::build(){
         button(SpaceXOnly,tr(L"SpaceX only"),20,261,420);
         button(HideEmpty,tr(L"Hide strip when no launches match"),20,306,420);
         text(L"",20,353,420,39,LaunchStatus);
-        text(tr(L"Hourly updates from The Space Devs. Times follow your PC clock. Red marks the final 10 minutes of a confirmed countdown."),20,394,420,50);
+        text(tr(L"Hourly updates from The Space Devs. Red marks the final 10 minutes of a confirmed countdown."),20,394,420,50);
     }
     text(tr(L"Language"),20,502,76);
     auto language=combo(LanguagePick,98,497,116);
@@ -508,6 +508,7 @@ bool Settings::checked(int id)const{
     if(id>=ModesFirst && id<BandsFirst)return cfg->radioModes&(1u<<(id-ModesFirst));
     if(id>=BandsFirst && id<BandsFirst+3)return cfg->radioBands&(1u<<(id-BandsFirst));
     switch(id){
+    case UseUtc:return cfg->useUtc;
     case Priority:return cfg->priority;
     case Sounds:return cfg->tones;
     case Startup:return runAtStartup;
@@ -662,6 +663,7 @@ void Settings::action(int id,int code){
     }else if(code==BN_CLICKED){
         switch(id){
         case ToggleReadings:cfg->setAllReadings(!cfg->anyReading());break;
+        case UseUtc:cfg->useUtc=!cfg->useUtc;break;
         case Priority:cfg->priority=!cfg->priority;break;
         case Sounds:cfg->tones=!cfg->tones;break;
         case ColorPick:{
@@ -735,7 +737,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     bool tabButton=id>=Appearance&&id<=MarineTab,active=tabButton&&id==Appearance+tab;
     if(category)active=id==CategoryFirst+activeCategory;
     if(id==UnitC||id==UnitF)active=checked(id);
-    bool toggle=(id>=HideStarlink&&id<=HideStationary)||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||(id>=MetricStart&&id<InspectStart)||id==Priority||id==Sounds||(id>=ModesFirst&&id<BandsFirst+3);
+    bool toggle=(id>=HideStarlink&&id<=HideStationary)||id==NowPlaying||id==Startup||id==UseUtc||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||(id>=MetricStart&&id<InspectStart)||id==Priority||id==Sounds||(id>=ModesFirst&&id<BandsFirst+3);
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

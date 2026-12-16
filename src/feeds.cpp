@@ -56,6 +56,9 @@ Tick iso(wstring s){
     return parseLaunchTime(s);
 }
 bool recent(Tick t,Tick now,unsigned seconds){return t && t<=now+300 && t+seconds>=now;}
+void putTime(Contact& v,const wchar_t* title,Tick instant,bool date=false){
+    if(instant && v.fields.size()<4)v.fields.push_back({title,L"",L"",instant,date});
+}
 void put(Contact& v,wstring name,wstring value,wstring unit=L""){
     if(!value.empty() && v.fields.size()<4)v.fields.push_back({std::move(name),std::move(value),std::move(unit)});
 }
@@ -84,7 +87,7 @@ void seismic(Series& out,Load get,const Place& p,Tick utc){
         ++hours[23-std::min<Tick>(23,(utc>t?utc-t:0)/3600)];
         Contact v;
         v.name=L"M"+digits(mag,1)+L"  "+str(prop,"place");v.lat=val(nth(xy,1));v.lon=val(nth(xy,0));
-        v.strength=mag;v.utc=t;v.subtitle=utcLabel(t);
+        v.strength=mag;v.utc=t;v.subtitleAt=t;
         put(v,L"MAGNITUDE",digits(mag,1));put(v,L"DEPTH",digits(depth,1),L"km");
         if(std::abs(v.lat)<=90 && std::abs(v.lon)<=180 && mag>=4.5 && mag>most &&
             recent(t,utc,900) && distanceMiles(p.lat,p.lon,v.lat,v.lon)<=100){
@@ -248,7 +251,7 @@ void fires(Series& out,Load get,const Place& p,Tick utc){
         if(!(std::abs(p.lat-pt.lat)<=4))continue;
         pt.utc=iso(fromBytes(a[5]+"T"+a[6].substr(0,2)+":"+a[6].substr(2)));
         if(!recent(pt.utc,utc,86400))continue;
-        pt.name=L"VIIRS / "+fromBytes(a[7]);pt.subtitle=utcLabel(pt.utc,true);
+        pt.name=L"VIIRS / "+fromBytes(a[7]);pt.subtitleAt=pt.utc;pt.withDate=true;
         put(pt,L"RADIATIVE",fromBytes(a[11]),L"MW");put(pt,L"CONFIDENCE",fromBytes(a[8]));
         put(pt,L"LAT",digits(pt.lat,3));put(pt,L"LON",digits(pt.lon,3));
         v.nearby(p,pt,10,250);
@@ -265,9 +268,9 @@ void lightning(Series& out,Load get,const Place& p,Tick utc){
         Contact pt;pt.utc=epoch(val(nth(row,0))/1000);
         if(!recent(pt.utc,utc,1800))continue;
         pt.lat=val(nth(row,1));pt.lon=val(nth(row,2));
-        pt.name=L"GLM  "+utcLabel(pt.utc);pt.subtitle=L"GOES";
+        pt.name=L"GOES / GLM";pt.subtitleAt=pt.utc;
         put(pt,L"ENERGY",digits(val(nth(row,3))*1e15,1),L"fJ");
-        put(pt,L"UTC",utcLabel(pt.utc));v.nearby(p,pt,32,75);
+        putTime(pt,L"",pt.utc);v.nearby(p,pt,32,75);
     }
     if(!v.points.empty() && v.points[0].miles<=10){
         v.warning=true;v.event=v.points[0].name;v.alertUntil=v.points[0].utc+1800;
@@ -292,7 +295,7 @@ void air(Series& out,Load get,const Place& p,Tick utc){
     Tick t=epoch(num(a,"time"));
     if(!recent(t,utc,10800) || !(num(a,"us_aqi")>=0))return;
     auto& v=out[AirQuality];v.headline=digits(num(a,"us_aqi"));v.unit=L"US AQI";v.stamp=t;
-    v.caption=L"CAMS / Open-Meteo";v.legend=utcLabel(t);
+    v.caption=L"CAMS / Open-Meteo";
     v.add(L"PM2.5",digits(num(a,"pm2_5"),1),L"µg/m³");v.add(L"PM10",digits(num(a,"pm10"),1),L"µg/m³");
     v.add(L"OZONE",digits(num(a,"ozone"),1),L"µg/m³");v.add(L"CO",digits(num(a,"carbon_monoxide")),L"µg/m³");
     if(p.lat<17||p.lat>73||p.lon> -56)return;
@@ -365,7 +368,7 @@ void buoys(Series& out,Load get,const Config& c,Tick utc){
         Contact a;a.lat=decimal(r[1]);a.lon=decimal(r[2]);
         a.utc=iso(fromBytes(r[3]+"-"+r[4]+"-"+r[5]+"T"+r[6]+":"+r[7]));
         if(!recent(a.utc,utc,10800))continue;
-        a.name=L"NDBC "+fromBytes(r[0]);a.subtitle=utcLabel(a.utc);
+        a.name=L"NDBC "+fromBytes(r[0]);a.subtitleAt=a.utc;
         double temp=decimal(r[18]);
         if(temp> -15 && temp<60)put(a,L"WATER",digits(c.degrees(temp)),c.temperatureUnit());
         put(a,L"WAVES",digits(decimal(r[11]),1),L"m");put(a,L"PERIOD",digits(decimal(r[12]),1),L"s");
@@ -433,7 +436,7 @@ void alerts(Series& out,Load get,const Place& p,Tick utc){
         auto& a=at(f,"properties");Contact pt;pt.name=str(a,"event");pt.utc=iso(str(a,"expires"));
         if(str(a,"status")!=L"Actual"||pt.utc<=utc||pt.name.empty())continue;
         pt.subtitle=str(a,"severity");
-        put(pt,L"ISSUED",utcLabel(iso(str(a,"effective")),true));put(pt,L"EXPIRES",utcLabel(pt.utc,true));
+        putTime(pt,L"ISSUED",iso(str(a,"effective")),true);putTime(pt,L"EXPIRES",pt.utc,true);
         put(pt,L"OFFICE",str(a,"senderName"));
         if(pt.subtitle==L"Severe"||pt.subtitle==L"Extreme"){
             v.event=pt.name;v.warning=true;v.alertUntil=pt.utc;v.points.insert(v.points.begin(),pt);
@@ -447,7 +450,7 @@ void radiation(Series& out,Load get,const Place& p,Tick utc){
         auto& a=at(f,"properties");auto& xy=at(at(f,"geometry"),"coordinates");
         Contact pt;pt.lat=val(nth(xy,1));pt.lon=val(nth(xy,0));pt.utc=iso(str(a,"end_measure"));
         if(num(a,"site_status")!=1 || !recent(pt.utc,utc,14400))continue;
-        pt.name=str(a,"name");pt.subtitle=utcLabel(pt.utc);
+        pt.name=str(a,"name");pt.subtitleAt=pt.utc;
         put(pt,L"GAMMA",digits(num(a,"value"),3),L"µSv/h");
         put(pt,L"COSMIC",digits(num(a,"value_cosmic"),3),L"µSv/h");
         out[Radiation].nearby(p,pt,10,125);
@@ -467,7 +470,7 @@ void closeApproaches(Series& out,Load get,Tick utc){
         bool estimate=!(d>0);
         if(estimate)d=1329000/sqrt(.14)*pow(10,-val(nth(row,10))/5);
         put(pt,estimate?L"EST. DIA":L"DIAMETER",digits(d),L"m");
-        put(pt,L"SPEED",digits(val(nth(row,7)),1),L"km/s");put(pt,L"UTC",utcLabel(pt.utc,true));
+        put(pt,L"SPEED",digits(val(nth(row,7)),1),L"km/s");putTime(pt,L"",pt.utc,true);
         put(pt,L"DISTANCE",pt.subtitle);v.points.push_back(pt);
     }
     if(!v.points.empty())v.deadline=v.points.front().utc;
@@ -484,7 +487,7 @@ void probes(Series& out,Load get,Tick utc){
         auto& v=out[Voyager];v.kind=Instrument::Table;v.caption=L"JPL / HORIZONS";
         Contact pt;pt.name=format(L"Voyager %d",n);pt.subtitle=digits(au,2)+L" AU";
         put(pt,L"EARTH",digits(au*.14959787,2),L"Gkm");put(pt,L"LIGHT TIME",digits(delay/60.,2),L"h");
-        put(pt,L"RADIAL",digits(rate,1),L"km/s");put(pt,L"UTC",utcLabel(utc,true));v.points.push_back(pt);
+        put(pt,L"RADIAL",digits(rate,1),L"km/s");putTime(pt,L"",utc,true);v.points.push_back(pt);
     }
 }
 void reentries(Series& out,Load get,Tick utc){
@@ -496,7 +499,7 @@ void reentries(Series& out,Load get,Tick utc){
         auto& v=out[Reentry];v.kind=Instrument::Table;v.caption=L"SIS / EST.";
         Contact pt;pt.name=str(row,"name");pt.subtitle=str(when,"middle");
         put(pt,L"EARLY",str(when,"early"));put(pt,L"LATE",str(when,"late"));
-        put(pt,L"NORAD",digits(num(row,"norad")));put(pt,L"EPOCH",utcLabel(t,true));
+        put(pt,L"NORAD",digits(num(row,"norad")));putTime(pt,L"EPOCH",t,true);
         v.points.push_back(pt);
     }
 }
@@ -526,7 +529,7 @@ void outages(Series& out,Load get,Tick utc){
         auto xy=centers.at(loc.substr(8));Contact pt;pt.lat=xy.first;pt.lon=xy.second;
         pt.name=str(a,"location_name");pt.utc=epoch(num(a,"start"));pt.subtitle=str(a,"datasource");
         if(!pt.utc || !(num(a,"duration")>=0))continue;
-        put(pt,L"START",utcLabel(pt.utc,true));put(pt,L"DURATION",digits(num(a,"duration")/60),L"min");
+        putTime(pt,L"START",pt.utc,true);put(pt,L"DURATION",digits(num(a,"duration")/60),L"min");
         put(pt,L"SIGNAL",pt.subtitle);v.points.push_back(pt);
     }
 }
@@ -593,7 +596,7 @@ void trains(Series& out,Load get,const Place& p,Tick utc){
         if(!recent(pt.utc,utc,1800))continue;
         pt.name=str(a,"trainNum")+L" "+str(a,"routeName");pt.subtitle=str(a,"destName");
         put(pt,L"SPEED",digits(num(a,"velocity")),L"mph");put(pt,L"HEADING",str(a,"heading"));
-        put(pt,L"TO",pt.subtitle);put(pt,L"UTC",utcLabel(pt.utc));out[Rail].nearby(p,pt,10,175);
+        put(pt,L"TO",pt.subtitle);putTime(pt,L"",pt.utc);out[Rail].nearby(p,pt,10,175);
     }
 }
 void trafficReports(Series& out,Load get,const Place& p){
@@ -661,6 +664,8 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     case Radiation:radiation(out,get,p,utc);break;
     case Asteroids:closeApproaches(out,get,utc);break;
     case Voyager:probes(out,get,utc);break;
+    case Juno:out[Juno]=junoView(get,p,utc);break;
+    case Dsn:out[Dsn]=readDsn(get(L"eyes.nasa.gov",L"/dsn/data/dsn.xml"),utc);break;
     case Reentry:reentries(out,get,utc);break;
     case TotalPlanes:worldFlights(out,get);break;
     case Outages:outages(out,get,utc);break;

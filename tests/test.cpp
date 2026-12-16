@@ -18,6 +18,12 @@ static int testHiddenSettings(){
     for(int cycle=0;cycle<2;++cycle){
         dialog.open(nullptr,config,false);
         CHECK(dialog.window && !IsWindowVisible(dialog.window));
+        auto utc=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Use UTC (Zulu)");
+        CHECK(utc && !config.useUtc);
+        SendMessageW(utc,BM_CLICK,0,0);
+        CHECK(config.useUtc && dialog.checked(GetDlgCtrlID(utc)));
+        SendMessageW(utc,BM_CLICK,0,0);
+        CHECK(!config.useUtc);
         auto width=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,L"Width");
         auto height=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,L"Height");
         CHECK(width && height);
@@ -619,6 +625,11 @@ static int testLaunches(){
     CHECK(!tr.display(c,40300,t-860,true,false).visible());
     auto warning=tr.display(c,50000,t-600,true,true);
     CHECK(warning.urgent && warning.countdown==L"T−00:10:00" && warning.site.find(L"Sample site")==0);
+    c.useUtc=true;
+    auto zulu=tr.display(c,50000,t-600,true,true);
+    CHECK(zulu.when.find(c.timeLabel(t))!=wstring::npos && zulu.countdown==warning.countdown);
+    c.useUtc=false;
+    CHECK(warning.when.find(c.timeLabel(t))!=wstring::npos);
     for(auto& locale:locales){
         c.language=languageFromCode(locale.code);
         auto translated=tr.display(c,50001,t-599,true,true);
@@ -1474,6 +1485,14 @@ int main(int argc,char** argv){
     CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
     {
+        constexpr Mode legacy[]{AllMode,SystemMode,SpaceMode,LocalMode,EnvironmentMode,TrafficMode,
+            TrafficMode,RadioMode,TrafficMode,EnvironmentMode,SpaceMode,NetworkMode,HardwareMode,GlobalMode,TimeMode};
+        for(unsigned i=0;i<std::size(legacy);++i){
+            auto f=_wfopen(path.c_str(),L"wb");CHECK(f);
+            fprintf(f,R"({"operationMode":%u,"instruments":{"UTC clock":false}})",i);fclose(f);
+            Config before;
+            CHECK(loadConfig(path,before) && before.mode==legacy[i] && !before.on(Zulu) && !before.useUtc);
+        }
         Config selection,restored;
         selection.setAllReadings(false);
         for(int i=0;i<ModeCount;++i){
@@ -1493,10 +1512,10 @@ int main(int argc,char** argv){
         custom.launches=false;custom.nowPlaying=false;custom.mask=bit(Battery)|bit(Cpu);
         custom.fahrenheit=true;
         custom.publicIp=false;
-        custom.enabled.flip(Moon);custom.enabled.set(Latency);custom.mode=OrbitMode;
+        custom.enabled.flip(Moon);custom.enabled.set(Latency);custom.mode=SpaceMode;custom.useUtc=true;
         custom.radioModes=6;custom.radioBands=2;custom.priority=false;custom.tones=true;
         CHECK(saveConfig(path,custom) && loadConfig(path,restored));
-        CHECK(restored.enabled==custom.enabled && restored.mode==OrbitMode && !restored.priority && restored.tones);
+        CHECK(restored.enabled==custom.enabled && restored.mode==SpaceMode && restored.useUtc && !restored.priority && restored.tones);
         CHECK(restored.radioModes==6 && restored.radioBands==2);
         CHECK(restored.fahrenheit && !restored.publicIp && !restored.on(Adapter));
         custom.fahrenheit=false;
@@ -1692,7 +1711,7 @@ int main(int argc,char** argv){
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     CHECK(testInstruments()==0);
-    std::cout<<"Instruments, modes, ephemerides, catalog, feeds, APRS and event history passed."<<std::endl;
+    std::cout<<"All ten reading categories, Auto, DSN, Juno, local/UTC clocks, ephemerides, feeds and event history passed."<<std::endl;
     CHECK(testMaps()==0);
     std::cout<<"Map tiles, coastlines, city projection, date line, satellite scale and cache footprint passed."<<std::endl;
     CHECK(testNetwork()==0);

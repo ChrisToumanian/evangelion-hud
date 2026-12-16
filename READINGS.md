@@ -83,6 +83,8 @@
 | Day and night | World map showing the current boundary between daylight and darkness. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) · [Natural Earth](https://www.naturalearthdata.com/) |
 | Reentries | Estimated atmospheric reentry windows for tracked objects. | [SIS](https://sicto.si/api/sis-reentry.php?a=list) · [Optional `reentry.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
 | Voyager | Distance, one-way light travel time and radial speed relative to Earth for both probes. | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) |
+| Deep Space Network | Active spacecraft links, ground station, dish, band, pointing angles and reported signal power and data rate. | [NASA/JPL DSN Now](https://eyes.nasa.gov/apps/dsn-now/) · [DSN XML](https://eyes.nasa.gov/dsn/data/dsn.xml) |
+| Juno dashboard | Jupiter and its four Galilean moons, Juno’s position or direction, one-way light time and the next predicted perijove as seen from Earth. | [Juno Perijove Tools](https://github.com/ChrisToumanian/juno-perijove-tools) · [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) · [NAIF orbit schedule](https://naif.jpl.nasa.gov/pub/naif/JUNO/kernels/spk/juno_pred_orbit.orb) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
 
 ## Environment
 
@@ -131,10 +133,10 @@
 
 | Reading | What it shows | Sources |
 | --- | --- | --- |
-| Local clock | The PC’s local time in hours, minutes and seconds. | [Windows local time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getlocaltime) |
-| Date | The PC’s local calendar date. | [Windows local time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getlocaltime) |
+| Local clock | Footer clock in local 24-hour time or UTC when selected. | [Windows time](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+| Date | Calendar date in the selected time zone. | [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
 | Uptime | Elapsed time since Windows started. | [Windows uptime](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) |
-| UTC clock | Current time and date in Coordinated Universal Time. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+| 24-hour clock | Full-size local or UTC clock with the date and astronomical readings. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
 | Julian date | Julian date and modified Julian date calculated from UTC. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD calculations](src/ephemeris.cpp) |
 | GPS week | GPS week number, day, seconds into the week and offset from UTC. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD leap-second table](src/ephemeris.cpp) |
 | Sidereal time | Local and Greenwich mean sidereal time for tracking the sky. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [HUD calculations](src/ephemeris.cpp) |
@@ -143,4 +145,4 @@
 | Coordinates | WGS84 latitude and longitude of the selected city or postal code. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) |
 | Antipode | Coordinates of the point directly opposite the selected location on Earth. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) · [HUD calculations](src/ephemeris.cpp) |
 | World clocks | Local times and dates for ten cities using Windows time-zone rules. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
-| Event history | The most recent 36 events from the current HUD session, timestamped in UTC. | [HUD event log](src/instruments.cpp) · [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+| Event history | The most recent 36 events from the current HUD session, in local time or UTC. | [HUD event log](src/instruments.cpp) · [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |

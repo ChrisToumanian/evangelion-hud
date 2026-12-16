@@ -62,11 +62,14 @@ vector<Zone> zones(){
     return result;
 }
 }
-void clocks(Series& all,const Place& p,Tick utc){
+void clocks(Series& all,const Config& c,Tick utc){
+    const auto& p=c.place;
     double days=(double(utc)-epoch)/86400;
     auto d=calendar(utc);
-    auto time=hhmm(double(utc%86400)/3600);
-    auto& z=all[Zulu];z.headline=time;z.caption=L"ZULU";z.legend=format(L"%04d-%02d-%02d",d.wYear,d.wMonth,d.wDay);
+    auto shown=c.displayTime(utc);
+    auto time=format(L"%02d:%02d:%02d",shown.wHour,shown.wMinute,shown.wSecond);
+    auto& z=all[Zulu];z.headline=time;z.caption=c.zoneLabel();
+    z.legend=format(L"%04d-%02d-%02d",shown.wYear,shown.wMonth,shown.wDay);
     // GPS time is continuous. The last UTC leap second was at the end of 2016.
     constexpr Tick leaps[]={46828800,78364800,109900800,173059200,252028800,315187200,346723200,393984000,425520000,
         457056000,504489600,551750400,599184000,820108800,914803200,1025136000,1119744000,1167264000};
@@ -93,13 +96,13 @@ void clocks(Series& all,const Place& p,Tick utc){
         v.headline=format(L"%.2f° %lc",std::abs(angle),angle>=0?L'E':L'W');
         v.add(L"GRID",loc.headline);v.add(L"MODEL",L"2025–30");
     }
-    auto& world=all[WorldTime];world.kind=Instrument::Table;world.caption=L"UTC";world.legend=time;
+    auto& world=all[WorldTime];world.kind=Instrument::Table;world.caption=c.zoneLabel();world.legend=time;
     static auto list=zones();
     for(auto& zone:list){
         SYSTEMTIME local{};
         if(!SystemTimeToTzSpecificLocalTimeEx(&zone.info,&d,&local))continue;
         Contact row;row.name=zone.city;row.subtitle=format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond);
-        row.fields={{L"DATE",format(L"%02d/%02d",local.wMonth,local.wDay),L""},{L"UTC",time,L""}};
+        row.fields={{L"DATE",format(L"%02d/%02d",local.wMonth,local.wDay),L""},{c.zoneLabel(),time,L""}};
         world.points.push_back(row);
     }
     world.stamp=1;
@@ -111,9 +114,9 @@ void ephemeris(Series& out,const Place& p,Tick utc){
         auto eq=Astronomy_Equator(body,&t,observer,EQUATOR_OF_DATE,ABERRATION);
         return Astronomy_Horizon(&t,observer,eq.ra,eq.dec,REFRACTION_NORMAL);
     };
-    auto label=[](astro_search_result_t r){
-        if(r.status!=ASTRO_SUCCESS)return wstring(L"—");
-        return utcLabel(Tick(epoch+r.time.ut*86400+.5));
+    auto event=[](Instrument& v,const wchar_t* label,astro_search_result_t r){
+        if(r.status==ASTRO_SUCCESS)v.fields.push_back({label,L"",L"",Tick(epoch+r.time.ut*86400+.5)});
+        else v.add(label,L"—");
     };
     auto& moon=out[Moon];moon.kind=Instrument::Lunar;
     auto phase=Astronomy_MoonPhase(t).angle;
@@ -122,16 +125,16 @@ void ephemeris(Series& out,const Place& p,Tick utc){
     const wchar_t* phases[]={L"NEW",L"WAXING CRESCENT",L"FIRST QUARTER",L"WAXING GIBBOUS",L"FULL MOON",L"WANING GIBBOUS",L"LAST QUARTER",L"WANING CRESCENT"};
     moon.phase=phase;moon.caption=phases[int((phase+22.5)/45)%8];moon.legend=format(L"%.1f%%",50*(1-cos(phase*deg)));
     moon.add(L"DISTANCE",format(L"%.0f",dist),L"km");
-    moon.add(L"MOONRISE",label(Astronomy_SearchRiseSet(BODY_MOON,observer,DIRECTION_RISE,t,1.2)));
-    moon.add(L"MOONSET",label(Astronomy_SearchRiseSet(BODY_MOON,observer,DIRECTION_SET,t,1.2)));
+    event(moon,L"MOONRISE",Astronomy_SearchRiseSet(BODY_MOON,observer,DIRECTION_RISE,t,1.2));
+    event(moon,L"MOONSET",Astronomy_SearchRiseSet(BODY_MOON,observer,DIRECTION_SET,t,1.2));
     moon.add(L"ELEVATION",format(L"%+.1f°",hz(BODY_MOON).altitude));
     auto& solar=out[Sun];solar.kind=Instrument::Solar;
     auto sun=hz(BODY_SUN);solar.angle=sun.azimuth;solar.phase=sun.altitude;
     solar.caption=format(L"AZ %.1f°",sun.azimuth);solar.legend=format(L"EL %+.1f°",sun.altitude);
-    solar.add(L"DAWN",label(Astronomy_SearchAltitude(BODY_SUN,observer,DIRECTION_RISE,t,1,-6)));
-    solar.add(L"SUNRISE",label(Astronomy_SearchRiseSet(BODY_SUN,observer,DIRECTION_RISE,t,1)));
-    solar.add(L"SUNSET",label(Astronomy_SearchRiseSet(BODY_SUN,observer,DIRECTION_SET,t,1)));
-    solar.add(L"DUSK",label(Astronomy_SearchAltitude(BODY_SUN,observer,DIRECTION_SET,t,1,-6)));
+    event(solar,L"DAWN",Astronomy_SearchAltitude(BODY_SUN,observer,DIRECTION_RISE,t,1,-6));
+    event(solar,L"SUNRISE",Astronomy_SearchRiseSet(BODY_SUN,observer,DIRECTION_RISE,t,1));
+    event(solar,L"SUNSET",Astronomy_SearchRiseSet(BODY_SUN,observer,DIRECTION_SET,t,1));
+    event(solar,L"DUSK",Astronomy_SearchAltitude(BODY_SUN,observer,DIRECTION_SET,t,1,-6));
     auto eq=Astronomy_Equator(BODY_SUN,&t,observer,EQUATOR_OF_DATE,ABERRATION);
     auto& earth=out[Daylight];earth.kind=Instrument::World;earth.phase=eq.dec;earth.angle=(eq.ra-Astronomy_SiderealTime(&t))*15;
     earth.caption=p.name;earth.legend=sun.altitude>0?L"DAY":sun.altitude>-6?L"TWILIGHT":L"NIGHT";
@@ -160,7 +163,7 @@ void ephemeris(Series& out,const Place& p,Tick utc){
         auto r=Astronomy_SearchSunLongitude(s.longitude,t,370);
         if(r.status!=ASTRO_SUCCESS)continue;
         Contact pt;pt.name=s.name;pt.utc=Tick(epoch+r.time.ut*86400);
-        pt.subtitle=utcLabel(pt.utc,true);
+        pt.subtitleAt=pt.utc;pt.withDate=true;
         auto h=Astronomy_Horizon(&t,observer,s.ra/15,s.dec,REFRACTION_NORMAL);
         pt.fields={{L"AZIMUTH",format(L"%.0f°",h.azimuth),L""},{L"ELEVATION",format(L"%+.0f°",h.altitude),L""}};
         if(delta<=s.before && delta>=-s.after){
@@ -171,6 +174,6 @@ void ephemeris(Series& out,const Place& p,Tick utc){
     }
     std::sort(shower.points.begin(),shower.points.end(),[](auto& a,auto& b){return a.utc<b.utc;});
     if(!shower.points.empty())shower.deadline=shower.points.front().utc;
-    if(shower.caption.empty()){shower.caption=L"NEXT PEAK";shower.legend=L"UTC";}
+    if(shower.caption.empty()){shower.caption=L"NEXT PEAK";shower.showZone=true;}
 }
 } // namespace hud

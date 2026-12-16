@@ -1,6 +1,6 @@
 # Instrument guide
 
-This guide covers the 15 operating modes and 67 additional readings in Evangelion HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, ten category modes and 69 additional readings in Evangelion HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -9,7 +9,7 @@ This guide covers the 15 operating modes and 67 additional readings in Evangelio
 1. Right-click the tray icon and open **Settings → Readings**.
 2. Jump to one of the ten categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
 3. Choose **Auto** for the complete rotation or use an [operating mode](#operating-modes) to narrow it. This preserves the individual switches. Showing a reading outside the current mode returns to Auto.
-4. Use **Location** to change the city shared by the location-based displays. The footer always follows the computer clock. A **Z** suffix means UTC. Times marked **PT** are Pacific time.
+4. Use **Location** to change the city shared by the location-based displays. The HUD uses your PC’s local time in 24-hour format. Enable **General → Use UTC (Zulu)** to switch to UTC. A **Z** suffix marks UTC. Times marked **PT** are Pacific time.
 5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
 
 ![The additional instrument switches in Settings](docs/instrument-settings.png)
@@ -20,27 +20,24 @@ These are informational displays. Network delays, outages, model errors and inco
 
 ## Operating modes
 
-Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. Modes filter the readings you have enabled. The date, local clock, uptime and event history remain available in every mode when enabled. Your selection survives a restart.
+Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. **Auto** includes all enabled readings. Each other mode includes only the enabled entries in the corresponding [readings table](READINGS.md).
 
-![Traffic mode selected with the Clear all button above the categories and Radio readings marked Outside mode](docs/traffic-mode.png)
-
-| Mode | Readings in rotation |
+| Mode | Readings |
 | --- | --- |
-| Auto | All enabled readings |
-| System | PC activity, storage, network, sensors, music and internet outages |
-| Orbital | Satellites, launches, space and astronomy, amateur passes, satellite counts and time references |
-| Regional | Local traffic, weather, radio, global summaries, time and place, buoys and tides |
-| Environment | Weather, hazards, air quality, oceans, snow, reservoirs and solar activity |
-| Marine | Vessels, buoys, tides, current weather, pressure and weather alerts |
-| Traffic | Nearby aircraft and ships, passenger trains, highway reports and world flight counts |
-| Radio | Repeaters, broadcasts, weather radio, HF propagation, APRS, airports, cell towers, amateur passes, solar activity and grid locator |
-| Aviation | Aircraft, airports, airport weather, weather stations, radar, pressure, world flight counts and UTC |
-| Weather | Current conditions, forecast, radar, alerts, lightning, air quality, snow, pressure, stations, airport weather and weather radio |
-| Astronomy | Moon, Sun, planets, meteors, asteroids, day and night, sidereal time and Julian date |
-| Network | Download, upload, adapter, connectivity, latency, outages and subsea cables |
-| Power | CPU and GPU power, battery level and health, UPS, grid load and renewables |
-| Global | Earthquake, flight and satellite counts, outages, subsea cables, grid load, renewables, reservoirs and world clocks |
-| Time and place | Time standards, world clocks, coordinates, grid locator, magnetic north and antipode |
+| [System](READINGS.md#system) | PC activity, drives, audio, music, battery, meter and history graph |
+| [Hardware](READINGS.md#hardware) | Sensors, power, drive health, latency, connectivity and local services |
+| [Network](READINGS.md#network) | Download, upload, adapter and public IP |
+| [Traffic](READINGS.md#traffic) | Aircraft and ships with their maps |
+| [Radio](READINGS.md#radio) | Radio stations, propagation, airports, cell towers and amateur passes |
+| [Space](READINGS.md#space) | Launches, satellites, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
+| [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
+| [Global](READINGS.md#global) | Counts, infrastructure, outages, energy and reservoirs |
+| [Local](READINGS.md#local) | Rail, roads, peaks, lookouts, snowpack, pressure, stations and airport weather |
+| [Time and place](READINGS.md#time-and-place) | Footer, clocks, coordinates, magnetic north and event history |
+
+The footer appears in **Auto** and **Time and place** when at least one footer reading is on. Selecting a mode keeps your other switches intact. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
+
+![Traffic mode selected with aircraft and marine controls and Radio marked Outside mode](docs/traffic-mode.png)
 
 **Clear all** works across all modes. It turns off every reading, including the footer, meter, graph, music, public IP and launches. You can start again with one switch. If the HUD is blank, use the tray icon to open **Readings** and check the selected mode. **Turn all on** enables every reading, including optional inputs. Location, map preferences, event priority and sounds keep their current settings.
 
@@ -74,6 +71,14 @@ Refresh times are nominal while the HUD is active. Switching between cached cont
 | Day and night | Local solar terminator over [Natural Earth](https://www.naturalearthdata.com/) land outlines. | Local every 5 min |
 | Reentries | [SIS](https://sicto.si/api/sis-reentry.php?a=list) modeled early, middle and late windows for a limited monitored set. The displayed epoch identifies the observation age. Local CSV accepts additional objects including rocket bodies. The estimates can shift substantially. | 6 h |
 | Voyager | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) Earth distance, one-way light time and Earth-relative radial speed for each spacecraft. | Daily |
+| Deep Space Network | [NASA/JPL DSN Now](https://eyes.nasa.gov/apps/dsn-now/) and its [XML feed](https://eyes.nasa.gov/dsn/data/dsn.xml) supply station, dish, spacecraft ID, band, active directions, antenna angles and available rate and power. | Every 5 minutes |
+| Juno dashboard | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) supplies Juno’s Jupiter-relative positions and velocities. [NAIF](https://naif.jpl.nasa.gov/pub/naif/JUNO/kernels/spk/juno_pred_orbit.orb) supplies predicted perijoves. [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates Jupiter and its four Galilean moons. | Daily while running, with local updates every minute |
+
+**Juno dashboard** adapts [Juno Perijove Tools](https://github.com/ChrisToumanian/juno-perijove-tools). The selected city sets the viewing angle. Up indicates increasing elevation and right indicates increasing azimuth. The plot follows the moons, with symbols enlarged for legibility. A dim ring marks a moon projected behind Jupiter.
+
+**Juno range** measures distance from Jupiter’s center. **Jupiter ΔZ** measures depth along the line of sight, with positive values farther from Earth than Jupiter. Both use Jupiter’s equatorial radius (1 Rj = 71,492 km). **Az / El** gives azimuth and elevation. **Light time** is the one-way delay to Earth. **PJ** shows the next predicted perijove number and its approximate Earth observation time, including that delay. It follows the local or UTC setting.
+
+The HUD interpolates ten-minute JPL samples in memory. If the trajectory is missing or out of date, **Moons only** keeps the local sky view and hides the spacecraft. The next attempt follows an hour after an unsuccessful download. A missing schedule hides the perijove time.
 
 The existing satellite cache supplies the orbital readings. Running a countdown never downloads new orbital elements on each tick. A pass that cannot be estimated is skipped.
 
@@ -109,7 +114,7 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 
 ### Time and place
 
-UTC clock, Julian date, GPS week, local mean sidereal time, Maidenhead grid, WGS84 coordinates, antipode and world clocks run locally. Windows supplies time-zone rules. GPS time uses a built-in leap-second table through 2017. Magnetic declination uses [WMM 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) at sea level through 2029. Event history lasts for this session only.
+The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead grid, WGS84 coordinates, antipode and world clocks run locally. Windows supplies time-zone rules. GPS time uses a built-in leap-second table through 2017. Magnetic declination uses [WMM 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) at sea level through 2029. Event history lasts for this session only.
 
 ### Hardware
 

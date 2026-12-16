@@ -460,11 +460,7 @@ struct App {
         if(forecastTask.valid())settings.updateStatus(L"Updating forecast…");
         else if(cache.failed())settings.updateStatus(L"Forecast unavailable. Next check in an hour.");
         else{
-            if(cache.data.fetched){
-                Tick ft=cache.data.fetched*10000000ULL;
-                FILETIME utc{DWORD(ft),DWORD(ft>>32)},local{};
-                if(FileTimeToLocalFileTime(&utc,&local))FileTimeToSystemTime(&local,&settings.forecastTime);
-            }
+            if(cache.data.fetched)settings.forecastTime=config.displayTime(cache.data.fetched);
             settings.updateStatus({});
         }
     }
@@ -481,8 +477,9 @@ struct App {
         }
         if(config.on(Aircraft)){
             auto status=air.status(now);
+            auto stamp=config.displayTime(air.stamp);
             wstring message=status?config.tr(status):format(config.tr(L"%u aircraft  ·  %02d:%02d"),
-                            unsigned(air.feed.planes.size()),air.stamp.wHour,air.stamp.wMinute);
+                            unsigned(air.feed.planes.size()),stamp.wHour,stamp.wMinute)+(config.useUtc?L"Z":L"");
             if(!visible && status && now>=air.refreshAt && now>=air.blockedUntil)
                 message=config.tr(L"Updates when the flight grid is visible.");
             if(settings.aircraftStatus!=message){settings.aircraftStatus=message;settings.sync();}
@@ -497,8 +494,9 @@ struct App {
                 marineTask=std::async(std::launch::async,fetchMarine,marineRequest);
             }
             auto status=sea.status(now);
+            auto stamp=config.displayTime(sea.stamp);
             wstring message=status?config.tr(status):format(config.tr(L"%u vessels  ·  %02d:%02d"),
-                              unsigned(sea.ships().size()),sea.stamp.wHour,sea.stamp.wMinute);
+                              unsigned(sea.ships().size()),stamp.wHour,stamp.wMinute)+(config.useUtc?L"Z":L"");
             if(!showing && now>=sea.refreshAt && now>=sea.blockedUntil)
                 message=config.tr(L"Updates when marine traffic is visible.");
             if(settings.marineStatus!=message){settings.marineStatus=message;settings.sync();}
@@ -551,8 +549,7 @@ struct App {
         const auto active=config.active();
         const bool switched=activeMode!=active.mode;
         if(switched)board.requested=Count;
-        if(switched && active.mode==MarineMode && active.on(Marine))model.showMarine(GetTickCount64());
-        else if(switched && (active.mode==AviationMode || active.mode==TrafficMode) && active.on(Aircraft))
+        if(switched && active.mode==TrafficMode && active.on(Aircraft))
             model.showAircraft(GetTickCount64());
         else if(active.on(Aircraft) && !(activeMask&bit(Aircraft)))model.showAircraft(GetTickCount64());
         else if(active.on(Satellites) && (!(activeMask&bit(Satellites)) ||
@@ -585,7 +582,7 @@ struct App {
             auto section=CreatePopupMenu();
             for(auto& ch:channels)if(ch.group==i)
                 AppendMenuW(section,MF_STRING|(config.on(ch.id)?0:MF_GRAYED)|(model.layout.shows(ch.id)?MF_CHECKED:0),100+ch.id,config.tr(ch.name));
-            AppendMenuW(extraMenu,MF_POPUP,UINT_PTR(section),config.tr(groups[i]));
+            AppendMenuW(extraMenu,MF_POPUP,UINT_PTR(section),config.tr(modes[groupModes[i]]));
         }
         AppendMenuW(m,MF_POPUP,UINT_PTR(extraMenu),config.tr(L"Instruments"));
         AppendMenuW(m,MF_POPUP,UINT_PTR(corner),config.tr(L"&Corner"));
@@ -617,7 +614,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.3.0\n";
+            wstring credits=L"Evangelion HUD   /   1.4.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
@@ -782,9 +779,9 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
     if(!RegisterClassW(&wc))return 1;
     if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"Evangelion HUD tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
     const auto active=a.config.active();
-    if((showMarine || active.mode==MarineMode) && active.on(Marine))a.model.showMarine(GetTickCount64());
+    if(showMarine && active.on(Marine))a.model.showMarine(GetTickCount64());
     else if(showSatellites && active.on(Satellites))a.model.showSatellites(GetTickCount64());
-    else if((active.mode==AviationMode || active.mode==TrafficMode) && active.on(Aircraft))a.model.showAircraft(GetTickCount64());
+    else if(active.mode==TrafficMode && active.on(Aircraft))a.model.showAircraft(GetTickCount64());
     a.place();
     if(!a.hud)return 1;
     a.activeMask=active.mask;a.activeMusic=active.nowPlaying;a.activeMode=active.mode;

@@ -6,6 +6,19 @@
 namespace hud {
 using std::string;
 using Json=picojson::value;
+// Keep persisted IDs independent of category order, including the old themed presets.
+static constexpr int modeIds[]{0,1,15,11,6,7,2,4,13,3,14};
+static_assert(std::size(modeIds)==ModeCount);
+static Mode savedMode(int id){
+    switch(id){
+    case 5:case 8:return TrafficMode;   // Marine, Aviation
+    case 9:return EnvironmentMode;      // Weather
+    case 10:return SpaceMode;           // Astronomy
+    case 12:return HardwareMode;        // Power
+    }
+    for(int i=0;i<ModeCount;i++)if(modeIds[i]==id)return Mode(i);
+    return AllMode;
+}
 static string utf8(const wstring& s){
     int n=WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),nullptr,0,nullptr,nullptr);
     string buf(n,'\0');
@@ -112,13 +125,19 @@ bool loadConfig(const wstring& path, Config& c){
     flag("marineMap",c.marineMap);
     flag("hideStationary",c.hideStationary);
     flag("eventPriority",c.priority);flag("instrumentTones",c.tones);
-    c.mode=Mode(integer("operationMode",0,0,ModeCount-1));
+    flag("useUtc",c.useUtc);
+    c.mode=savedMode(integer("operationMode",0,0,15));
     c.radioModes=integer("radioModes",15,1,15);
     c.radioBands=integer("radioBands",7,1,7);
     if(obj.get("instruments").is<picojson::object>()){
         const auto& flags=obj.get("instruments");
+        // Respect a previous Clear all when upgrading from an earlier version.
+        if(!c.mask && !c.graph && !c.meter && !c.launches && !c.nowPlaying){
+            c.enabled.reset(Dsn);c.enabled.reset(Juno);
+        }
         for(auto& spec:channels){
-            const auto& v=flags.get(utf8(spec.name));
+            const auto& v=spec.id==Zulu && !flags.get("24-hour clock").is<bool>()?
+                flags.get("UTC clock"):flags.get(utf8(spec.name));
             if(v.is<bool>())c.enabled[spec.id]=v.get<bool>();
         }
     }
@@ -160,7 +179,8 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["marineMap"]=Json(c.marineMap);
     obj["hideStationary"]=Json(c.hideStationary);
     obj["eventPriority"]=Json(c.priority);obj["instrumentTones"]=Json(c.tones);
-    obj["operationMode"]=Json(double(c.mode));
+    obj["useUtc"]=Json(c.useUtc);
+    obj["operationMode"]=Json(double(modeIds[c.mode]));
     obj["radioModes"]=Json(double(c.radioModes));obj["radioBands"]=Json(double(c.radioBands));
     picojson::object readings;
     for(auto& spec:channels)readings[utf8(spec.name)]=Json(bool(c.enabled[spec.id]));

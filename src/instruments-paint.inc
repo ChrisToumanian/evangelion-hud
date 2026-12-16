@@ -42,14 +42,14 @@
         label(config.tr(channel(id).name),l.left()+3,242,107,12,ice,false,L"Bahnschrift",true);
         wstring value=v.headline+L" "+v.unit,text=v.caption;
         if(!v.points.empty()){
-            auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.subtitle;
+            auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
         label(value,l.left()+3,261,108,14,v.warning?red:hot,false,L"Consolas",true);
         if(!v.trace.empty())graph(v,129,236,l.right()-131,32);
         else{
             label(text,131,242,l.right()-134,12,mint,true,L"Bahnschrift",true);
             wstring details=v.legend;
-            if(!v.fields.empty())details=v.fields[0].title+L"   "+v.fields[0].value+L" "+v.fields[0].unit;
+            if(!v.fields.empty())details=v.fields[0].title+L"   "+v.fields[0].text(config)+L" "+v.fields[0].unit;
             label(details,131,261,l.right()-134,13,hot,true,L"Consolas",true);
         }
         g.Restore(saved);
@@ -179,6 +179,168 @@
         }
         g.Restore(state);
     }
+    void dish(const DsnLink& a,size_t index,size_t count){
+        const auto* mono=L"Consolas";
+        // Elevation view. The rim and hoops are sections of a projected paraboloid.
+        const auto dim=faded(ice,100);
+        for(int k=0;k<5;k++)stroke(12,40+k*20,95,40+k*20,faded(ice,36),.75f);
+        for(int k=0;k<5;k++)stroke(14+k*20,37,14+k*20,120,faded(ice,36),.75f);
+        stroke(18,121,88,121,ice);
+        for(float sign:{-1.f,1.f}){
+            stroke(51+sign*5,87,51+sign*18,118,hot,1.7f);
+            stroke(51+sign*13,118,51-sign*9,100,line);
+            stroke(51+sign*9,100,51-sign*4,89,line);
+            box(51+sign*17-6,117,12,3,hot);
+        }
+        stroke(40,100,62,100,line);
+        auto saved=g.Save();
+        g.TranslateTransform(51,85);
+        g.RotateTransform(-float(a.elevation));
+        stroke(0,0,9,0,line,5);
+        g.TranslateTransform(6,0);
+        for(float t:{.33f,.66f,1.f}){
+            float x=14*t*t;
+            Pen hoop(t==1?hot:faded(line,165),t==1?1.4f:.85f);
+            g.DrawEllipse(&hoop,x-7*t,-31*t,14*t,62*t);
+        }
+        for(int k=0;k<12;++k){
+            float dx=7*cos(k*30*deg),dy=31*sin(k*30*deg);
+            Pen rib(k%3?faded(line,191):hot,k%3?.8f:1.35f);
+            g.DrawBezier(&rib,0.f,0.f,dx/3,dy/3,(14+2*dx)/3,2*dy/3,14+dx,dy);
+        }
+        for(float sign:{-1.f,1.f})stroke(14,sign*30,31,0,ice,1.1f);
+        box(28,-2,6,4,hot);
+        if(a.receiving || a.transmitting){
+            int active=config.animate?int(model.viewUtc%3):1;
+            for(int i=0;i<3;i++){
+                int phase=a.receiving?2-i:i;
+                float r=7+4*i;
+                Pen wave(phase==active?mint:faded(mint,127),1.45f);
+                g.DrawArc(&wave,31-r,-r,2*r,2*r,-39.f,78.f);
+            }
+        }
+        g.Restore(saved);
+        ring(51,85,4.5f,hot,1.6f);
+        box(49.5f,83.5f,3,3,ice);
+
+        label(format(L"%02u/%02u",unsigned(index+1),unsigned(count)),105,38,73,10.6f,ice,true,mono);
+        label(a.craft,104,58,74,23,hot,true,L"Bahnschrift",true);
+        stroke(105,73,178,73,dim);
+        label(a.band,105,85,24,13,ice,false,mono,true);
+        label(L"RX",134,85,18,12,a.receiving?mint:dim,true,mono);
+        label(L"TX",160,85,18,12,a.transmitting?mint:dim,true,mono);
+        // Keep the instantaneous meter visible as real five-minute samples arrive.
+        bool trend=a.history.size()>1;
+        double level=a.power<0?(a.power+180)/120:a.power/100;
+        for(int k=0;k<15;k++){
+            box(105+5*k,99,3.5f,trend?6:13,k<level*15?line:faded(line,50));
+            if(!trend)stroke(105+5*k,116,105+5*k,k%5?118:121,dim);
+        }
+        if(trend){
+            for(int k=0;k<3;k++)stroke(105,109+k*6,178,109+k*6,dim,.65f);
+            auto [lo,hi]=std::minmax_element(a.history.begin(),a.history.end());
+            double span=std::max(a.receiving?6.:1.,*hi-*lo);
+            auto y=[&](double p){return float(115-11*(p-(*lo+*hi)/2)/span);};
+            float dx=72.f/(a.history.size()-1);
+            for(size_t i=1;i<a.history.size();++i)
+                stroke(105+(i-1)*dx,y(a.history[i-1]),105+i*dx,y(a.history[i]),ice,1.25f);
+            box(175,y(a.history.back())-2,4,4,mint);
+        }
+    }
+    void junoPanel(const Instrument& view){
+        if(!view.jovian)return;
+        const auto& m=*view.jovian;
+        const auto* mono=L"Consolas";
+        const auto gold=Color(255,209,100);
+        const float cx=94,cy=79,r=std::max(6.f,m.radius);
+        for(float x:{10.f,178.f})for(float y:{32.f,125.f}){
+            stroke(x,y,x+(x<cx?6:-6),y,faded(ice,145));
+            stroke(x,y,x,y+(y<cy?5:-5),faded(ice,145));
+        }
+        for(int i=-3;i<=3;++i){
+            float x=cx+i*20;
+            stroke(x,cy-1,x,cy+1,faded(ice,68),.75f);
+            stroke(x-1,cy,x+1,cy,faded(ice,68),.75f);
+        }
+        // Thin belts and an oblate limb, oriented to Jupiter's projected pole.
+        auto saved=g.Save();
+        g.TranslateTransform(cx,cy);
+        g.RotateTransform(m.northAngle);
+        Pen rim(hot,1.15f);
+        SolidBrush fill(faded(line,80));
+        g.FillEllipse(&fill,-r,-.93f*r,2*r,1.86f*r);
+        g.DrawEllipse(&rim,-r,-.93f*r,2*r,1.86f*r);
+        for(float h:{-.65f,-.28f,.25f,.6f}){
+            float x=r*sqrtf(1-h*h);
+            stroke(-x,h*r*.93f,x,h*r*.93f,hot,std::abs(h)<.4f?1.5f:.65f);
+        }
+        g.Restore(saved);
+        struct Tag {float x,y,w,radius;wstring name;Color ink;};
+        vector<Tag> tags;
+        auto tag=[&](float x,float y,float width,float size,const wchar_t* name,Color ink){
+            wstring text=config.tr(name);
+            for(auto& c:text)c=towupper(c);
+            tags.push_back({x,y,width,size,text,ink});
+        };
+        if(m.tracked){
+            auto a=m.craft;
+            float x=cx+a.x,y=cy+a.y;
+            auto ink=a.hidden?faded(gold,145):gold;
+            if(m.outside){
+                float h=std::hypot(a.x,a.y),dx=a.x/h,dy=a.y/h;
+                polygon({{x+dx*4,y+dy*4},{x-dx*5-dy*3.7f,y-dy*5+dx*3.7f},
+                         {x-dx*3,y-dy*3},{x-dx*5+dy*3.7f,y-dy*5-dx*3.7f}},ink);
+                stroke(x-dx*6,y-dy*6,x-dx*10,y-dy*10,ink,1.3f);
+            }else{
+                // The Y-shaped three-panel spacecraft from the original dashboard.
+                for(int k=0;k<3;k++){
+                    float dx=cos((90+120*k)*deg),dy=sin((90+120*k)*deg);
+                    stroke(x,y,x+5*dx,y+5*dy,ink,1.7f);
+                }
+            }
+            tag(x,y,26,6,L"JUNO",ink);
+        }
+        tag(cx,cy,44,r+1,L"Jupiter",hot);
+        const wchar_t* names[]={L"Callisto",L"Ganymede",L"Europa",L"Io"};
+        const float widths[]={50,50,38,16};
+        for(int k=0;k<4;k++){
+            auto a=m.moons[3-k];
+            float x=cx+a.x,y=cy+a.y;
+            auto ink=a.hidden?faded(ice,143):ice;
+            ring(x,y,2,ink,1.2f);
+            if(!a.hidden)box(x-.65f,y-.65f,1.3f,1.3f,mint);
+            tag(x,y,widths[k],3,names[k],ink);
+        }
+        // Find a clear label beside each marker, especially during conjunctions.
+        vector<RectF> occupied;
+        for(auto& a:tags)occupied.emplace_back(a.x-a.radius,a.y-a.radius,2*a.radius,2*a.radius);
+        for(const auto& a:tags){
+            float score=1e8f;
+            RectF best;
+            for(float dy:{0.f,-13.f,13.f,-26.f,26.f,-39.f,39.f,-52.f,52.f})for(int side:{1,-1,0}){
+                if(!dy && !side)continue;
+                float left=std::clamp(a.x+side*(a.w/2+a.radius+3)-a.w/2,11.f,177-a.w);
+                float top=std::clamp(a.y+dy-6,32.f,113.f);
+                RectF area(left,top,a.w,12);
+                float cost=std::hypot(left+a.w/2-a.x,top+6-a.y)+(side<0?2:0);
+                for(auto& other:occupied)if(area.IntersectsWith(other))cost+=1000;
+                if(cost<score){score=cost;best=area;}
+            }
+            occupied.push_back(best);
+            float x=std::clamp(a.x,best.X+2,best.X+a.w-2),y=std::clamp(a.y,best.Y+1,best.Y+11);
+            float d=std::hypot(x-a.x,y-a.y);
+            if(d>a.radius+6)stroke(a.x+(x-a.x)*a.radius/d,a.y+(y-a.y)*a.radius/d,x,y,faded(a.ink,133),.75f);
+            label(a.name,best.X,best.Y+6,a.w,10.6f,a.ink,false,mono,true,true);
+        }
+        stroke(9,130,179,130,faded(line,165));
+        if(m.nextObservation && m.tracked){
+            label(view.caption,9,147,60,13,hot,false,mono);
+            label(config.timeLabel(m.nextObservation,true),68,147,111,12.5f,mint,true,mono,true);
+        }else{
+            label(m.tracked?L"JPL / HORIZONS":config.tr(L"Moons only"),9,147,100,11.5f,hot,false,mono,true);
+            label(config.place.name,111,147,68,11.5f,ice,true,L"Segoe UI",true);
+        }
+    }
     void instrument(){
         auto found=model.instruments.find(l.focus);if(found==model.instruments.end())return;
         auto& v=found->second;
@@ -192,9 +354,10 @@
         polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
         bool dark=line.GetR()*3+line.GetG()*6+line.GetB()<850;
         label(title,11,16,chip-18,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        wstring right=local?config.place.name:v.warning?config.tr(L"CAUTION"):v.offline?L"—":utcLabel(v.stamp==1?model.viewUtc:v.stamp);
+        wstring right=local?config.place.name:v.warning?config.tr(L"CAUTION"):v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
         label(right,chip,16,180-chip,11.7f,v.warning?red:ice,true,local?L"Segoe UI":mono,true);
         auto line1=config.tr(v.caption),line2=config.tr(v.legend);
+        if(v.showZone)line2=config.zoneLabel();
         auto row=[&](wstring a,wstring b,float y,bool active){
             if(active)polygon({{9,y-4},{14,y},{9,y+4}},mint);
             label(a,17,y,84,11.8f,active?mint:hot,false,L"Bahnschrift",true);
@@ -204,10 +367,17 @@
             label(text,9,y,170,height,ink,false,mono,true,true);
         };
         switch(v.kind){
+        case Instrument::Jovian:junoPanel(v);return;
+        case Instrument::Dish:{
+            const auto& link=v.links[focus];
+            dish(link,focus,v.links.size());
+            line1=link.station;line2=link.dish;
+            break;
+        }
         case Instrument::World:worldPanel(v,focus);break;
         case Instrument::Precipitation:
             region(v,focus);
-            if(!v.times.empty())line2=utcLabel(v.times[(model.viewUtc-v.stamp)%v.times.size()]);
+            if(!v.times.empty())line2=config.timeLabel(v.times[(model.viewUtc-v.stamp)%v.times.size()]);
             break;
         case Instrument::Lunar:diskOfMoon(v.phase);break;
         case Instrument::Solar:case Instrument::Sky:case Instrument::Map:
@@ -218,8 +388,8 @@
                 for(size_t i=0;i<std::min<size_t>(n,5);++i){
                     auto& p=v.points[(focus+i)%n];
                     float y=38+i*19;
-                    label(utcLabel(p.utc),9,y,44,10.4f,mint,false,mono);
-                    label(config.tr(p.name)+L" / "+config.tr(p.subtitle),54,y,124,11.1f,i?hot:ice,false,mono,true);
+                    label(config.timeLabel(p.utc),9,y,44,10.4f,mint,false,mono);
+                    label(config.tr(p.name)+L" / "+p.description(config),54,y,124,11.1f,i?hot:ice,false,mono,true);
                 }
                 line2=format(L"%02u",unsigned(n));
             }else{
@@ -227,12 +397,12 @@
                 if(count)center(L"T−"+remaining(v.deadline,model.viewUtc),48,22,hot);
                 for(size_t i=0;i<std::min<size_t>(n,count?3:5);++i){
                     auto index=(i+(n>5?focus:0))%n;auto& pt=v.points[index];
-                    row(config.tr(pt.name),config.tr(pt.subtitle),(count?74:39)+i*(count?19:18),index==focus);
+                    row(config.tr(pt.name),pt.description(config),(count?74:39)+i*(count?19:18),index==focus);
                 }
                 if(!count && n<4 && !v.headline.empty())center(v.headline,109,14,hot);
                 if(!count && n<4 && v.headline.empty() && n){
                     auto& f=v.points[focus].fields;
-                    if(!f.empty())row(config.tr(f.front().title),f.front().value+L" "+f.front().unit,104,false);
+                    if(!f.empty())row(config.tr(f.front().title),f.front().text(config)+L" "+f.front().unit,104,false);
                 }
                 if(l.focus==HF)line2=L"D / N";
                 else if(n && line1.empty())line1=channel(l.focus).source;
@@ -243,7 +413,7 @@
         case Instrument::Chart:case Instrument::Equalizer:{
             if(l.focus==Tides){
                 for(size_t i=0;i<std::min<size_t>(2,v.points.size());i++){
-                    auto& pt=v.points[i];row(wstring(config.tr(pt.name))+L" "+utcLabel(pt.utc),pt.subtitle,40+i*17,!i);
+                    auto& pt=v.points[i];row(wstring(config.tr(pt.name))+L" "+config.timeLabel(pt.utc),pt.subtitle,40+i*17,!i);
                 }
             }else{
                 label(v.headline,10,48,104,26,hot,false,mono,true);
@@ -268,7 +438,7 @@
             label(config.tr(pt.name),10,140,130,12.2f,hot,false,L"Bahnschrift",true);
             label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140,140,39,10.5f,mint,true,mono);
             auto dist=format(pt.miles<100?L"%.1f %ls":L"%.0f %ls",pt.miles,config.tr(L"MI"));
-            auto desc=pt.subtitle;
+            auto desc=pt.description(config);
             if(l.focus==Cables)desc=v.caption;
             if(l.focus==Planets)desc=v.legend;
             if(v.kind==Instrument::Map){
@@ -278,7 +448,7 @@
             label(dist,117,154,62,11,ice,true,mono,true);
         }else{
             if(line1.empty())line1=channel(l.focus).source;
-            if(line2.empty())line2=utcLabel(v.stamp);
+            if(line2.empty())line2=config.timeLabel(v.stamp);
             label(line1,9,147,100,11.6f,hot,false,L"Bahnschrift",true);
             label(line2,109,147,70,11.8f,mint,true,mono,true);
         }

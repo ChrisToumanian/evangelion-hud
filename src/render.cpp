@@ -302,7 +302,7 @@ struct Painter {
             label(config.tr(status?status:(marine?L"No recent vessels":L"No aircraft reported")),10,marine?138.f:152.f,168,11.7f,ice,false,L"Segoe UI",true);
             return;
         }
-        label(format(L"%02d:%02d",grid.stamp.wHour,grid.stamp.wMinute),137,marine?119.f:130.f,42,10.4f,mint,true,mono);
+        label(config.timeLabel(grid.stamp),137,marine?119.f:130.f,42,10.4f,mint,true,mono);
         const size_t selected=grid.index%contacts.size();
         std::array<PointF,GridType::limit> points;
         for(size_t i=0;i<contacts.size();++i){
@@ -823,8 +823,7 @@ struct Painter {
         bool clock=config.on(Clock),up=config.on(Uptime);
         float extra=320.f*(surface.grid.columns-1);
         g.TranslateTransform(0.f,float(surface.grid.footer()-275));
-        SYSTEMTIME local{};
-        GetLocalTime(&local);
+        auto local=config.displayTime(utcSeconds());
         stroke(14,278,306+extra,278,hot,1.6f);
         constexpr float baseline=291.5f;
         if(config.on(LocalDate)){
@@ -837,7 +836,7 @@ struct Painter {
             left+=52;
         }
         if(clock){
-            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond),211+extra,baseline-.5f,95,21,hot,true,L"Consolas");
+            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond)+(config.useUtc?L"Z":L""),211+extra,baseline-.5f,95,config.useUtc?18.f:21.f,hot,true,L"Consolas");
         }
         if(up){
             auto mins=GetTickCount64()/60000;

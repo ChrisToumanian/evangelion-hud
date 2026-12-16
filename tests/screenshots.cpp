@@ -212,7 +212,7 @@ bool captureMarine(){
 bool captureCompactSky(){
     Config c;
     c.place={L"Tokyo",35.6895,139.6917};
-    c.mode=AstronomyMode;
+    c.mode=SpaceMode;
     c=c.active();
     c.columns=c.rows=2;
     Model m;

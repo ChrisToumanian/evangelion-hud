@@ -80,7 +80,7 @@ void MarineGrid::accept(MarineFeed result,const Place& request,Tick now){
     feed=std::move(result);
     refreshAt=now+interval;
     index=0;rotateAt=now+highlight;
-    if(feed.ok)GetLocalTime(&stamp);
+    if(feed.ok)stamp=utcSeconds();
 }
 void MarineGrid::advance(Tick now,bool entering){
     if(entering || !rotateAt || index>=ships().size()){

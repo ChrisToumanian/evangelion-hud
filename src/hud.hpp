@@ -30,19 +30,18 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
-// Mode indices are saved in settings. Append new modes to keep older selections valid.
-enum Mode {AllMode, SystemMode, OrbitMode, RegionMode, EnvironmentMode,
-    MarineMode, TrafficMode, RadioMode, AviationMode, WeatherMode, AstronomyMode,
-    NetworkMode, PowerMode, GlobalMode, TimeMode, ModeCount};
-enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,GroupCount};
-inline constexpr const wchar_t* groups[]{L"Radio",L"Space",L"Environment",L"Hardware",L"Global",L"Local",L"Time and place"};
-inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Orbital",L"Regional",L"Environment",
-    L"Marine",L"Traffic",L"Radio",L"Aviation",L"Weather",L"Astronomy",
-    L"Network",L"Power",L"Global",L"Time and place"};
+// Auto followed by the Readings categories in their display order.
+enum Mode {AllMode,SystemMode,HardwareMode,NetworkMode,TrafficMode,RadioMode,SpaceMode,
+    EnvironmentMode,GlobalMode,LocalMode,TimeMode,ModeCount};
+inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Hardware",L"Network",L"Traffic",
+    L"Radio",L"Space",L"Environment",L"Global",L"Local",L"Time and place"};
 static_assert(std::size(modes)==ModeCount);
+enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,GroupCount};
+inline constexpr Mode groupModes[]{RadioMode,SpaceMode,EnvironmentMode,HardwareMode,GlobalMode,LocalMode,TimeMode};
+static_assert(std::size(groupModes)==GroupCount);
 struct Channel {Metric id;const wchar_t* name; Metric feed; Group group;const wchar_t* source;unsigned seconds;};
 inline constexpr Channel channels[]{
     {Repeater,L"HAM repeaters",Repeater,RadioGroup,L"HearHam + CSV",86400},
@@ -74,6 +73,8 @@ inline constexpr Channel channels[]{
     {Daylight,L"Day and night",Moon,SpaceGroup,L"Natural Earth",300},
     {Reentry,L"Reentries",Reentry,SpaceGroup,L"SIS / CSV",21600},
     {Voyager,L"Voyager",Voyager,SpaceGroup,L"NASA JPL Horizons",86400},
+    {Dsn,L"Deep Space Network",Dsn,SpaceGroup,L"NASA / JPL",300},
+    {Juno,L"Juno dashboard",Juno,SpaceGroup,L"NASA / JPL",86400},
     {Vram,L"GPU memory",Vram,HardwareGroup,L"Windows / NVML",2},
     {GpuWatts,L"GPU power",Vram,HardwareGroup,L"NVML / WMI",2},
     {CpuWatts,L"CPU power",Vram,HardwareGroup,L"Hardware Monitor",2},
@@ -102,7 +103,7 @@ inline constexpr Channel channels[]{
     {Pressure,L"Air pressure",Snow,LocalGroup,L"Open-Meteo",3600},
     {Stations,L"Weather stations",Metar,LocalGroup,L"NOAA AWC",1800},
     {Metar,L"Airport weather",Metar,LocalGroup,L"NOAA METAR",1800},
-    {Zulu,L"UTC clock",Zulu,TimeGroup,L"UTC",1},
+    {Zulu,L"24-hour clock",Zulu,TimeGroup,L"Windows",1},
     {Julian,L"Julian date",Zulu,TimeGroup,L"UTC",1},
     {GpsWeek,L"GPS week",Zulu,TimeGroup,L"GPS",1},
     {Sidereal,L"Sidereal time",Zulu,TimeGroup,L"LST",1},
@@ -111,7 +112,7 @@ inline constexpr Channel channels[]{
     {Position,L"Coordinates",Zulu,TimeGroup,L"WGS84",1},
     {Antipode,L"Antipode",Zulu,TimeGroup,L"Great circle",1},
     {WorldTime,L"World clocks",Zulu,TimeGroup,L"Windows zones",1},
-    {EventLog,L"Event history",EventLog,TimeGroup,L"UTC",1},
+    {EventLog,L"Event history",EventLog,TimeGroup,L"HUD",1},
 };
 static_assert(std::size(channels)==EndMetric-Count-1);
 constexpr const Channel& channel(Metric id){return channels[int(id)-Count-1];}
@@ -159,7 +160,10 @@ struct Config {
     unsigned mask=defaults;
     Channels enabled=defaultChannels();
     Mode mode=AllMode;
-    bool tones=false,priority=true;
+    bool tones=false,priority=true,useUtc=false;
+    SYSTEMTIME displayTime(Tick utc) const;
+    wstring timeLabel(Tick utc,bool date=false) const;
+    const wchar_t* zoneLabel() const {return useUtc?L"UTC":tr(L"LOCAL");}
     unsigned radioModes=15,radioBands=7;
     Config active() const;
     bool anyReading() const {return mask || enabled.any() || launches || nowPlaying || graph || meter;}
@@ -179,7 +183,7 @@ struct Config {
     bool aircraftMap=true,satelliteMap=true;
     bool marineMap=true,hideStationary=false;
     bool publicIp=true;
-    bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
+    bool footerEnabled() const {return (mode==AllMode || mode==TimeMode) && (on(LocalDate)||on(Clock)||on(Uptime));}
     bool on(Metric m) const { return extra(m)?enabled[m]:(mask & bit(m))!=0; }
     bool wantsWeather() const { return on(Weather)||on(Weekly); }
     int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
@@ -240,7 +244,7 @@ struct FlightGrid {
     static constexpr size_t limit=10;
     Place center;
     AircraftFeed feed;
-    SYSTEMTIME stamp{};
+    Tick stamp=0;
     Tick refreshAt=0,blockedUntil=0,rotateAt=0;
     size_t index=0;
     vector<size_t> upcoming;
@@ -274,7 +278,7 @@ struct MarineGrid {
     Place center;
     MarineFeed feed;
     bool hideStationary=false;
-    SYSTEMTIME stamp{};
+    Tick stamp=0;
     Tick refreshAt=0,blockedUntil=0,rotateAt=0;
     size_t index=0;
     const vector<Vessel>& ships() const {return hideStationary?feed.moving:feed.nearest;}
@@ -434,18 +438,36 @@ struct PublicAddress {
     bool select(const AdapterInfo& adapter,Tick now);
     void accept(wstring value,Tick now);
 };
-struct FieldValue {wstring title,value,unit;};
+// Keep instants in UTC until display so timezone changes also apply to cached readings.
+struct FieldValue {
+    wstring title,value,unit;
+    Tick instant=0;
+    bool withDate=false;
+    wstring text(const Config& c) const {return instant?c.timeLabel(instant,withDate):c.tr(value);}
+};
+struct DsnLink {
+    wstring station,dish,craft,band;
+    double elevation=0,azimuth=0,rate=0,power=0;
+    bool receiving=false,transmitting=false;
+    vector<double> history;
+};
 struct Contact {
     wstring name,subtitle;
     vector<FieldValue> fields;
     double miles=0,bearing=0,lat=0,lon=0,strength=0;
-    Tick utc=0;
+    Tick utc=0,subtitleAt=0;
+    bool withDate=false;
+    wstring description(const Config& c) const {return subtitleAt?c.timeLabel(subtitleAt,withDate):c.tr(subtitle);}
 };
+struct JovianView;
 struct Instrument {
-    enum Kind {Numeric,Chart,Map,Sky,Lunar,Solar,World,Table,Equalizer,Precipitation} kind=Numeric;
+    enum Kind {Numeric,Chart,Map,Sky,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian} kind=Numeric;
     wstring headline,unit,caption,legend;
     vector<FieldValue> fields;
     vector<Contact> points;
+    vector<DsnLink> links;
+    std::shared_ptr<JovianView> jovian;
+    bool showZone=false;
     vector<double> trace,second;
     vector<vector<uint32_t>> frames;
     vector<vector<POINT>> paths;
@@ -457,7 +479,7 @@ struct Instrument {
     void add(wstring key,wstring value,wstring unit=L"");
     void nearby(const Place& p,Contact entry,size_t limit=10,double range=100);
     size_t pick(Tick utc) const;
-    bool empty() const {return headline.empty() && points.empty() && fields.empty() && frames.empty();}
+    bool empty() const {return headline.empty() && points.empty() && links.empty() && fields.empty() && frames.empty();}
 };
 using Series=std::map<Metric,Instrument>;
 struct Sample : std::array<Reading,Count> {

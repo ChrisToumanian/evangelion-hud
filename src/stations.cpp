@@ -117,7 +117,7 @@ Series parseTelemetry(const wstring& path,Metric feed,const Config& c,Tick utc){
         if(feed==Reentry){
             if(pt.utc<=utc || pt.utc>utc+86400*60)continue;
             pt.fields={{L"WINDOW",text("window"),L""},{L"NORAD",text("norad"),L""}};
-            pt.subtitle=utcLabel(pt.utc,true);
+            pt.subtitleAt=pt.utc;pt.withDate=true;
             auto& v=out[feed];v.kind=Instrument::Table;
             v.points.push_back(pt);
             std::sort(v.points.begin(),v.points.end(),[](auto& a,auto& b){return a.utc<b.utc;});
