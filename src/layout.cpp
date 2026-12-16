@@ -1,0 +1,134 @@
+#include "hud.hpp"
+#include <shellscalingapi.h>
+
+namespace hud {
+static bool contains(const vector<Metric>& v,Metric id) {
+    return std::find(v.begin(),v.end(),id)!=v.end();
+}
+Metric Layout::choose(const vector<Metric>& pool,Metric old){
+    if(pool.empty()) return Count;
+    if(pool.size()==1) return pool.front();
+    auto n=pool[random(int(pool.size()))];
+    if(n==old) {
+        auto i=std::find(pool.begin(),pool.end(),old)-pool.begin();
+        n=pool[(i+1+random(int(pool.size())-1))%pool.size()];
+    }
+    return n;
+}
+void Layout::settle(Tick now) {
+    moveAt=now+delay(3);focusAt=now+delay(5);
+    graphAt=now+delay(10);meterAt=now+delay(8);
+}
+bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
+    vector<Metric> pool,percent,live,small;
+    for(Metric id:{Cpu,Ram,Disk,Rx,Tx,Gpu,Battery,Processes,Audio,Idle,Weather}){
+        if(!c.on(id)||sample[id].digits.empty()) continue;
+        pool.push_back(id);
+        if(sample[id].percent) percent.push_back(id);
+        if(id!=Weather) {
+            small.push_back(id);
+            if(id!=Disk) live.push_back(id);
+        }
+    }
+    if(!c.graph) live.clear();
+    if(!c.meter) percent.clear();
+    if(!contains(pool,focus)) {
+        focus=pool.empty()?Count:pool.front();
+        queue.clear();
+    }
+    if(!contains(percent,meter))meter=percent.empty()?Count:percent.front();
+    if(!contains(live,graph))graph=live.empty()?Count:live.front();
+    if(!c.shuffle) {flip=bands=false;side.clear();}
+    side.erase(std::remove_if(side.begin(),side.end(),[&](Metric id){return !contains(small,id);}),side.end());
+    for(Metric id:{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle})
+        if(side.size()<4 && contains(small,id) && !contains(side,id))side.push_back(id);
+    if(intervalSeconds!=c.switchSeconds){
+        intervalSeconds=c.switchSeconds;
+        settle(now);
+    }
+    if(held && !next) return false;
+    if(next || now>=focusAt) {
+        focusAt=now+delay(5+random(3));
+        if(pool.size()<2)return false;
+        while(!queue.empty() && (!contains(pool,queue.back())||queue.back()==focus))queue.pop_back();
+        if(queue.empty()){
+            queue=pool;
+            std::shuffle(queue.begin(),queue.end(),rng);
+            if(queue.back()==focus)std::swap(queue.front(),queue.back());
+        }
+        focus=queue.back();queue.pop_back();
+        return true;
+    }
+    if(c.shuffle && now>=moveAt){
+        moveAt=now+delay(3+random(3));
+        vector<int> choices;
+        if(side.size()>1)choices.push_back(0);
+        if(!side.empty())choices.push_back(1);
+        if(graph!=Count && meter!=Count)choices.push_back(2);
+        if(small.size()>side.size())choices.push_back(3);
+        if(choices.size()>1)choices.erase(std::remove(choices.begin(),choices.end(),lastMove),choices.end());
+        if(choices.empty())return false;
+        lastMove=choices[random(int(choices.size()))];
+        if(lastMove==0) {
+            int i=random(int(side.size())),j=(i+1+random(int(side.size())-1))%side.size();
+            std::swap(side[i],side[j]);
+        }else if(lastMove==1)flip=!flip;
+        else if(lastMove==2)bands=!bands;
+        else{
+            vector<Metric> waiting;
+            for(auto id:small)if(!contains(side,id))waiting.push_back(id);
+            side[random(int(side.size()))]=choose(waiting,Count);
+        }
+        return true;
+    }
+    if(now>=meterAt) {
+        meterAt=now+delay(8+random(5));
+        auto old=meter;meter=choose(percent,meter);
+        return old!=meter;
+    }
+    if(now>=graphAt) {
+        graphAt=now+delay(9+random(5));
+        auto old=graph;graph=choose(live,graph);
+        return old!=graph;
+    }
+    return false;
+}
+bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
+    for(int i=0;i<Count;i++){
+        auto id=Metric(i);
+        if(!c.on(id))input[i]={};
+        if(input[i].digits.empty()){history[i].clear();continue;}
+        if(record){
+            history[i].push_back(input[i].value);
+            if(history[i].size()>30)history[i].pop_front();
+        }
+    }
+    if(!history[Cpu].empty())input[Cpu].note=format(L"%.0f%%",*std::max_element(history[Cpu].begin(),history[Cpu].end()));
+    sample=std::move(input);
+    return layout.update(c,sample,now,next);
+}
+
+RECT anchor(RECT work,int size,int corner,int margin){
+    int mx=std::clamp(margin,0,int(work.right-work.left-size>0?(work.right-work.left-size)/2:0));
+    int my=std::clamp(margin,0,int(work.bottom-work.top-size>0?(work.bottom-work.top-size)/2:0));
+    int x=(corner&1)?work.right-mx-size:work.left+mx;
+    int y=(corner&2)?work.bottom-my-size:work.top+my;
+    return {x,y,x+size,y+size};
+}
+static BOOL CALLBACK monitorCallback(HMONITOR m,HDC,LPRECT,LPARAM ptr){
+    MONITORINFOEXW info{};
+    info.cbSize=sizeof(info);
+    UINT x=96,y=96;
+    if(GetMonitorInfoW(m,&info)){
+        GetDpiForMonitor(m,MDT_EFFECTIVE_DPI,&x,&y);
+        reinterpret_cast<vector<Screen>*>(ptr)->push_back({info.szDevice,info.rcWork,x,(info.dwFlags&MONITORINFOF_PRIMARY)!=0});
+    }
+    return TRUE;
+}
+vector<Screen> screens(){
+    vector<Screen> list;
+    EnumDisplayMonitors(nullptr,nullptr,monitorCallback,reinterpret_cast<LPARAM>(&list));
+    std::stable_partition(list.begin(),list.end(),[](auto& m){return m.primary;});
+    return list;
+}
+}

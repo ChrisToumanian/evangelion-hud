@@ -1,0 +1,8 @@
+/build/
+/dist/
+/References/
+EvangelionHUD.json
+EvangelionHUD.json.*.tmp
+*.o
+.vs/
+.vscode/

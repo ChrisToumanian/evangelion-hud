@@ -1,0 +1,52 @@
+[CmdletBinding()]
+param([switch]$Test, [switch]$TestWeather, [switch]$Screenshots)
+
+$ErrorActionPreference = 'Stop'
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    foreach ($tool in 'g++','windres','objdump') {
+        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+            throw "Missing $tool. Add the bin directory of a 64-bit MinGW-w64 POSIX toolchain to PATH."
+        }
+    }
+    if ((& g++ -dumpmachine) -notmatch '^x86_64-w64-mingw32') { throw 'An x64 MinGW-w64 compiler is required.' }
+    foreach ($dir in 'build','dist') { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $flags = @('-std=c++17','-Os','-Wall','-Wextra','-DUNICODE','-D_UNICODE',
+               '-Isrc','-isystem','third_party','-finput-charset=UTF-8','-fexec-charset=UTF-8')
+    $libs = @('-static','-lgdiplus','-liphlpapi','-lwinhttp','-lpdh','-lcomctl32','-lcomdlg32',
+              '-lshcore','-ldwmapi','-lgdi32','-lshell32','-lole32','-luuid','-lws2_32')
+    $common = @('build/layout.o','build/metrics.o','build/render.o','build/data.o')
+    & windres -I . src/hud.rc -O coff -o build/resources.o
+    if ($LASTEXITCODE) { throw 'Windows resources failed to compile.' }
+    foreach ($file in 'layout','metrics','render','data','settings','desktop','main') {
+        Write-Host "Compiling $file.cpp"
+        $options = $flags
+        # GCC 12 warns on the inactive union in picojson's null value.
+        if ($file -eq 'data') { $options += '-Wno-maybe-uninitialized' }
+        & g++ @options -c "src/$file.cpp" -o "build/$file.o"
+        if ($LASTEXITCODE) { throw "Compilation failed for $file." }
+    }
+    & g++ -s -mwindows -municode -o build/EvangelionHUD.exe @common build/settings.o build/desktop.o build/main.o build/resources.o @libs
+    if ($LASTEXITCODE) { throw 'Link failed.' }
+    $imports = & objdump -p build/EvangelionHUD.exe
+    if ($LASTEXITCODE -or ($imports -match 'DLL Name: lib(gcc|stdc|winpthread)')) { throw 'Static runtime check failed.' }
+    if ($Test -or $TestWeather) {
+        & g++ @flags tests/test.cpp -o build/tests.exe @common @libs
+        if ($LASTEXITCODE) { throw 'Test compilation failed.' }
+        if ($TestWeather) { & .\build\tests.exe --weather } else { & .\build\tests.exe }
+        if ($LASTEXITCODE) { throw 'HUD tests failed.' }
+        & g++ @flags tests/desktop.cpp build/desktop.o -static -o build/desktop-test.exe
+        if ($LASTEXITCODE) { throw 'Desktop test compilation failed.' }
+    }
+    if ($Screenshots) {
+        New-Item -ItemType Directory -Force -Path docs | Out-Null
+        & g++ @flags tests/screenshots.cpp -o build/screenshots.exe build/settings.o build/resources.o @common @libs
+        if ($LASTEXITCODE) { throw 'Screenshot build failed.' }
+        & .\build\screenshots.exe
+        if ($LASTEXITCODE) { throw 'Could not render the HUD or retrieve the Tokyo forecast.' }
+    }
+    Copy-Item -LiteralPath build/EvangelionHUD.exe -Destination dist/EvangelionHUD.exe -Force
+    Get-Item -LiteralPath dist/EvangelionHUD.exe | Select-Object FullName,Length
+} finally {
+    Pop-Location
+}

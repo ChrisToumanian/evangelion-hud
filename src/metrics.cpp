@@ -1,0 +1,195 @@
+#include "hud.hpp"
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <tlhelp32.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <mmdeviceapi.h>
+#include <endpointvolume.h>
+#include <map>
+
+namespace hud {
+static Tick ticks(FILETIME t) {return (Tick(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
+static wstring decimal(double x){
+    return x>=99.95? format(L"%.0f",x) : format(L"%.1f",x);
+}
+static void percent(Reading& r,double value,const wchar_t* name,const wchar_t* jp,const wchar_t* key,
+                    wstring detail,wstring note){
+    r.title=name;r.jp=jp;r.shortName=key;r.unit=L"%";r.percent=true;
+    r.value=std::clamp(value,0.,100.);
+    r.digits=format(L"%.0f",r.value);
+    r.detail=detail;r.note=note;r.sideTitle=name;r.sideValue=r.digits;r.sideUnit=L"%";
+}
+static void traffic(Reading& r,double bytes,bool down){
+    double rate=bytes;
+    wstring unit=L"B/s";
+    for(auto u:{L"KB/s",L"MB/s",L"GB/s",L"TB/s"}){
+        if(rate<999.5)break;
+        rate/=1000;unit=u;
+    }
+    r.title=down?L"RECEIVE":L"SEND";r.jp=down?L"受信速度":L"送信速度";r.shortName=down?L"RX":L"TX";
+    r.value=bytes;r.digits=decimal(rate);r.unit=unit;
+    r.sideTitle=down?L"RX / DOWN":L"TX / UP";r.sideValue=r.digits;r.sideUnit=unit;
+    r.detail=L"ADAPTER";r.note=L"TOTAL";
+}
+static void volume(Reading& r){
+    IMMDeviceEnumerator* devices=nullptr;
+    IMMDevice* device=nullptr;
+    IAudioEndpointVolume* level=nullptr;
+    if(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&devices))) &&
+       SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&device)) &&
+       SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,reinterpret_cast<void**>(&level)))){
+        float v=0;
+        BOOL muted=FALSE;
+        if(SUCCEEDED(level->GetMasterVolumeLevelScalar(&v)) && SUCCEEDED(level->GetMute(&muted)))
+            percent(r,100*v,L"VOLUME",L"音量",L"VOL",L"OUTPUT",muted?L"MUTED":L"ON");
+    }
+    if(level)level->Release();
+    if(device)device->Release();
+    if(devices)devices->Release();
+}
+struct Sampler::Impl {
+    Tick time=0,idle=0,kernel=0,user=0,diskDue=0,gpuRetry=0;
+    std::map<Tick,std::pair<Tick,Tick>> counters;
+    PDH_HQUERY query=nullptr;
+    PDH_HCOUNTER engines=nullptr;
+    Reading disk;
+    Impl(){CoInitializeEx(nullptr,COINIT_MULTITHREADED);}
+    ~Impl(){if(query)PdhCloseQuery(query);CoUninitialize();}
+    void graphics(Reading& r,Tick now){
+        if(now<gpuRetry)return;
+        if(!query){
+            if(PdhOpenQueryW(nullptr,0,&query)!=ERROR_SUCCESS||
+               PdhAddEnglishCounterW(query,L"\\GPU Engine(*)\\Utilization Percentage",0,&engines)!=ERROR_SUCCESS){
+                if(query)PdhCloseQuery(query);
+                query=nullptr;gpuRetry=now+60000;return;
+            }
+            PdhCollectQueryData(query);
+            return;
+        }
+        if(PdhCollectQueryData(query)!=ERROR_SUCCESS)return;
+        DWORD size=0,count=0;
+        if(DWORD(PdhGetFormattedCounterArrayW(engines,PDH_FMT_DOUBLE,&size,&count,nullptr))!=PDH_MORE_DATA||!size||size>16777216)return;
+        vector<BYTE> bytes(size);
+        auto* items=reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(bytes.data());
+        if(PdhGetFormattedCounterArrayW(engines,PDH_FMT_DOUBLE,&size,&count,items)!=ERROR_SUCCESS)return;
+        std::map<wstring,double> sums;
+        for(DWORD i=0;i<count;i++){
+            auto& v=items[i];
+            if(v.FmtValue.CStatus!=PDH_CSTATUS_VALID_DATA && v.FmtValue.CStatus!=PDH_CSTATUS_NEW_DATA)continue;
+            auto key=wcsstr(v.szName,L"luid_");
+            if(key)sums[key]+=v.FmtValue.doubleValue;
+        }
+        double peak=0;
+        for(auto& pair:sums)peak=std::max(peak,pair.second);
+        if(!sums.empty())percent(r,peak,L"GPU LOAD",L"描画負荷",L"GPU",L"ENGINE",L"BUSIEST");
+    }
+    void network(Sample& s,unsigned mask,Tick elapsed){
+        MIB_IF_TABLE2* list=nullptr;
+        if(GetIfTable2(&list)!=NO_ERROR){counters.clear();return;}
+        Tick rx=0,tx=0;
+        bool measured=false;
+        decltype(counters) current;
+        for(ULONG i=0;i<list->NumEntries;i++){
+            auto& row=list->Table[i];
+            if(row.OperStatus!=IfOperStatusUp || !row.InterfaceAndOperStatusFlags.HardwareInterface ||
+               row.InterfaceAndOperStatusFlags.FilterInterface || row.Type==IF_TYPE_SOFTWARE_LOOPBACK)continue;
+            auto id=row.InterfaceLuid.Value;
+            current[id]={row.InOctets,row.OutOctets};
+            auto p=counters.find(id);
+            if(p==counters.end()||p->second.first>row.InOctets||p->second.second>row.OutOctets)continue;
+            rx+=row.InOctets-p->second.first;tx+=row.OutOctets-p->second.second;
+            measured=true;
+        }
+        FreeMibTable(list);counters.swap(current);
+        if(!measured||!elapsed)return;
+        if(mask&bit(Rx))traffic(s[Rx],rx*1000./elapsed,true);
+        if(mask&bit(Tx))traffic(s[Tx],tx*1000./elapsed,false);
+        if((mask&bit(Rx))&&(mask&bit(Tx))){
+            s[Rx].detail=L"SEND";s[Rx].note=s[Tx].digits+L" "+s[Tx].unit;
+            s[Tx].detail=L"RECEIVE";s[Tx].note=s[Rx].digits+L" "+s[Rx].unit;
+        }
+    }
+};
+Sampler::Sampler():impl(new Impl){}
+Sampler::~Sampler()=default;
+Sample Sampler::poll(unsigned mask){
+    auto& a=*impl;
+    const auto now=GetTickCount64(),elapsed=now-a.time;
+    a.time=now;
+    Sample s{};
+    if(elapsed>5000){a.kernel=0;a.counters.clear();a.diskDue=0;}
+    FILETIME idle,kernel,user;
+    if((mask&bit(Cpu))&&GetSystemTimes(&idle,&kernel,&user)){
+        Tick total=ticks(kernel)+ticks(user), rest=ticks(idle);
+        if(a.kernel && total>a.kernel && rest>=a.idle && rest-a.idle<=total-a.kernel)
+            percent(s[Cpu],100.*(1.-double(rest-a.idle)/(total-a.kernel)),L"CPU LOAD",L"演算負荷",L"CPU",L"30s PEAK",L"");
+        a.kernel=total;a.idle=rest;
+    }else a.kernel=0;
+    constexpr double GiB=1073741824.;
+    if(mask&bit(Ram)){
+        MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
+        if(GlobalMemoryStatusEx(&m)&&m.ullTotalPhys){
+            auto& r=s[Ram];
+            double used=(m.ullTotalPhys-m.ullAvailPhys)/GiB;
+            percent(r,used*GiB*100/m.ullTotalPhys,L"MEMORY",L"メモリ",L"RAM",L"USED",
+                    decimal(used)+L" / "+decimal(m.ullTotalPhys/GiB)+L" GiB");
+            r.sideTitle=L"RAM USED";r.sideValue=decimal(used);r.sideUnit=L"GiB";
+        }
+    }
+    if(mask&bit(Disk)){
+        if(now>=a.diskDue){
+            a.disk={};a.diskDue=now+30000;
+            wchar_t location[MAX_PATH]{};
+            ULARGE_INTEGER total{},free{};
+            if(GetWindowsDirectoryW(location,MAX_PATH)>2){
+                location[3]=0;
+                if(GetDiskFreeSpaceExW(location,&free,&total,nullptr)&&total.QuadPart){
+                    double left=free.QuadPart/GiB;
+                    auto title=wstring(location,2)+L" FREE";
+                    auto unit=left>=1024?L"TiB":L"GiB";
+                    auto value=decimal(left>=1024?left/1024:left);
+                    percent(a.disk,100.*(1.-double(free.QuadPart)/total.QuadPart),L"DISK USED",L"使用率",L"DISK",title,value+L" "+unit);
+                    a.disk.sideTitle=title;a.disk.sideValue=value;a.disk.sideUnit=unit;
+                }
+            }
+        }
+        s[Disk]=a.disk;
+    }else a.diskDue=0;
+    if(mask&(bit(Rx)|bit(Tx)))a.network(s,mask,elapsed);else a.counters.clear();
+    if(mask&bit(Gpu))a.graphics(s[Gpu],now);
+    else if(a.query){PdhCloseQuery(a.query);a.query=nullptr;}
+    if(mask&bit(Battery)){
+        SYSTEM_POWER_STATUS p{};
+        if(GetSystemPowerStatus(&p)&&p.BatteryLifePercent<=100&&p.BatteryFlag!=255&&!(p.BatteryFlag&128))
+            percent(s[Battery],p.BatteryLifePercent,L"BATTERY",L"電源",L"BAT",L"POWER",
+                    p.BatteryFlag&8?L"CHARGING":p.ACLineStatus==1?L"AC":L"BATTERY");
+    }
+    if(mask&bit(Audio))volume(s[Audio]);
+    if(mask&bit(Processes)){
+        HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+        if(snapshot!=INVALID_HANDLE_VALUE){
+            PROCESSENTRY32W p{};p.dwSize=sizeof(p);
+            unsigned count=0,threads=0;
+            if(Process32FirstW(snapshot,&p))do{count++;threads+=p.cntThreads;}while(Process32NextW(snapshot,&p));
+            CloseHandle(snapshot);
+            if(count){
+                auto& r=s[Processes];
+                r.title=r.sideTitle=L"PROCESSES";r.jp=L"プロセス";r.shortName=L"PROC";r.value=count;
+                r.digits=r.sideValue=std::to_wstring(count);r.detail=L"THREADS";r.note=std::to_wstring(threads);
+            }
+        }
+    }
+    if(mask&bit(Idle)){
+        LASTINPUTINFO li{sizeof(li),0};
+        if(GetLastInputInfo(&li)){
+            auto& r=s[Idle];
+            DWORD sec=(GetTickCount()-li.dwTime)/1000;
+            r.value=sec;r.digits=r.sideValue=std::to_wstring(sec<60?sec:sec<3600?sec/60:sec/3600);
+            r.unit=r.sideUnit=sec<60?L"s":sec<3600?L"min":L"h";
+            r.title=r.sideTitle=L"IDLE TIME";r.jp=L"待機";r.shortName=L"IDLE";r.detail=L"SESSION";r.note=L"NO INPUT";
+        }
+    }
+    return s;
+}
+}

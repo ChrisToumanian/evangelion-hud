@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320" id="chrono" role="img" aria-label="Chronometer concept. CPU at 37 percent, a separate memory gauge, four small readings and a red clock.">
+  <defs>
+    <pattern id="c-stripes" patternUnits="userSpaceOnUse" width="9" height="10" patternTransform="skewX(-32)"><path fill="var(--red)" d="M0 0h4.5v10H0z"/></pattern>
+    <style>
+      #chrono { --hot:#ff871c; --line:#ff741a; --red:#ff4127; --mint:#9fedbc;--ice:#8fdcfa; fill:var(--line);font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;font-weight:500 }
+      #c-light {filter:drop-shadow(0 1px 1px #080404) drop-shadow(0 0 3px #090707af)}
+      #chrono .c-small {font:normal 11px Consolas,monospace}
+      #chrono .c-keys {text-anchor:middle;font-size:11px;letter-spacing:.5px}
+      #chrono .c-reading {font-family:Bahnschrift,"Segoe UI",Arial,sans-serif;font-size:17px;fill:var(--hot);letter-spacing:0}
+      #chrono .c-active {fill:var(--hot)}
+      #chrono .c-active .c-cap {stroke:var(--line);stroke-width:1.4}
+      #chrono .c-cap {fill:none}
+      #chrono .c-jp {font-family:"Yu Gothic","MS Gothic",sans-serif;font-size:12px;letter-spacing:2px}
+    </style>
+  </defs>
+  <g id="c-light">
+    <text x="14" y="28" font-size="13">CHRONOMETER</text>
+    <text x="15" y="45" class="c-jp" letter-spacing="3">システム監視</text>
+    <text x="235" y="34" text-anchor="end" class="c-small" id="c-health" fill="var(--mint)">NORMAL</text>
+    <path d="M245 12h47v36h-47z" stroke="var(--line)" stroke-width="1.3" fill="none"/>
+    <text x="269" y="29" text-anchor="middle" class="c-jp">内部</text>
+    <text x="269" y="42" text-anchor="middle" font-size="9">INTERNAL</text>
+    <path fill="url(#c-stripes)" d="M295 12h11v36h-11z"/>
+    <path d="M14 56.5H306" stroke="var(--line)" opacity=".65"/>
+    <g id="c-face">
+      <text x="15" y="76" id="c-label" font-size="13" letter-spacing="1">CPU LOAD</text>
+      <text x="305" y="76" text-anchor="end" id="c-detail" class="c-small">30s PEAK 64%</text>
+      <g fill="var(--hot)" style="filter:drop-shadow(0 0 3px var(--bloom,#ff660050))">
+        <g id="c-led" transform="translate(57 94) scale(.81)" fill="var(--hot)">
+        <g opacity=".12"><path transform="translate(0 0)" d="M5 2 7 0H51L53 2 47 8H11ZM56 5 58 7V47L54 51 50 47V11ZM54 55 58 59V99L56 101 50 95V59ZM5 104 11 98H47L53 104 51 106H7ZM2 101 0 99V59L4 55 8 59V95ZM0 7 2 5 8 11V47L4 51 0 47ZM6 53 10 49H48L52 53 48 57H10Z"/><path transform="translate(70 0)" d="M5 2 7 0H51L53 2 47 8H11ZM56 5 58 7V47L54 51 50 47V11ZM54 55 58 59V99L56 101 50 95V59ZM5 104 11 98H47L53 104 51 106H7ZM2 101 0 99V59L4 55 8 59V95ZM0 7 2 5 8 11V47L4 51 0 47ZM6 53 10 49H48L52 53 48 57H10Z"/><path transform="translate(140 0)" d="M5 2 7 0H51L53 2 47 8H11ZM56 5 58 7V47L54 51 50 47V11ZM54 55 58 59V99L56 101 50 95V59ZM5 104 11 98H47L53 104 51 106H7ZM2 101 0 99V59L4 55 8 59V95ZM0 7 2 5 8 11V47L4 51 0 47ZM6 53 10 49H48L52 53 48 57H10Z"/></g>
+        <g id="c-digits"><path transform="translate(70 0)" d="M5 2 7 0H51L53 2 47 8H11ZM56 5 58 7V47L54 51 50 47V11ZM54 55 58 59V99L56 101 50 95V59ZM5 104 11 98H47L53 104 51 106H7ZM6 53 10 49H48L52 53 48 57H10Z"/><path transform="translate(140 0)" d="M5 2 7 0H51L53 2 47 8H11ZM56 5 58 7V47L54 51 50 47V11ZM54 55 58 59V99L56 101 50 95V59Z"/></g>
+      </g>
+      <g id="c-percent" transform="translate(231 133) scale(.75)" fill="none" stroke="var(--hot)" stroke-width="5.4">
+        <circle cx="12" cy="12" r="9"/><circle cx="40" cy="51" r="9"/><path d="M4 60 48 3"/>
+      </g>
+      <text id="c-unit" x="284" y="182" fill="var(--hot)" font-size="22" text-anchor="end"></text>
+      </g>
+      <path d="M14 89h22m-22 97h22m248-97h22m-22 97h22M14 137h13m266 0h13" stroke="var(--line)" stroke-width="2"/>
+      <path d="M18 100v76m284-76v76" stroke="var(--line)" stroke-dasharray="2 7" stroke-width="5"/>
+    </g>
+    <g id="c-gauge">
+      <text x="14" y="211" class="c-small" id="c-meter" fill="var(--ice)">RAM 58%</text>
+      <path d="M80 206h226" stroke="var(--hot)" stroke-width="10" opacity=".2" stroke-dasharray="5 2"/>
+      <path id="c-fill" d="M80 206h132" stroke="var(--hot)" stroke-width="10" stroke-dasharray="5 2"/>
+    </g>
+    <g class="c-keys">
+      <g class="c-active" transform="translate(14 224)"><rect class="c-cap" width="68" height="47"/><text x="34" y="15">CPU</text><text x="34" y="39" class="c-reading">37%</text></g>
+      <g transform="translate(89 224)"><rect class="c-cap" width="68" height="47"/><text x="34" y="15">RAM</text><text x="34" y="39" class="c-reading">58%</text></g>
+      <g transform="translate(163 224)"><rect class="c-cap" width="68" height="47"/><text x="34" y="15">DISK</text><text x="34" y="39" class="c-reading">76%</text></g>
+      <g transform="translate(238 224)"><rect class="c-cap" width="68" height="47"/><text x="34" y="15">RX · MB/s</text><text x="34" y="39" class="c-reading">12.4</text></g>
+    </g>
+    <path d="M14 281H306" stroke="var(--red)" stroke-width="1.5"/>
+    <text id="c-mode" x="14" y="303" class="c-small" fill="var(--mint)">▶ AUTO</text>
+    <text x="184" y="303" class="c-small" text-anchor="end">LOCAL</text>
+    <text x="305" y="304" fill="var(--red)" font-family="Consolas,monospace" font-weight="normal" font-size="21" text-anchor="end" data-clock="">21:07:36</text>
+  </g>
+</svg>
