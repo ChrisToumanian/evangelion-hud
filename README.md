@@ -14,7 +14,9 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-## 67 new readings
+## Choose what rotates
+
+Version 1.2.0 adds ten [operating modes](INSTRUMENTS.md#operating-modes), bringing the total to 15. Pick **Traffic** to follow ships, aircraft, trains and roads together, or **Marine** for vessels, tides and coastal weather. To build a custom rotation, open **Settings → Readings**, choose **Auto**, click **Clear all** and enable the readings you want.
 
 The [instrument guide](INSTRUMENTS.md) covers 67 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
@@ -101,7 +103,11 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 **Hide the footer** by switching off **Date**, **Local clock** and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
 
-**Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus. Keep at least one reading enabled.
+**Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus.
+
+**Clear all** above the category list switches off readings in every category. The HUD goes transparent and stays in the tray. Enable just the readings you want, or click **Turn all on** to enable everything, including optional readings such as public IP, process names, audio spectrum and network latency. Both actions save automatically and preserve your mode, location, map options and filters.
+
+Choose one of [15 operating modes](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. **Traffic** combines aircraft, ships, rail and road reports. **Marine** focuses on vessels and coastal conditions. **Radio** includes repeaters, broadcast stations and propagation. **Auto** brings back the full set of readings you enabled.
 
 Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and footer controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
 

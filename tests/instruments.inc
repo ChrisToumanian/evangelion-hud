@@ -29,6 +29,24 @@ static int testInstruments(){
     c.mode=OrbitMode;CHECK(c.active().on(Moon)&&c.active().on(Satellites)&&!c.active().on(Rail));
     c.mode=EnvironmentMode;CHECK(c.active().on(Weather)&&c.active().on(Quakes)&&!c.active().on(Cpu));
     c.mode=RegionMode;CHECK(c.active().on(Rail)&&c.active().on(Marine)&&c.active().on(Repeater));
+    c.mode=MarineMode;CHECK(c.active().on(Marine)&&c.active().on(Tides)&&c.active().on(Ocean)&&!c.active().on(Aircraft));
+    c.mode=TrafficMode;CHECK(c.active().on(Marine)&&c.active().on(Aircraft)&&c.active().on(Rail)&&c.active().on(Road)&&!c.active().on(Weather));
+    c.mode=RadioMode;CHECK(c.active().on(Repeater)&&c.active().on(HF)&&c.active().on(HamPass)&&!c.active().on(Marine)&&!c.active().on(Aprs));
+    c.mode=AviationMode;CHECK(c.active().on(Aircraft)&&c.active().on(Metar)&&!c.active().on(Marine));
+    c.mode=WeatherMode;CHECK(c.active().on(Weekly)&&c.active().on(Weather)&&c.active().on(Radar)&&!c.active().on(Quakes));
+    c.mode=AstronomyMode;CHECK(c.active().on(Moon)&&c.active().on(Sidereal)&&!c.active().on(Satellites));
+    c.mode=NetworkMode;CHECK(c.active().on(Rx)&&c.active().on(Adapter)&&!c.active().on(Gpu));
+    c.mode=PowerMode;CHECK(c.active().on(GpuWatts)&&c.active().on(PowerGrid)&&!c.active().on(Ram));
+    c.mode=GlobalMode;CHECK(c.active().on(TotalSats)&&c.active().on(WorldTime)&&!c.active().on(Road));
+    c.mode=TimeMode;CHECK(c.active().on(Zulu)&&c.active().on(Position)&&!c.active().on(Weather));
+    for(int i=0;i<ModeCount;++i){
+        c.mode=Mode(i);
+        auto selected=c.active();
+        CHECK(selected.on(Clock)&&selected.on(LocalDate)&&selected.on(Uptime)&&selected.on(EventLog));
+        CHECK(selected.launches==(i==AllMode||i==OrbitMode));
+        CHECK(selected.nowPlaying==(i==AllMode||i==SystemMode));
+        CHECK(selected.enabled.any() && (selected.enabled & ~c.enabled).none());
+    }
     c.mode=AllMode;
     auto quakes=getViews(Quakes,c,time,recordedFeed);
     CHECK(quakes.size()==2 && quakes.at(TotalQuakes).headline==L"2" && quakes.at(Quakes).points.size()==1);
@@ -93,5 +111,15 @@ static int testInstruments(){
     board.update(model,filtered,settings,111,L"");
     CHECK(board.events.size()==36 && views.count(EventLog));
     CHECK(views.at(EventLog).points.size()==36);
+    Config empty;
+    empty.setAllReadings(false);
+    for(int size:{1,2}){
+        model.layout.grid=Grid{320,size,size,0,false};
+        CHECK(surface.resize(model.layout.grid));
+        model.update(empty,{},4000,false,true);
+        CHECK(model.layout.focus==Count && !model.layout.shows(EventLog) && model.layout.strips.empty());
+        surface.render(model,empty);
+        CHECK(std::all_of(surface.pixels,surface.pixels+surface.pixelCount(),[](auto pixel){return pixel==0;}));
+    }
     return 0;
 }

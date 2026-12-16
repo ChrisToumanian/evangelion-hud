@@ -11,21 +11,39 @@ Channels defaultChannels(){
 }
 bool inMode(Mode mode,Metric id){
     if(mode==AllMode || id==Clock || id==LocalDate || id==Uptime || id==EventLog)return true;
-    if(!extra(id)){
-        if(id==Weather || id==Weekly)return mode==RegionMode || mode==EnvironmentMode;
-        if(id==Aircraft || id==Marine)return mode==RegionMode;
-        if(id==Satellites)return mode==OrbitMode;
-        return mode==SystemMode;
-    }
+    const auto group=extra(id)?channel(id).group:GroupCount;
     switch(mode){
-    case SystemMode:return channel(id).group==HardwareGroup || id==Outages;
-    case OrbitMode:return channel(id).group==SpaceGroup || id==HamPass || id==TotalSats || id==Sidereal || id==Julian || id==Zulu;
-    case RegionMode:return channel(id).group==LocalGroup || channel(id).group==RadioGroup ||
-                      channel(id).group==TimeGroup || channel(id).group==GlobalGroup || id==Ocean || id==Tides;
-    case EnvironmentMode:return channel(id).group==EarthGroup || id==TotalQuakes || id==Water ||
-                          id==Snow || id==Pressure || id==Stations || id==SpaceWx;
-    default:return true;
+    case SystemMode:return group==HardwareGroup || id==Outages || (id<Count && id!=Weather &&
+        id!=Weekly && id!=Aircraft && id!=Marine && id!=Satellites);
+    case OrbitMode:return id==Satellites || group==SpaceGroup || id==HamPass || id==TotalSats ||
+        id==Sidereal || id==Julian || id==Zulu;
+    case RegionMode:return group==LocalGroup || group==RadioGroup || group==TimeGroup ||
+        group==GlobalGroup || id==Ocean || id==Tides || id==Weather || id==Weekly || id==Aircraft || id==Marine;
+    case EnvironmentMode:return group==EarthGroup || id==TotalQuakes || id==Water ||
+        id==Snow || id==Pressure || id==Stations || id==SpaceWx || id==Weather || id==Weekly;
+    case MarineMode:return id==Marine || id==Ocean || id==Tides || id==Weather || id==Pressure || id==Alerts;
+    case TrafficMode:return id==Marine || id==Aircraft || id==Rail || id==Road || id==TotalPlanes;
+    case RadioMode:return group==RadioGroup || id==SpaceWx || id==Locator;
+    case AviationMode:return id==Aircraft || id==Airfields || id==Metar || id==Stations ||
+        id==Radar || id==Pressure || id==TotalPlanes || id==Zulu;
+    case WeatherMode:return id==Weather || id==Weekly || id==Radar || id==Alerts || id==Lightning ||
+        id==AirQuality || id==Snow || id==Pressure || id==Stations || id==Metar || id==RadioWx;
+    case AstronomyMode:return id==Moon || id==Sun || id==Planets || id==Meteors || id==Asteroids ||
+        id==Daylight || id==Sidereal || id==Julian;
+    case NetworkMode:return id==Adapter || id==Rx || id==Tx || id==Connectivity || id==Latency ||
+        id==Outages || id==Cables;
+    case PowerMode:return id==CpuWatts || id==GpuWatts || id==Battery || id==BatteryLife ||
+        id==Ups || id==PowerGrid || id==Renewables;
+    case GlobalMode:return group==GlobalGroup || id==WorldTime;
+    case TimeMode:return group==TimeGroup;
+    default:return false;
     }
+}
+void Config::setAllReadings(bool on){
+    mask=on?(1u<<Count)-1:0;
+    enabled.reset();
+    if(on)for(const auto& ch:channels)enabled.set(ch.id);
+    launches=nowPlaying=graph=meter=publicIp=on;
 }
 Config Config::active() const{
     Config result=*this;

@@ -1,6 +1,6 @@
 # Instrument guide
 
-Version 1.1.0 adds 67 selectable readings. They use the same transparent layout as the original HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
+This guide covers the 15 operating modes and 67 additional readings in Evangelion HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -8,7 +8,7 @@ Version 1.1.0 adds 67 selectable readings. They use the same transparent layout 
 
 1. Right-click the tray icon and open **Settings → Readings**.
 2. Jump to one of the ten categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
-3. Choose **Auto** for the complete rotation or narrow it with **System**, **Orbital**, **Regional** or **Environment**. This preserves the individual switches. Showing a reading outside the current mode returns to Auto.
+3. Choose **Auto** for the complete rotation or use an [operating mode](#operating-modes) to narrow it. This preserves the individual switches. Showing a reading outside the current mode returns to Auto.
 4. Use **Location** to change the city shared by the location-based displays. The footer always follows the computer clock. A **Z** suffix means UTC. Times marked **PT** are Pacific time.
 5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
 
@@ -17,6 +17,32 @@ Version 1.1.0 adds 67 selectable readings. They use the same transparent layout 
 **Event priority** can bring a significant nearby earthquake, nearby lightning, a severe weather alert, solar activity, an approaching visible ISS pass or a very close aircraft into view. Confirmed launch countdowns take precedence on the launch strip. With priority on, music and thermal readings can also move forward. **Hold layout** and a manual selection take precedence over automatic focus changes. Optional **Sound effects** start off. **Time and place → Event history** shows the last 36 session events in UTC. The log stays in memory.
 
 These are informational displays. Network delays, outages, model errors and incomplete regional coverage can leave gaps. Use official alerts for emergencies and approved navigation information for flight and marine operations.
+
+## Operating modes
+
+Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. Modes filter the readings you have enabled. The date, local clock, uptime and event history remain available in every mode when enabled. Your selection survives a restart.
+
+![Traffic mode selected with the Clear all button above the categories and Radio readings marked Outside mode](docs/traffic-mode.png)
+
+| Mode | Readings in rotation |
+| --- | --- |
+| Auto | All enabled readings |
+| System | PC activity, storage, network, sensors, music and internet outages |
+| Orbital | Satellites, launches, space and astronomy, amateur passes, satellite counts and time references |
+| Regional | Local traffic, weather, radio, global summaries, time and place, buoys and tides |
+| Environment | Weather, hazards, air quality, oceans, snow, reservoirs and solar activity |
+| Marine | Vessels, buoys, tides, current weather, pressure and weather alerts |
+| Traffic | Nearby aircraft and ships, passenger trains, highway reports and world flight counts |
+| Radio | Repeaters, broadcasts, weather radio, HF propagation, APRS, airports, cell towers, amateur passes, solar activity and grid locator |
+| Aviation | Aircraft, airports, airport weather, weather stations, radar, pressure, world flight counts and UTC |
+| Weather | Current conditions, forecast, radar, alerts, lightning, air quality, snow, pressure, stations, airport weather and weather radio |
+| Astronomy | Moon, Sun, planets, meteors, asteroids, day and night, sidereal time and Julian date |
+| Network | Download, upload, adapter, connectivity, latency, outages and subsea cables |
+| Power | CPU and GPU power, battery level and health, UPS, grid load and renewables |
+| Global | Earthquake, flight and satellite counts, outages, subsea cables, grid load, renewables, reservoirs and world clocks |
+| Time and place | Time standards, world clocks, coordinates, grid locator, magnetic north and antipode |
+
+**Clear all** works across all modes. It turns off every reading, including the footer, meter, graph, music, public IP and launches. You can start again with one switch. If the HUD is blank, use the tray icon to open **Readings** and check the selected mode. **Turn all on** enables every reading, including optional inputs. Location, map preferences, event priority and sounds keep their current settings.
 
 ## Where the readings come from
 
@@ -97,7 +123,7 @@ UTC clock, Julian date, GPS week, local mean sidereal time, Maidenhead grid, WGS
 
 ## Privacy and optional inputs
 
-Latency probes, process names, audio spectrum, local inference, APRS, UPS and battery health start off. Enable them individually. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
+Latency probes, process names, audio spectrum, local inference, APRS, UPS and battery health start off. Enable them individually or with **Turn all on**. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
 
 Create a folder named `HUD-sources` beside the EXE to supply your own data. Files are UTF-8 CSV with headers, comma separators and a 4 MiB limit per file. Use decimal degrees and UTC ISO timestamps such as `2026-12-16T15:14:00Z`. Use current timestamps for live inputs. The HUD rejects stale rows and rows too far in the future. Replace the file atomically if another program writes it. Only the first four optional fields are displayed.
 

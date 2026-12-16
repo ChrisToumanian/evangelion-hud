@@ -33,10 +33,16 @@ enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Cloc
     Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
-enum Mode {AllMode, SystemMode, OrbitMode, RegionMode, EnvironmentMode};
+// Mode indices are saved in settings. Append new modes to keep older selections valid.
+enum Mode {AllMode, SystemMode, OrbitMode, RegionMode, EnvironmentMode,
+    MarineMode, TrafficMode, RadioMode, AviationMode, WeatherMode, AstronomyMode,
+    NetworkMode, PowerMode, GlobalMode, TimeMode, ModeCount};
 enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,GroupCount};
 inline constexpr const wchar_t* groups[]{L"Radio",L"Space",L"Environment",L"Hardware",L"Global",L"Local",L"Time and place"};
-inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Orbital",L"Regional",L"Environment"};
+inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Orbital",L"Regional",L"Environment",
+    L"Marine",L"Traffic",L"Radio",L"Aviation",L"Weather",L"Astronomy",
+    L"Network",L"Power",L"Global",L"Time and place"};
+static_assert(std::size(modes)==ModeCount);
 struct Channel {Metric id;const wchar_t* name; Metric feed; Group group;const wchar_t* source;unsigned seconds;};
 inline constexpr Channel channels[]{
     {Repeater,L"HAM repeaters",Repeater,RadioGroup,L"HearHam + CSV",86400},
@@ -156,6 +162,8 @@ struct Config {
     bool tones=false,priority=true;
     unsigned radioModes=15,radioBands=7;
     Config active() const;
+    bool anyReading() const {return mask || enabled.any() || launches || nowPlaying || graph || meter;}
+    void setAllReadings(bool on);
     COLORREF color=orange;
     int brightness=100, corner=0, scale=defaultScale, margin=20;
     int columns=1, rows=1;

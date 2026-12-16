@@ -74,7 +74,7 @@ bool loadConfig(const wstring& path, Config& c){
     c.language=languageFromCode(str(obj,"language"));
     c.decorativeJapanese=true;
     flag("decorativeJapanese",c.decorativeJapanese);
-    c.mask=integer("readings",c.mask,1,(1<<Count)-1);
+    c.mask=integer("readings",c.mask,0,(1<<Count)-1);
     // Upgrade the former default selection without expanding a custom selection.
     auto savedCount=num(obj,"readingCount",0);
     if(savedCount<=SystemInfo && c.mask==(defaults & (bit(SystemInfo)-1)))c.mask|=bit(SystemInfo);
@@ -112,7 +112,7 @@ bool loadConfig(const wstring& path, Config& c){
     flag("marineMap",c.marineMap);
     flag("hideStationary",c.hideStationary);
     flag("eventPriority",c.priority);flag("instrumentTones",c.tones);
-    c.mode=Mode(integer("operationMode",0,0,4));
+    c.mode=Mode(integer("operationMode",0,0,ModeCount-1));
     c.radioModes=integer("radioModes",15,1,15);
     c.radioBands=integer("radioBands",7,1,7);
     if(obj.get("instruments").is<picojson::object>()){
@@ -286,7 +286,7 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     const bool marine=!wcscmp(host,L"ais.openwaters.io");
     const size_t limit=cap?cap:orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
-    Handle session(WinHttpOpen(L"EvangelionHUD/1.1 (https://github.com/ChrisToumanian/evangelion-hud)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+    Handle session(WinHttpOpen(L"EvangelionHUD/1.2 (https://github.com/ChrisToumanian/evangelion-hud)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
     // Assembling the 100-event global schedule can take tens of seconds.
     // This call runs on the dedicated launch worker, independent of weather.

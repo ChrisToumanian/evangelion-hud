@@ -15,7 +15,7 @@ namespace hud {
 constexpr wchar_t hostName[]=L"EvangelionHUD.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20,ModeFirst=40 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -70,6 +70,7 @@ struct App {
     bool icon=false,modernTray=false,hidden=false,dirty=false,saveFailed=false,anim=true,placing=false;
     unsigned activeMask=0;
     bool activeMusic=true;
+    Mode activeMode=AllMode;
     wstring displayId;
     wstring path;
     DesktopLayer layer;
@@ -321,7 +322,7 @@ struct App {
         cancelReveal();
         if(hidden||!screen.pixels)return;
         auto render=[&](uint32_t* dest){
-            screen.render(model,config,dest);
+            screen.render(model,config.active(),dest);
             if(screen.titles.empty())KillTimer(host,Marquee);
             else SetTimer(host,Marquee,40,nullptr);
         };
@@ -365,7 +366,7 @@ struct App {
         if(hidden)showHud();
         if(!inMode(config.mode,id)){
             config.mode=AllMode;
-            dirty=true;SetTimer(host,SaveSoon,400,nullptr);
+            change();
             if(settings.window)settings.build();
         }
         board.show(model,id,GetTickCount64());
@@ -524,15 +525,21 @@ struct App {
     void change(){
         tip();
         dirty=true;SetTimer(host,SaveSoon,400,nullptr);
-        if(config.on(Aircraft) && !(activeMask&bit(Aircraft)))model.showAircraft(GetTickCount64());
-        if(config.on(Satellites) && (!(activeMask&bit(Satellites)) ||
+        const auto active=config.active();
+        const bool switched=activeMode!=active.mode;
+        if(switched)board.requested=Count;
+        if(switched && active.mode==MarineMode && active.on(Marine))model.showMarine(GetTickCount64());
+        else if(switched && (active.mode==AviationMode || active.mode==TrafficMode) && active.on(Aircraft))
+            model.showAircraft(GetTickCount64());
+        else if(active.on(Aircraft) && !(activeMask&bit(Aircraft)))model.showAircraft(GetTickCount64());
+        else if(active.on(Satellites) && (!(activeMask&bit(Satellites)) ||
            model.satellites.sky.hideStarlink!=config.hideStarlink || model.satellites.sky.hideNorad!=config.hideNorad))
             model.showSatellites(GetTickCount64());
-        if(config.on(Marine) && (!(activeMask&bit(Marine)) || model.marine.hideStationary!=config.hideStationary))
+        else if(active.on(Marine) && (!(activeMask&bit(Marine)) || model.marine.hideStationary!=config.hideStationary))
             model.showMarine(GetTickCount64());
         web(true);place();update();
-        if(!hidden&&(activeMask!=config.mask || activeMusic!=config.nowPlaying))worker.request(config.active(),displayId);
-        activeMask=config.mask;activeMusic=config.nowPlaying;
+        if(!hidden&&(activeMask!=active.mask || activeMusic!=active.nowPlaying))worker.request(active,displayId);
+        activeMask=active.mask;activeMusic=active.nowPlaying;activeMode=active.mode;
     }
     void showHud(){
         hidden=false;
@@ -548,7 +555,7 @@ struct App {
         SetMenuDefaultItem(m,SettingsItem,FALSE);
         auto operating=CreatePopupMenu();
         for(unsigned i=0;i<std::size(modes);++i)
-            AppendMenuW(operating,MF_STRING|(config.mode==i?MF_CHECKED:0),40+i,config.tr(modes[i]));
+            AppendMenuW(operating,MF_STRING|(config.mode==i?MF_CHECKED:0),ModeFirst+i,config.tr(modes[i]));
         AppendMenuW(m,MF_POPUP,UINT_PTR(operating),config.tr(L"Operating mode"));
         auto extraMenu=CreatePopupMenu();
         for(int i=0;i<GroupCount;i++){
@@ -582,12 +589,12 @@ struct App {
         // Open after the tray menu has released focus and its message loop has unwound.
         if(cmd==SettingsItem)PostMessageW(host,menuEvent,SettingsItem,0);
         else if(cmd==Quit)DestroyWindow(host);
-        else if(cmd>=40 && cmd<45){config.mode=Mode(cmd-40);change();if(settings.window)settings.build();}
+        else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.mode=Mode(cmd-ModeFirst);change();if(settings.window)settings.build();}
         else if(cmd>100+Count && cmd<100+EndMetric)preview(Metric(cmd-100));
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.1.0\n";
+            wstring credits=L"Evangelion HUD   /   1.2.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
@@ -684,7 +691,8 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
                 a.place();
             a.web();
-            if(!a.hidden)a.worker.request(a.config.active(),a.displayId);
+            // An empty selection still has a tray and live Settings, but no periodic frames.
+            if(!a.hidden && a.config.anyReading())a.worker.request(a.config.active(),a.displayId);
         }else if(wp==SaveSoon)a.save();
         else if(wp==Fade)a.frame();
         else if(wp==Reveal)a.reveal();
@@ -750,12 +758,14 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
     wc.lpszClassName=hudName;wc.lpfnWndProc=hudProc;
     if(!RegisterClassW(&wc))return 1;
     if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"Evangelion HUD tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
-    if(showMarine && a.config.on(Marine))a.model.showMarine(GetTickCount64());
-    else if(showSatellites && a.config.on(Satellites))a.model.showSatellites(GetTickCount64());
+    const auto active=a.config.active();
+    if((showMarine || active.mode==MarineMode) && active.on(Marine))a.model.showMarine(GetTickCount64());
+    else if(showSatellites && active.on(Satellites))a.model.showSatellites(GetTickCount64());
+    else if((active.mode==AviationMode || active.mode==TrafficMode) && active.on(Aircraft))a.model.showAircraft(GetTickCount64());
     a.place();
     if(!a.hud)return 1;
-    a.activeMask=a.config.mask;a.activeMusic=a.config.nowPlaying;
-    a.addIcon();a.worker.start(a.host);a.worker.request(a.config.active(),a.displayId);
+    a.activeMask=active.mask;a.activeMusic=active.nowPlaying;a.activeMode=active.mode;
+    a.addIcon();a.worker.start(a.host);a.worker.request(active,a.displayId);
     a.web(true);a.draw();
     SetTimer(a.host,OneSecond,1000,nullptr);
     if(settings||!a.icon)a.settings.open(a.host,a.config);

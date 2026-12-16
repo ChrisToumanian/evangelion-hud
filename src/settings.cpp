@@ -11,7 +11,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -244,9 +244,11 @@ void Settings::buildReadings(int top,int bottom){
     readingScroll=activeCategory=wheelDelta=0;
     categoryOffsets.clear();
     int height=bottom-top;
+    make(window,ToggleReadings,L"",x(21),top,x(149),px(32));
+    int navTop=top+px(40),navHeight=bottom-navTop;
     for(int i=0;i<categoryCount;++i){
-        int start=MulDiv(i,height,categoryCount),end=MulDiv(i+1,height,categoryCount);
-        make(window,CategoryFirst+i,cfg->tr(categories[i]),x(21),top+start,x(149),end-start-px(4));
+        int start=MulDiv(i,navHeight,categoryCount),end=MulDiv(i+1,navHeight,categoryCount);
+        make(window,CategoryFirst+i,cfg->tr(categories[i]),x(21),navTop+start,x(149),end-start-px(4));
     }
     readingList=CreateWindowExW(WS_EX_CONTROLPARENT,readingClass,L"",WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN|WS_VSCROLL,
         x(187),top,x(492),height,window,HMENU(INT_PTR(ReadingList)),GetModuleHandleW(nullptr),nullptr);
@@ -431,12 +433,13 @@ void Settings::build(){
         runAtStartup=startup.enabled();
         button(Startup,tr(L"Run at startup"),20,452,420,32);
     }else if(tab==1){
-        text(tr(L"Operating mode"),14,69,95);
-        auto mode=combo(ModePick,108,65,97);
+        text(tr(L"Operating mode"),14,69,105);
+        auto mode=combo(ModePick,123,65,104);
         for(auto key:modes)populate(mode,tr(key));
+        SendMessageW(mode,CB_SETMINVISIBLE,ModeCount,0);
         choose(mode,int(cfg->mode));
-        button(Priority,tr(L"Event priority"),213,62,114,32);
-        button(Sounds,tr(L"Sound effects"),334,62,112,32);
+        button(Priority,tr(L"Event priority"),235,62,102,32);
+        button(Sounds,tr(L"Sound effects"),344,62,102,32);
         buildReadings(MulDiv(105,client.bottom,layoutHeight),MulDiv(468,client.bottom,layoutHeight));
         text(L"",14,470,432,21,Warning);
     }else if(tab==2){
@@ -533,6 +536,14 @@ bool Settings::checked(int id)const{
 void Settings::sync(){
     if(!window)return;
     if(tab==1 && readingList){
+        title(window,ToggleReadings,cfg->tr(cfg->anyReading()?L"Clear all":L"Turn all on"));
+        const auto active=cfg->active();
+        const wchar_t* hint=L"";
+        if(!cfg->anyReading())
+            hint=cfg->tr(L"All off. “Turn all on” includes network probes, audio analysis and app names.");
+        else if(!active.mask && active.enabled.none() && !active.launches && !active.nowPlaying)
+            hint=cfg->tr(L"No matching readings. Choose Auto or enable a reading for this mode.");
+        title(window,Warning,hint);
         EnableWindow(GetDlgItem(readingList,PublicIp),cfg->on(Adapter));
         for(auto& spec:channels){
             wstring message=reports[spec.id].empty()?spec.source:reports[spec.id];
@@ -627,7 +638,7 @@ void Settings::action(int id,int code){
         int selected=int(SendDlgItemMessageW(window,id,CB_GETCURSEL,0,0));
         if(selected<0)return;
         switch(id){
-        case ModePick:if(selected<5)cfg->mode=Mode(selected);break;
+        case ModePick:if(selected<ModeCount)cfg->mode=Mode(selected);break;
         case LanguagePick:
             if(selected>=int(std::size(locales))||selected==int(cfg->language))return;
             cfg->language=Language(selected);
@@ -650,6 +661,7 @@ void Settings::action(int id,int code){
         }
     }else if(code==BN_CLICKED){
         switch(id){
+        case ToggleReadings:cfg->setAllReadings(!cfg->anyReading());break;
         case Priority:cfg->priority=!cfg->priority;break;
         case Sounds:cfg->tones=!cfg->tones;break;
         case ColorPick:{
@@ -709,11 +721,6 @@ void Settings::action(int id,int code){
                 cfg->enabled.flip(id-MetricStart);break;
             }
             if(id<MetricStart||id>=MetricStart+Count)return;
-            if(cfg->mask==bit(Metric(id-MetricStart))){
-                wstring msg=cfg->tr(L"Keep at least one reading on.");
-                title(window,Warning,msg);title(window,Status,msg);return;
-            }
-            title(window,Warning,L"");
             cfg->mask^=bit(Metric(id-MetricStart));break;
         }
     }else return;
@@ -737,7 +744,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     roundBox(dc,r,px(7),color);
     auto old=SelectObject(dc,solid||active||headingRow?heading:ui);
     SetBkMode(dc,TRANSPARENT);
-    SetTextColor(dc,(item.itemState&ODS_DISABLED)?muted:solid?bg:active||headingRow?accent:tabButton||category?muted:fg);
+    SetTextColor(dc,(item.itemState&ODS_DISABLED)?muted:solid?bg:active||headingRow||id==ToggleReadings?accent:tabButton||category?muted:fg);
     auto label=caption(item.hwndItem);
     UINT flags=DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_CENTER;
     if(headingRow || category){
@@ -760,7 +767,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
         r.left=px(35);label=format(L"#%02X%02X%02X",GetRValue(c),GetGValue(c),GetBValue(c));
     }
     HFONT fitted=nullptr;
-    if(tabButton || toggle || category){
+    if(tabButton || toggle || category || id==ToggleReadings){
         SIZE bounds{};
         GetTextExtentPoint32W(dc,label.c_str(),int(label.size()),&bounds);
         int available=r.right-r.left-px(6);

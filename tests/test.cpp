@@ -48,6 +48,33 @@ static int testHiddenSettings(){
         CHECK(!FindWindowExW(dialog.window,nullptr,L"BUTTON",L"More"));
         CHECK(dialog.readingList && dialog.categoryOffsets.size()==10);
         auto reading=[&](const wchar_t* label){return FindWindowExW(dialog.readingList,nullptr,L"BUTTON",label);};
+        auto mode=FindWindowExW(dialog.window,nullptr,L"COMBOBOX",nullptr);
+        CHECK(mode && SendMessageW(mode,CB_GETCOUNT,0,0)==ModeCount);
+        const auto saved=config;
+        for(int i=0;i<ModeCount;++i){
+            CHECK(SendMessageW(mode,CB_SETCURSEL,i,0)==i);
+            dialog.action(GetDlgCtrlID(mode),CBN_SELCHANGE);
+            CHECK(config.mode==i && config.mask==saved.mask && config.enabled==saved.enabled);
+        }
+        auto all=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Clear all");
+        CHECK(all);
+        SendMessageW(all,BM_CLICK,0,0);
+        CHECK(!config.anyReading() && !config.publicIp && config.mode==TimeMode);
+        CHECK(!config.mask && !config.footerEnabled() && config.enabled.none());
+        CHECK(!config.nowPlaying && !config.launches && !config.graph && !config.meter);
+        CHECK(FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Turn all on")==all);
+        CHECK(!IsWindowEnabled(reading(L"Public IP")));
+        SendMessageW(reading(L"Local clock"),BM_CLICK,0,0);
+        CHECK(config.mask==bit(Clock) && FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Clear all")==all);
+        SendMessageW(reading(L"Local clock"),BM_CLICK,0,0);
+        CHECK(!config.anyReading());
+        SendMessageW(all,BM_CLICK,0,0);
+        CHECK(config.mode==TimeMode && config.publicIp && config.nowPlaying && config.launches && config.graph && config.meter);
+        CHECK(config.enabled.count()==std::size(channels));
+        for(int i=0;i<Count;++i)CHECK(config.on(Metric(i)));
+        for(auto& ch:channels)CHECK(config.on(ch.id));
+        CHECK(config.fahrenheit==saved.fahrenheit && config.columns==saved.columns && config.radioBands==saved.radioBands);
+        config=saved;dialog.build();
         for(int id=0;id<Count;++id)CHECK(reading(names[id]));
         for(auto& ch:channels){
             auto control=reading(ch.name);
@@ -1364,6 +1391,21 @@ int main(int argc,char** argv){
     CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
     CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
+    {
+        Config selection,restored;
+        selection.setAllReadings(false);
+        for(int i=0;i<ModeCount;++i){
+            selection.mode=Mode(i);
+            CHECK(saveConfig(path,selection) && loadConfig(path,restored));
+            CHECK(restored.mode==i && !restored.anyReading() && !restored.publicIp);
+        }
+        selection.enabled.set(Moon);
+        CHECK(saveConfig(path,selection) && loadConfig(path,restored));
+        CHECK(restored.mask==0 && restored.enabled==selection.enabled);
+        selection.setAllReadings(true);
+        CHECK(saveConfig(path,selection) && loadConfig(path,restored));
+        CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
+    }
     {
         Config custom,restored;
         custom.launches=false;custom.nowPlaying=false;custom.mask=bit(Battery)|bit(Cpu);
