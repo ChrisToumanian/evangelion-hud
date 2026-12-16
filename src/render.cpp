@@ -9,7 +9,7 @@ Surface::~Surface(){
 }
 bool Surface::resize(Grid next){
     if(next.cell<=0 || next.columns<1 || next.columns>maxGrid || next.rows<1 || next.rows>maxGrid)return false;
-    if(size==next.cell && grid.columns==next.columns && grid.rows==next.rows && dc){
+    if(size==next.cell && grid.columns==next.columns && grid.rows==next.rows && grid.showFooter==next.showFooter && dc){
         grid=next;
         return true;
     }
@@ -213,7 +213,7 @@ struct Painter {
         polygon({{7,7},{91,7},{83,25},{7,25}},line);
         bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
         label(config.tr(L"AIR TRAFFIC"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        label(config.aircraftPlace.name,91,16,89,12.6f,ice,true,L"Segoe UI",true);
+        label(config.place.name,91,16,89,12.6f,ice,true,L"Segoe UI",true);
         constexpr float cx=94,cy=84,extent=48;
         for(int i=-4;i<=4;i++){
             Color guide=faded(ice,i?55:129);
@@ -295,6 +295,94 @@ struct Painter {
         label(current.call,60,152,61,13.2f,ice,false,mono,true);
         label(format(L"%.1f %ls",current.miles,config.tr(L"MI")),122,152,57,12.6f,ice,true,mono,true);
     }
+    void satelliteGrid(){
+        const auto& grid=model.satellites;
+        const auto& objects=grid.sky.objects;
+        const auto* mono=L"Consolas";
+        polygon({{7,7},{91,7},{83,25},{7,25}},line);
+        bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
+        label(config.tr(L"SATELLITES"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        label(config.place.name,91,16,89,12.6f,ice,true,L"Segoe UI",true);
+
+        // North up, zenith at the center. The outer ring shows the minimum
+        // elevation in view. Zoom in when all ten objects are high overhead.
+        constexpr float cx=94,cy=78,extent=43;
+        auto status=grid.status(utcSeconds());
+        int span=90;
+        if(!status){
+            double farthest=0;
+            for(const auto& sat:objects)farthest=std::max(farthest,90-sat.elevation);
+            for(int angle:{15,30,45,60,90})if(farthest<=angle){span=angle;break;}
+        }
+        for(int i=-4;i<=4;++i){
+            Color guide=faded(ice,i?46:110);
+            float d=extent*i/2;
+            stroke(cx+d,31,cx+d,125,guide,.7f);
+            if(std::abs(i)<=2)stroke(8,cy+d,180,cy+d,guide,.7f);
+        }
+        Pen ring(faded(ice,139),.8f);
+        for(float r:{extent,extent/2}){
+            g.DrawEllipse(&ring,cx-r,cy-r,2*r,2*r);
+            ring.SetDashStyle(DashStyleDash);
+        }
+        label(config.tr(L"N"),10,39,18,10,ice,false,mono);
+        stroke(13,45,13,56,ice);stroke(10,48,13,44,ice);stroke(13,44,16,48,ice);
+        polygon({{cx,cy-3},{cx+3,cy},{cx,cy+3},{cx-3,cy}},mint);
+        stroke(8,129,180,129,faded(line,185));
+        if(status){
+            label(config.tr(status),10,146,168,11.7f,ice,false,L"Segoe UI",true);
+            return;
+        }
+        const size_t active=grid.index%objects.size();
+        label(format(L"≥%d°",90-span),145,39,34,10.6f,ice,true,mono);
+        label(format(L"%02u/%02u",unsigned(active+1),unsigned(objects.size())),143,119,36,10.9f,mint,true,mono);
+        if(grid.sky.cached)label(config.tr(L"CACHED"),9,119,40,9.5f,mint,false,mono,true);
+        vector<PointF> points;
+        for(const auto& sat:objects){
+            double angle=sat.bearing*3.14159265358979323846/180;
+            float radius=float((90-sat.elevation)/span*extent);
+            points.emplace_back(cx+radius*float(std::sin(angle)),cy-radius*float(std::cos(angle)));
+        }
+        auto marker=[&](size_t i){
+            auto saved=g.Save();
+            g.TranslateTransform(points[i].X,points[i].Y);
+            bool selected=i==active;
+            auto tint=selected?ice:hot;
+            bool dense=false;
+            for(size_t j=0;j<points.size();++j)if(i!=j){
+                float dx=points[i].X-points[j].X,dy=points[i].Y-points[j].Y;
+                if(dx*dx+dy*dy<100)dense=true;
+            }
+            if(selected){
+                SolidBrush shade(Color(220,12,22,30));
+                g.FillEllipse(&shade,-8.f,-8.f,16.f,16.f);
+                Pen outline(ice,1.1f);
+                g.DrawEllipse(&outline,-8.f,-8.f,16.f,16.f);
+            }
+            if(dense && !selected){
+                SolidBrush dot(tint);
+                g.FillEllipse(&dot,-1.7f,-1.7f,3.4f,3.4f);
+            }else{
+                g.RotateTransform(-32);
+                if(!selected)g.ScaleTransform(.85f,.85f);
+                stroke(-4,0,4,0,tint);
+                box(-6,-1.7f,3.4f,3.4f,tint);
+                box(2.6f,-1.7f,3.4f,3.4f,tint);
+                box(-1.4f,-2.3f,2.8f,4.6f,tint);
+                stroke(0,2,0,4,tint);
+            }
+            g.Restore(saved);
+        };
+        for(size_t i=0;i<objects.size();++i)if(i!=active)marker(i);
+        marker(active);
+        const auto& current=objects[active];
+        polygon({{9,134},{14,138},{9,142}},ice);
+        label(current.name.substr(0,current.name.find(L" [DTC]")),17,138,105,12.4f,ice,false,mono,true);
+        label(format(L"%.0f %ls",current.miles,config.tr(L"MI")),123,138,56,12.1f,ice,true,mono,true);
+        auto type=current.purpose();
+        label(type?config.tr(type):format(L"NORAD %u",current.id),17,153,114,10.7f,hot,false,L"Bahnschrift",true);
+        label(format(L"↑ %.0f°",current.elevation),132,153,47,11.4f,hot,true,mono,true);
+    }
     void mainReading(const Reading& r,bool weather){
         auto saved=g.Save();
         g.TranslateTransform(float(l.mainLeft()),float(instrumentY));
@@ -312,6 +400,9 @@ struct Painter {
         }
         if(l.focus==Weekly){
             weeklyForecast();g.Restore(saved);return;
+        }
+        if(l.focus==Satellites){
+            satelliteGrid();g.Restore(saved);return;
         }
         if(l.focus==Aircraft){
             flightGrid();g.Restore(saved);return;
@@ -511,7 +602,7 @@ struct Painter {
             else if(l.graph!=Count)trace(l.graph);
         }
         if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
-        else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)))) {
+        else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)))) {
             auto message=config.tr(model.sample.weatherUnavailable?L"Forecast unavailable":L"WEATHER PENDING");
             label(config.wantsWeather()?config.place.name+L"  /  "+message:config.tr(L"AWAITING DATA"),14,152,292,13,line);
         }
@@ -537,17 +628,18 @@ struct Painter {
         }
     }
     void footer(){
+        if(!surface.grid.showFooter || !config.footerEnabled())return;
         bool clock=config.on(Clock),up=config.on(Uptime);
         float extra=320.f*(surface.grid.columns-1);
         g.TranslateTransform(0.f,float(surface.grid.footer()-275));
         SYSTEMTIME local{};
-        if(clock||up){
-            GetLocalTime(&local);
-            stroke(14,278,306+extra,278,hot,1.6f);
+        GetLocalTime(&local);
+        stroke(14,278,306+extra,278,hot,1.6f);
+        if(config.on(LocalDate)){
             auto date=format(L"%04d-%02d-%02d",local.wYear,local.wMonth,local.wDay);
             label(date,14,296,70,11,mint,false,L"Segoe UI");
-            if(model.layout.held)label(config.tr(L"Ⅱ HOLD"),85,296,51,10,mint,false,L"Segoe UI",true);
         }
+        if(model.layout.held)label(config.tr(L"Ⅱ HOLD"),config.on(LocalDate)?85.f:14.f,296,51,10,mint,false,L"Segoe UI",true);
         if(clock){
             label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond),211+extra,295,95,21,hot,true,L"Consolas");
         }
@@ -635,7 +727,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             }
         }
     };
-    if(grid.capacity()==1)shade(0,0,size,size);
+    if(grid.capacity()==1)shade(0,0,size,grid.height());
     else{
         // Process adjacent rows together without a screen-sized blur buffer.
         for(int i=0;i<grid.rows;++i){
@@ -647,7 +739,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             int top=grid.px(grid.laneTop(i)),end=grid.px(grid.laneBottom(i));
             shade(0,top,pitch,end-top);
         }
-        if(c.on(Clock)||c.on(Uptime))shade(0,grid.px(grid.footer()),pitch,grid.height()-grid.px(grid.footer()));
+        if(grid.showFooter && c.footerEnabled())shade(0,grid.px(grid.footer()),pitch,grid.height()-grid.px(grid.footer()));
     }
     scrollTitles(GetTickCount64(),output);
 }
@@ -688,7 +780,7 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
             }
         }
     };
-    add(0,{0,grid.px(grid.footer()),grid.width(),grid.height()});
+    if(grid.showFooter)add(0,{0,grid.px(grid.footer()),grid.width(),grid.height()});
     for(int lane=0;lane<grid.lanes();++lane){
         int top=grid.laneTop(lane),bottom=grid.laneBottom(lane);
         for(int col=0;col<grid.columns;++col){

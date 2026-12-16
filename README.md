@@ -1,16 +1,16 @@
 # Evangelion HUD
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, music playback, weather for any city, nearby aircraft and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the clock stays put.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, music playback, weather for any city, nearby aircraft, orbiting satellites and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose while the optional clock stays put.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Run at startup](#run-at-startup) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language](#language) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
 | ![SpaceX Falcon 9 launch from Vandenberg with a countdown, local time and distance](docs/launch-strip.png) | ![HUD showing CPU load, RAM, drive space, transfer rates and history](docs/windshield.png) |
 
-**Track upcoming rocket launches** in **Settings → Launches**. Select a city or ZIP code to see launches within 500 miles by default. A confirmed countdown turns red in the final ten minutes. The screenshot uses a simulated schedule.
+**Track upcoming rocket launches** in **Settings → Launches**. Select a city or ZIP code in **Location** to see launches within 500 miles by default. A confirmed countdown turns red in the final ten minutes. The screenshot uses a simulated schedule.
 
 These captures use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
@@ -21,7 +21,7 @@ The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Wind
 1. Put `EvangelionHUD.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
 3. Find the **orange bars** in the Windows notification area near the clock. If the icon is hidden, open the up-arrow menu. Right-click the icon and choose **Settings**. You can also left-click the icon or launch the executable again.
-4. Choose your monitor and corner in **Appearance** and switch individual readings on or off in **Readings**. **Weather**, **Launches** and **Aircraft** each have their own location search.
+4. Choose your monitor and corner in **Appearance** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft and satellites.
 5. Changes take effect immediately and save automatically. **Done** closes Settings and leaves the HUD running.
 6. To exit, right-click the tray icon and choose **Quit**.
 
@@ -79,9 +79,11 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 ### Readings
 
-**Every reading except Battery starts on**, including Now playing, the flight grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. The clock and uptime have reserved positions along the bottom.
+**Every reading except Battery starts on**, including Now playing, the flight grid, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. The satellite grid initially follows your previous Flight grid switch.
 
-Use **Readings → Rocket launches** to show or hide the launch strip. **Launches → Show nearby launches** controls the same setting. The two weather switches are available in both **Readings** and **Weather**. Keep at least one reading enabled.
+**Hide the footer** by switching off **Date**, **Local clock** and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
+
+Use **Readings → Rocket launches** to show or hide the launch strip. **Launches → Show nearby launches** controls the same setting. The two weather switches are available in both **Readings** and **Location**. Keep at least one reading enabled.
 
 ![Readings with Flight grid enabled and Battery off](docs/readings.png)
 
@@ -89,6 +91,7 @@ Use **Readings → Rocket launches** to show or hide the launch strip. **Launche
 | --- | --- |
 | Now playing | Track title, artist, playback progress and recent output levels when available |
 | Flight grid | The nearest ten aircraft reported within 25 miles of your selected city, shown in the large block |
+| Satellite grid | Up to ten nearby satellites above the horizon, estimated distance, elevation and purpose when known |
 | System info | A scrolling hardware and Windows summary in the large block |
 | Weather | Current conditions, daily low and high, and precipitation chance for your city |
 | Weekly forecast | Seven days of weather symbols, highs, lows and precipitation chances |
@@ -99,7 +102,7 @@ Use **Readings → Rocket launches** to show or hide the launch strip. **Launche
 | Battery | Charge percentage and power source when Windows reports a battery |
 | Processes and idle time | Process and thread counts, time since the last user input |
 | Volume | Default output level and mute state |
-| Local clock and uptime | Local date, time and elapsed time since Windows started |
+| Date, local clock and uptime | Three independent switches for the date, time and elapsed time since Windows started |
 
 The **segment meter** shows a percentage. The **history graph** shows up to 30 recent samples. Both can change sources independently of the large digits. A source with no available data is skipped. CPU and network rates need a second sample before they appear.
 
@@ -119,7 +122,7 @@ The screenshot uses a fictional song. You can keep the strip in place with **Hol
 
 ### Weather
 
-Choose a city in **Settings → Weather**. The default is **Tokyo, Japan** in **°C**. Use **Show local weather** for current conditions and **Weekly forecast** for a seven-day outlook. You can enable either one or both.
+Choose a city in **Settings → Location**. This selection also centers the aircraft, launch and satellite trackers. On upgrade, the HUD uses the previously saved weather city for all four. The default is **Tokyo, Japan** in **°C**. Use **Show local weather** for current conditions and **Weekly forecast** for a seven-day outlook. You can enable either one or both.
 
 | Current conditions | Weekly forecast |
 | :---: | :---: |
@@ -127,10 +130,10 @@ Choose a city in **Settings → Weather**. The default is **Tokyo, Japan** in **
 
 The weekly forecast rotates into the large block. To see it immediately once data arrives, right-click the tray icon and choose **Weekly forecast**. The first row is today in the selected city. Each row shows the day's high and low, then its highest hourly chance of precipitation in blue. A dash means the chance is unavailable.
 
-![Weather settings showing Tokyo, the location search box, unit switch and last forecast update](docs/weather.png)
+![Location settings showing Tokyo, the location search box, unit switch and last forecast update](docs/weather.png)
 
 1. Enter a city or postal code and click **Search**.
-2. Choose the correct city and region from the results. Selecting a new city can fetch its forecast immediately. If both weather switches were off, selecting a city turns them on.
+2. Choose the correct city and region from the results. Changing the location updates the enabled readings. Any readings you turned off stay off.
 3. Turn on **Use Fahrenheit** to change both displays to °F. The date and clock in the footer stay on your PC's local time.
 
 Current conditions and the full week share **one request per hour at most** for the selected city. The HUD waits at least an hour even after a failed request. Restarting the widget, switching units and opening the forecast reuse the saved data.
@@ -140,22 +143,36 @@ If an update fails, current conditions show their age and disappear after two ho
 ### Flight grid
 
 1. Open **Settings → Aircraft** and turn on **Flight grid**. The switch in **Readings** controls the same feature.
-2. Search for a city or postal code and choose the correct result. The grid starts in **Tokyo** and saves its location separately from weather and launches. Selecting a city also enables the grid.
+2. Choose **Change location** to open the shared location settings.
 3. Right-click the tray icon and choose **Flight grid** to show it now. Choose **Hold layout** to keep it on screen while the highlighted flight cycles.
 
 | Flight grid with simulated traffic | Aircraft settings |
 | :---: | :---: |
-| ![Ten aircraft around Tokyo with a blue plane and its call sign and distance below](docs/flight-grid.png) | ![Aircraft switch and independent city search](docs/aircraft.png) |
+| ![Ten aircraft around Tokyo with a blue plane and its call sign and distance below](docs/flight-grid.png) | ![Aircraft switch and shortcut to the shared city search](docs/aircraft.png) |
 
 North is up. The green diamond marks the selected location. The HUD selects up to **ten airborne aircraft within 25 miles**, nearest first. The scale at the top right adjusts to fit them. A blue ring highlights a different aircraft about every three seconds. The lower line shows its rank, broadcast call sign or registration when available, and horizontal distance in miles. Dots represent crowded positions or missing directions.
 
 The green time is the snapshot time on your PC. Positions refresh **every five minutes while the grid is showing**. Switching to another instrument pauses requests. Returning within five minutes reuses the snapshot. Highlighting a flight does not contact the provider. These snapshots can miss traffic or lag actual positions. Use them for display only.
 
+### Satellite grid
+
+1. Open **Settings → Satellites** and turn on **Satellite grid**. Choose **Change location** to open the shared city search.
+2. If Starlink fills the view, enable **Hide Starlink**. The HUD excludes those satellites before selecting the nearest ten, so other satellites can take their places. The switch starts off and saves automatically.
+3. Right-click the tray icon and choose **Satellite grid** to see it immediately. **Hold layout** keeps the grid in place while the blue highlight advances every three seconds.
+
+| Example sky with Starlink and the footer hidden | Satellite settings |
+| :---: | :---: |
+| ![Simulated sky over Tokyo with Flock 4H-24 highlighted and labeled Earth imaging](docs/satellites.png) | ![Satellite grid and Hide Starlink enabled with a shortcut to the shared location](docs/satellite-settings.png) |
+
+North is up. The green diamond marks the point directly overhead. The plot zooms to fit, and the angle at upper right gives the elevation of the outer ring. The green number gives the highlighted satellite's rank by straight-line distance from the selected city. The two lines below the plot show the satellite name, distance in miles, purpose and elevation above the horizon. For an unfamiliar satellite, the HUD shows its NORAD catalog number in place of a purpose.
+
+The display estimates positions above the horizon. Daylight, clouds, Earth's shadow and satellite brightness can all affect what you can see outdoors. The HUD recalculates positions **locally every five seconds** while the grid is showing. Changing the filter or city reuses the same catalog.
+
 ### Nearby launches
 
-The launch tracker starts on, centered on Tokyo. The strip stays hidden when no launches match. You can track launches near Los Angeles while keeping the weather set to Tokyo.
+The launch tracker starts on and uses the shared location. The strip stays hidden when no launches match.
 
-1. Open **Settings → Launches**, enter a city or ZIP code, click **Search** and select a match. This turns on **Show nearby launches**. If you're upgrading, the launch location starts with your saved weather city. The two locations save independently.
+1. Open **Settings → Launches** and enable **Show nearby launches**. Choose **Change location** to open the shared location settings.
 2. Choose a **Search radius** from 100 to 2,000 miles. The default covers all providers within **500 miles**. Turn on **SpaceX only** to narrow the results.
 3. Watch the horizontal history strip. It scrolls through nearby events in time order and shares that space with the history graph and music. Turn off **History graph** and **Now playing** in Readings for a dedicated launch strip. Turn off **Hide strip when no launches match** to see an empty or offline message.
 
@@ -184,9 +201,11 @@ Weather is enabled on first run. [Open-Meteo](https://open-meteo.com/) receives 
 
 The most recent weather response, coordinates and request times are stored separately in `%LOCALAPPDATA%\EvangelionHUD.weather.json`. The HUD uses this file to respect the hourly limit across restarts.
 
-The tracker requests up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) at startup and hourly while enabled. Turn off **Rocket launches** to stop these requests. All three location searches use Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
+The tracker requests up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) at startup and hourly while enabled. Turn off **Rocket launches** to stop these requests. The shared location search uses Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
 
-The flight grid sends the selected aircraft location's coordinates to [adsb.lol](https://www.adsb.lol/docs/open-data/api). It uses the public feed without an account or API key. Only the current snapshot is kept in memory. Selecting a different city can request a new snapshot immediately. Turn off **Flight grid** to stop requests.
+The flight grid sends the shared location’s coordinates to [adsb.lol](https://www.adsb.lol/docs/open-data/api). It uses the public feed without an account or API key. Only the current snapshot is kept in memory. Selecting a different city can request a new snapshot immediately. Turn off **Flight grid** to stop requests.
+
+The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\EvangelionHUD.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
 
 ## Tray shortcuts
 
@@ -200,12 +219,13 @@ The flight grid sends the selected aircraft location's coordinates to [adsb.lol]
 | **System info** | Show the hardware summary immediately when enabled in Readings |
 | **Weekly forecast** | Show all seven days immediately when enabled and available |
 | **Flight grid** | Display nearby aircraft immediately when enabled |
+| **Satellite grid** | Show estimated satellite positions immediately when enabled |
 | **Next reading** | Advance the main instrument, including while held |
 | **Hide HUD** / **Show HUD** | Hide or restore the overlay without exiting |
 | **About & credits** | View data sources and third-party notices |
 | **Quit** | Remove the overlay and tray icon and close the process |
 
-Preferences are saved in `EvangelionHUD.json` beside the executable after a change. If the folder is read-only, the fallback is `%LOCALAPPDATA%\EvangelionHUD.json`. To move your settings, copy the JSON file with the executable. To reset them, quit and rename the settings file. To uninstall, turn off **Run at startup**, quit and remove the executable, its preferences and the weather cache.
+Preferences are saved in `EvangelionHUD.json` beside the executable after a change. If the folder is read-only, the fallback is `%LOCALAPPDATA%\EvangelionHUD.json`. To move your settings, copy the JSON file with the executable. To reset them, quit and rename the settings file. To uninstall, turn off **Run at startup**, quit and remove the executable, its preferences, and the weather and satellite cache files listed above.
 
 ## Build from source
 
@@ -221,11 +241,12 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft filtering and timing, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, satellite positions and filtering, cache backoff, footer controls, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --aircraft ` | After a test build, check the live Tokyo aircraft feed over HTTPS |
 | ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
-| ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated playback, aircraft and launch examples. Allow about 30 seconds for history |
+| ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated playback, aircraft, satellite and launch examples. Allow about 30 seconds for history |
+| ` .\dist\EvangelionHUD.exe --satellites ` | Start on the satellite grid if enabled and the HUD is closed |
 | ` .\dist\EvangelionHUD.exe --settings ` | Launch directly into Settings |
 
 After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the same Windows session. It checks placement and whether Windows accepts new frames. Visually check the desktop as well, especially with experimental icon placement enabled.
@@ -236,8 +257,9 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 - [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker. [startup.cpp](src/startup.cpp) manages the optional per-user sign-in shortcut.
 - [language.cpp](src/language.cpp) embeds the translations and checks their formatting arguments at compile time. Switching languages works offline.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds. [system.cpp](src/system.cpp) queries Windows and display details locally. The worker caches those details for a minute and refreshes them when you change monitors or display mode.
-- [data.cpp](src/data.cpp) handles preferences, city search, weather, aircraft and launch downloads. WinHTTP requests run separately from rendering.
+- [data.cpp](src/data.cpp) handles preferences, city search, weather, aircraft, orbit and launch downloads. WinHTTP requests run separately from rendering.
 - [aircraft.cpp](src/aircraft.cpp) manages snapshot expiry, rate limits and local flight highlighting.
+- [satellites.cpp](src/satellites.cpp) uses [SGP4](https://celestrak.org/software/tutorials/sgp4.php) to estimate positions on a background thread. A full scan once a minute finds nearby candidates. The five-second updates recalculate their directions and distances. Changing the location or the Starlink filter starts a new local scan.
 - [media.cpp](src/media.cpp) reads Windows media metadata and timing on the sensor worker. It uses MinGW’s WinRT interfaces and the system runtime through `-lruntimeobject`.
 - [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local times and controls countdowns, rotation and warnings.
 - [layout.cpp](src/layout.cpp) shuffles compatible slots and keeps each reading's history. [render.cpp](src/render.cpp) draws the seven-segment digits, labels and graph using GDI+ and per-pixel alpha.
@@ -249,7 +271,8 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 - **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In Appearance, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
 - **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in Appearance.
-- **No weather** — Open **Settings → Weather**. Check the switches, city and last update. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
+- **No weather** — Open **Settings → Location**. Check the switches, city and last update. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
+- **No satellites** — Enable **Satellite grid** and choose it in the tray menu. If the catalog is unavailable, check your PC's date and time and internet connection. The [provider’s usage policy](https://celestrak.org/usage-policy.php) limits repeated requests, so restarting the widget preserves the retry time.
 - **No aircraft** — Check the selected city and **Flight grid** switch in **Settings → Aircraft**. [Receiver coverage](https://www.adsb.lol/docs/open-data/coverage) varies. The HUD skips ground traffic and reports with positions over a minute old at download. If requests are rate limited, it waits for the provider’s retry interval.
 - **No song information** — Check **Settings → Readings → Now playing** and choose **Resume shuffle**. If Windows media controls don’t show the title either, the player may not share it. The HUD cannot identify a track from sound alone.
 - **No launch strip** — Open **Settings → Launches** and check the nearby count. Allow up to a minute for the first download. If the count is zero, confirm the launch city, widen the radius or turn off **SpaceX only**. With matches available, choose **Resume shuffle** if the layout is held. The graph shares the strip by default.
@@ -262,13 +285,16 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 | Reading | Source | How the HUD uses it |
 | --- | --- | --- |
 | Current weather and seven-day forecast | [Open-Meteo](https://open-meteo.com/) · [Forecast API](https://open-meteo.com/en/docs) | The HUD rounds temperatures, converts units, draws symbols from weather codes and shows the highest hourly precipitation chance for each day. |
-| City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the independent weather, aircraft and launch locations. |
+| City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the shared weather, aircraft, satellite and launch location. |
 | Aircraft positions and flight IDs | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and plots up to ten nearby aircraft. |
+| Satellite orbits and names | [CelesTrak](https://celestrak.org/) · [General Perturbations data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) | Active satellites in CSV format, including six-digit catalog numbers. All positions and distances are estimates calculated locally. |
 | Upcoming rocket launches | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) | Mission names, launch providers, pads, schedules and status. The HUD computes distances, countdowns and the ten-minute warning locally. |
 | Now playing | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) | The active player supplies the metadata. Windows provides the output level. |
 | System info and PC readings | [Microsoft Windows APIs](https://learn.microsoft.com/en-us/windows/win32/) | Windows supplies hardware details, performance counters, drive capacity, network activity, audio, power, date and time on your PC. |
 
 Open-Meteo provides weather data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Review its [API service terms](https://open-meteo.com/en/pricing) before commercial use.
+
+The HUD assigns purpose labels locally from recognized catalog names or IDs. Examples include [Starlink](https://starlink.com/business/transit) and [Direct to Cell](https://www.starlink.com/public-files/DIRECT_TO_CELL_SERVICE_FEB_25.pdf), [OneWeb](https://www.eutelsat.com/satellite-network/oneweb-leo-constellation), [Amazon Leo](https://www.aboutamazon.com/what-we-do/devices-services/amazon-leo), [Planet Flock](https://account.planet.com/pulse/sharing-first-light-images-from-tanager-2-and-superdove-flock-4j/), [Landsat](https://science.nasa.gov/missions/landsat/landsat-9-more-than-just-a-picture/), [GPS](https://www.gps.gov/gps), [Hubble](https://science.nasa.gov/mission/hubble/) and the [International Space Station](https://www.nasa.gov/international-space-station/space-station-research-and-technology/).
 
 ### Design and software
 
@@ -276,5 +302,6 @@ Open-Meteo provides weather data under [CC BY 4.0](https://creativecommons.org/l
 - [Winamp](https://winamp.com/) inspired the segmented timer, level bars and scrolling track display.
 - [Neofetch](https://github.com/dylanaraps/neofetch) by Dylan Araps inspired the terminal-style **System info** block.
 - The [Lively Wallpaper community](https://github.com/lively-community/lively/issues/2074) documented Explorer desktop-layer changes relevant to **Behind desktop icons**.
+- The C++ [SGP4 implementation by aholinch](https://github.com/aholinch/sgp4/tree/master/src/cpp) is bundled with its [public domain license](third_party/sgp4/LICENSE).
 - [picojson 1.3.0](https://github.com/kazuho/picojson/tree/v1.3.0) by Cybozu Labs and Kazuho Oku parses JSON. Its [license and copyright notice](third_party/picojson-LICENSE.txt) ship in the executable under **About & credits**.
 - The Windows build uses [MinGW-w64](https://www.mingw-w64.org/), [GCC](https://gcc.gnu.org/) and [GNU Binutils](https://sourceware.org/binutils/).

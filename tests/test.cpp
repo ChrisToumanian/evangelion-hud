@@ -39,16 +39,42 @@ static int testHiddenSettings(){
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         SendMessageW(toggle,BM_CLICK,0,0);
         CHECK(!config.on(Aircraft));
+        CHECK(!FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
+        dialog.tab=5;dialog.build();
+        CHECK(!IsWindowVisible(dialog.window));
+        toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Satellite grid");
+        CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
+        SendMessageW(toggle,BM_CLICK,0,0);
+        CHECK(!config.on(Satellites));
+        auto starlink=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Hide Starlink");
+        CHECK(starlink && !dialog.checked(GetDlgCtrlID(starlink)));
+        SendMessageW(starlink,BM_CLICK,0,0);
+        CHECK(config.hideStarlink);
+        SendMessageW(starlink,BM_CLICK,0,0);
+        auto change=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Change location");
+        CHECK(change && !FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
+        SendMessageW(change,BM_CLICK,0,0);
+        CHECK(dialog.tab==2 && FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
         Report cities;
         cities.matches.push_back({L"Osaka",34.69,135.50,L", JP"});
-        dialog.found(cities,2);
+        dialog.found(cities);
         auto results=FindWindowExW(dialog.window,nullptr,L"COMBOBOX",nullptr);
         CHECK(results && SendMessageW(results,CB_SETCURSEL,1,0)==1);
         dialog.action(GetDlgCtrlID(results),CBN_SELCHANGE);
-        CHECK(config.aircraftPlace.name==L"Osaka" && config.on(Aircraft));
-        CHECK(config.place.name==L"Tokyo" && config.launchPlace.name==L"Tokyo");
-        CHECK(dialog.searches[0].results.empty() && dialog.searches[1].results.empty());
+        CHECK(config.place.name==L"Osaka" && !config.on(Aircraft) && !config.on(Satellites));
+        for(int tab:{3,4,5}){
+            dialog.tab=tab;dialog.build();
+            CHECK(FindWindowExW(dialog.window,nullptr,L"STATIC",L"Osaka, JP"));
+            CHECK(!FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
+        }
         dialog.tab=1;dialog.build();
+        for(auto key:{L"Flight grid",L"Satellite grid"})
+            SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",key),BM_CLICK,0,0);
+        auto date=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Date");
+        CHECK(date && dialog.checked(GetDlgCtrlID(date)));
+        SendMessageW(date,BM_CLICK,0,0);
+        CHECK(!config.on(LocalDate) && config.footerEnabled());
+        SendMessageW(date,BM_CLICK,0,0);
         toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Flight grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         auto music=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Now playing");
@@ -153,7 +179,7 @@ static int testMusic(){
     CHECK(choose(t+4*dwell+1,true)==Band::Graph);
     c.nowPlaying=true;c.launches=true;
     Launch event;event.utc=utc+3600;event.precision=L"MIN";event.status=L"Go";
-    event.lat=c.launchPlace.lat;event.lon=c.launchPlace.lon;
+    event.lat=c.place.lat;event.lon=c.place.lon;
     strip.accept({{event},true},t);
     CHECK(choose(t,true)==Band::Music);
     CHECK(choose(t+dwell,true)==Band::Launch);
@@ -201,27 +227,27 @@ static int testFlightGrid(){
     Config c;
     FlightGrid grid;
     const Tick t=10000;
-    grid.select(c.aircraftPlace);
+    grid.select(c.place);
     CHECK(!grid.due(t,false) && grid.due(t,true));
-    grid.accept(ten,c.aircraftPlace,t);
+    grid.accept(ten,c.place,t);
     CHECK(!grid.status(t) && !grid.due(t+299999,true) && !grid.due(t+300000,false));
     CHECK(grid.due(t+300000,true) && grid.status(t+300000));
     grid.advance(t+2999,false);CHECK(grid.index==0);
     for(int i=1;i<=10;++i){grid.advance(t+3000*i,false);CHECK(grid.index==size_t(i%10));}
     Place next{L"Paris",48.85,2.35};
     grid.select(next);
-    grid.accept(ten,c.aircraftPlace,t);
+    grid.accept(ten,c.place,t);
     CHECK(grid.feed.planes.empty() && grid.due(t,true));
     grid.accept({},next,t);
     CHECK(grid.status(t) && !grid.due(t+299999,true));
     AircraftFeed limited;limited.retrySeconds=900;
     grid.accept(limited,next,t);
-    grid.select(c.aircraftPlace);
+    grid.select(c.place);
     CHECK(!grid.due(t+899999,true) && grid.due(t+900000,true));
     c.mask=bit(Aircraft);
     Model model;model.update(c,{},t);
     CHECK(model.layout.focus==Aircraft && model.layout.side.empty() && model.layout.meter==Count && model.layout.graph==Count);
-    model.air.accept(ten,c.aircraftPlace,t);
+    model.air.accept(ten,c.place,t);
     model.layout.held=true;
     model.update(c,{},t+3000);
     CHECK(model.layout.focus==Aircraft && model.air.index==1);
@@ -323,16 +349,18 @@ static int testLaunches(){
     tr.accept(feed,100);
     CHECK(tr.refreshAt==3600100);
     Config c;
-    c.launchPlace={L"Example",0,0};
+    c.place={L"Example",0,0};
     c.launches=false;
     CHECK(!tr.display(c,100,t-601,true,false).visible());
     c.launches=true;
     auto first=tr.display(c,100,t-900,true,false);
     CHECK(tr.nearby==2 && !first.urgent && first.countdown==L"TENTATIVE");
-    c.place={L"Other weather city",-45,120};
-    CHECK(tr.display(c,200,t-899,true,false).key==first.key && tr.nearby==2);
-    CHECK(tr.display(c,20100,t-880,true,false).provider==L"SpaceX");
-    CHECK(!tr.display(c,40100,t-860,true,false).visible());
+    c.place={L"Other city",-45,120};
+    CHECK(!tr.display(c,200,t-899,true,false).visible() && tr.nearby==0);
+    c.place={L"Example",0,0};
+    CHECK(tr.display(c,300,t-899,true,false).key==first.key && tr.nearby==2);
+    CHECK(tr.display(c,20300,t-880,true,false).provider==L"SpaceX");
+    CHECK(!tr.display(c,40300,t-860,true,false).visible());
     auto warning=tr.display(c,50000,t-600,true,true);
     CHECK(warning.urgent && warning.countdown==L"T−00:10:00" && warning.site.find(L"Sample site")==0);
     for(auto& locale:locales){
@@ -404,6 +432,137 @@ static int testDrivesAndRates(){
     return 0;
 }
 
+static int testSatellites(){
+    // Vallado SGP4 verification case 00005. At epoch the subpoint is
+    // 149.9557 E on the equator, 486.25 miles below the spacecraft.
+    const std::string header="OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\r\n";
+    const std::string orbit=",1958-002B,2000-06-27T18:50:19.733568,10.82419157,.1859667,34.2682,348.7242,331.7664,19.3264,0,U,";
+    const std::string end=",999,1,.28098E-4,0,0\r\n";
+    OrbitCatalog catalog;
+    auto utc=parseLaunchTime(L"2000-06-27T18:50:20Z");
+    Place observer{L"Observer",0,149.9557},opposite{L"Opposite",0,-30};
+    CHECK(catalog.load(header+"\"TEST, OBJECT\""+orbit+"5"+end)==1);
+    CHECK(!catalog.load("error") && !catalog.load(header+"junk\n"));
+    auto sky=catalog.predict(observer,utc);
+    CHECK(sky.computed==utc && sky.objects.size()==1);
+    const auto& sat=sky.objects[0];
+    CHECK(sat.name==L"TEST, OBJECT" && sat.id==5 && !sat.purpose());
+    CHECK(std::abs(sat.miles-486.25)<1 && sat.elevation>89.7);
+    CHECK(catalog.predict(opposite,utc).objects.empty());
+    CHECK(!catalog.predict(observer,utc+8*86400).computed);
+    auto many=header;
+    for(int i=0;i<14;++i){
+        auto line=orbit;
+        line.replace(line.find("19.3264"),7,std::to_string(26.-i*.5));
+        many+="STARLINK-1234"+line+std::to_string(100000+i)+end;
+    }
+    CHECK(catalog.load(many)==14);
+    sky=catalog.predict(observer,utc);
+    CHECK(sky.objects.size()==10 && sky.objects.front().id==100013);
+    CHECK(wstring(sky.objects[0].purpose())==L"BROADBAND");
+    for(size_t i=1;i<10;++i)CHECK(sky.objects[i].miles>=sky.objects[i-1].miles);
+    CHECK(catalog.predict(observer,utc+5).objects.size()==10);
+    SatelliteGrid grid;
+    grid.select(observer);
+    grid.accept(sky,1000);
+    CHECK(!grid.status(utc) && grid.status(utc+31));
+    grid.advance(3999);CHECK(grid.index==0);
+    grid.advance(4000);CHECK(grid.index==1);
+    std::swap(sky.objects[0],sky.objects[1]);
+    grid.accept(sky,6000);
+    CHECK(grid.index==0 && grid.nextAt==utc+5);
+    auto empty=catalog.predict(observer,utc,true);
+    CHECK(empty.objects.empty() && empty.computed==utc);
+    auto mixed=many;
+    auto distant=orbit;
+    distant.replace(distant.find("19.3264"),7,"30.0000");
+    for(int i=0;i<12;++i)mixed+="FLOCK TEST"+distant+std::to_string(200000+i)+end;
+    CHECK(catalog.load(mixed)==26);
+    auto filtered=catalog.predict(observer,utc,true);
+    CHECK(filtered.hideStarlink && filtered.objects.size()==10);
+    for(auto& item:filtered.objects)CHECK(item.id>=200000 && wstring(item.purpose())==L"EARTH IMAGING");
+    auto unfiltered=catalog.predict(observer,utc);
+    CHECK(std::any_of(unfiltered.objects.begin(),unfiltered.objects.end(),[](auto& item){return item.id<200000;}));
+    grid.select(observer,true);
+    grid.accept(unfiltered,6100);
+    CHECK(grid.sky.objects.empty());
+    grid.accept(filtered,6200);
+    CHECK(grid.sky.objects.size()==10);
+    grid.select(opposite);
+    grid.accept(sky,6500);
+    CHECK(!grid.sky.computed && grid.sky.objects.empty() && !grid.nextAt);
+    // A city or filter change, including after a restart, must reuse the
+    // global catalog. Never call the live service from the offline tests.
+    static int attempts=0;
+    static std::string response;
+    auto fake=[](){++attempts;return response;};
+    auto path=settingsPath(false)+format(L".test-sky-%lu.csv",GetCurrentProcessId());
+    SYSTEMTIME now{};
+    GetSystemTime(&now);
+    auto current=orbit;
+    char iso[64]{};
+    snprintf(iso,sizeof(iso),"%04u-%02u-%02uT%02u:%02u:%02u",now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
+    current.replace(current.find("2000-"),19,iso);
+    response=header+"TEST"+current+"123456"+end;
+    OrbitCatalog first(fake);
+    CHECK(first.poll(observer,path).computed && attempts==1);
+    CHECK(first.poll(opposite,path,true).computed && attempts==1);
+    OrbitCatalog restart(fake);
+    CHECK(restart.poll(opposite,path).computed && attempts==1);
+    CHECK(DeleteFileW(path.c_str()) && DeleteFileW((path+L".retry").c_str()));
+    response.clear();
+    OrbitCatalog offline(fake);
+    CHECK(!offline.poll(observer,path).computed && attempts==2);
+    OrbitCatalog retry(fake);
+    CHECK(!retry.poll(opposite,path,true).computed && attempts==2);
+    CHECK(DeleteFileW((path+L".retry").c_str()));
+
+    Config config;
+    config.mask=bit(Satellites);
+    Model model;
+    model.update(config,{},1000);
+    CHECK(model.layout.focus==Satellites && model.layout.side.empty() && model.layout.graph==Count);
+    config.mask=bit(Aircraft)|bit(Satellites);
+    model.layout.grid=Grid{400,2};
+    model.update(config,{},2000);
+    CHECK(model.layout.shows(Satellites) && model.layout.shows(Aircraft));
+    return 0;
+}
+
+static int testFooter(){
+    Surface frame;
+    Config config;
+    Screen monitor{L"",{0,0,2560,1440},96,true};
+    for(int size:{1,2})for(int corner=0;corner<4;++corner){
+        config.corner=corner;
+        config.rows=config.columns=size;
+        for(unsigned mask:{bit(Clock),bit(LocalDate),bit(Uptime),0u,bit(Clock)|bit(Uptime)|bit(LocalDate)}){
+            config.mask=mask|bit(Satellites);
+            auto grid=fitGrid(monitor,config);
+            CHECK(grid.showFooter==bool(mask));
+            CHECK(grid.height()==grid.px(grid.footer()+(mask?45:0)));
+            auto box=anchor(monitor.work,grid.width(),grid.height(),corner,20);
+            CHECK((corner&2)?box.bottom==1420:box.top==20);
+            CHECK(frame.resize(grid));
+            Model model;
+            model.layout.grid=grid;
+            model.update(config,{},1000);
+            frame.render(model,config);
+            int y=grid.px(grid.footer());
+            if(mask)CHECK(frame.pixels[grid.px(grid.footer()+3)*grid.width()+grid.width()/2]);
+            else CHECK(frame.pixelCount()==size_t(y)*grid.width());
+            vector<uint32_t> blank(frame.pixelCount());
+            for(auto& part:frame.changes(model.layout,blank)){
+                CHECK(part.area.bottom<=grid.height());
+                if(!mask)CHECK(part.area.top<y);
+                frame.reveal(part,blank);
+            }
+            CHECK(std::equal(blank.begin(),blank.end(),frame.pixels));
+        }
+    }
+    return 0;
+}
+
 static int testGrid(){
     Config c;
     // Large-to-small, small-to-small and large-to-large gaps must match
@@ -458,7 +617,8 @@ static int testGrid(){
         grouped.strip.key=L"test";
         auto t=GetTickCount64();
         grouped.update(c,data,t);
-        grouped.air.accept({{{L"A123",1,2,3},{L"B234",2,3,4}},true},c.aircraftPlace,t);
+        grouped.air.accept({{{L"A123",1,2,3},{L"B234",2,3,4}},true},c.place,t);
+        grouped.satellites.accept({c.place,{{L"TEST 1",1,300,60,75},{L"TEST 2",2,400,120,45}},utcSeconds(),false},t);
         grouped.update(c,data,t+1000);
         CHECK(l.panels.size()==10 && l.strips.size()==5);
         for(auto& p:l.panels)CHECK(p.sideCount()>0 && p.sideCount()<=4);
@@ -551,9 +711,9 @@ static int testGrid(){
                     CHECK(claim(bar.graph) && claim(bar.meter));
                     launches+=bar.launch;music+=bar.music;
                 }
-                CHECK(launches==1 && music==1 && l.shows(Aircraft));
+                CHECK(launches==1 && music==1 && (l.shows(Aircraft)||l.shows(Satellites)));
                 CHECK(l.panels.size()<=size_t(dimensions.capacity()));
-                if(dimensions.capacity()>=6)CHECK(unique.size()==13);
+                if(dimensions.capacity()>=6)CHECK(unique.size()==14 && l.shows(Aircraft) && l.shows(Satellites));
             }
             if(dimensions.capacity()==100)continue;
             CHECK(frame.resize(dimensions));
@@ -616,6 +776,8 @@ int main(int argc,char** argv){
     std::cout<<"Settings creation and tab rebuilds stayed hidden until requested."<<std::endl;
     CHECK(testMusic()==0);
     std::cout<<"Now playing, graph and launch rotation, pause fallback and caution priority passed."<<std::endl;
+    CHECK(testSatellites()==0);
+    std::cout<<"SGP4 reference position, horizon, nearest ten, Starlink filtering, shared location and cache backoff passed."<<std::endl;
     CHECK(testFlightGrid()==0);
     std::cout<<"Flight grid, nearest ten, locations, five-minute refresh and provider backoff passed."<<std::endl;
     CHECK(testWeeklyForecast()==0);
@@ -630,7 +792,6 @@ int main(int argc,char** argv){
     CHECK(c.launches && !c.spaceXOnly && c.launchRadius==500 && c.hideEmptyLaunches);
     for(int i=0;i<Count;i++)CHECK(c.on(Metric(i))==(i!=Battery));
     c.launches=true;c.spaceXOnly=true;c.launchRadius=750;c.hideEmptyLaunches=false;
-    c.launchPlace={L"Orlando",28.54,-81.38,L", Florida, US"};
     CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
     CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
@@ -643,11 +804,15 @@ int main(int argc,char** argv){
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && !restored.on(SystemInfo));
         custom.mask=defaults & ~bit(Weekly);
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && restored.mask==custom.mask);
+        custom.mask=defaults & ~(bit(Satellites)|bit(LocalDate));
+        custom.place={L"Paris",48.85,2.35};custom.hideStarlink=true;
+        CHECK(saveConfig(path,custom) && loadConfig(path,restored) && restored.mask==custom.mask);
+        CHECK(restored.place.name==L"Paris" && restored.hideStarlink);
         custom.mask=defaults & ~bit(Aircraft);
-        custom.aircraftPlace={L"Berlin",52.52,13.405,L", DE"};
+        custom.place={L"Berlin",52.52,13.405,L", DE"};
         CHECK(saveConfig(path,custom) && loadConfig(path,restored) && !restored.on(Aircraft));
-        CHECK(restored.aircraftPlace.name==L"Berlin" && restored.aircraftPlace.region==L", DE" &&
-              restored.aircraftPlace.lon==13.405 && restored.launchPlace.name==L"Tokyo" && restored.place.name==L"Tokyo");
+        CHECK(restored.place.name==L"Berlin" && restored.place.region==L", DE" &&
+              restored.place.lon==13.405);
         auto f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
         fputs(R"({"readings":8127})",f);
@@ -694,8 +859,6 @@ int main(int argc,char** argv){
     CHECK(loadConfig(path,read));
     CHECK(read.columns==10 && read.rows==3);
     CHECK(read.launches && read.spaceXOnly && read.launchRadius==750 && !read.hideEmptyLaunches);
-    CHECK(read.launchPlace.name==L"Orlando" && read.launchPlace.region==L", Florida, US" &&
-          read.launchPlace.lat==28.54 && read.launchPlace.lon==-81.38);
     CHECK(read.scale==150 && read.on(Audio) && !read.shuffle && read.place.name==L"東京" && read.color==c.color);
     CHECK(read.switchSeconds==120 && read.useDesktopLayer());
     read.passthrough=false;
@@ -703,14 +866,14 @@ int main(int argc,char** argv){
     {
         auto f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
-        fputs(R"({"name":"Previous city","latitude":25.1,"longitude":-75.2})",f);
+        fputs(R"({"readingCount":16,"readings":65471,"name":"Previous city","latitude":25.1,"longitude":-75.2,"aircraftLocation":{"name":"Other","latitude":3,"longitude":4}})",f);
         fclose(f);
-        CHECK(loadConfig(path,read) && read.launchPlace.name==L"Previous city");
+        CHECK(loadConfig(path,read) && read.place.name==L"Previous city");
         CHECK(read.columns==1 && read.rows==1);
-        CHECK(read.aircraftPlace.name==L"Tokyo" && read.on(Aircraft));
+        CHECK(read.place.lat==25.1 && read.on(Aircraft) && read.on(Satellites) && read.on(LocalDate));
         read.place.name=L"New weather city";
         CHECK(saveConfig(path,read) && loadConfig(path,read));
-        CHECK(read.launchPlace.name==L"Previous city" && read.place.name==L"New weather city");
+        CHECK(read.place.name==L"New weather city");
     }
     for(auto json:{"{}",R"({"scale":127})",R"({"scale":0})"}){
         auto f=_wfopen(path.c_str(),L"wb");
@@ -815,6 +978,8 @@ int main(int argc,char** argv){
     c=Config{};
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
+    CHECK(testFooter()==0);
+    std::cout<<"Individual footer controls, compact height and corner anchoring passed."<<std::endl;
     CHECK(testGrid()==0);
     {
         Surface frame;
@@ -929,7 +1094,7 @@ int main(int argc,char** argv){
         std::cout<<"Development schedule parsed "<<feed.items.size()<<" dated launches."<<std::endl;
     }
     if(argc>1 && std::string(argv[1])=="--aircraft"){
-        auto live=fetchAircraft(Config{}.aircraftPlace);
+        auto live=fetchAircraft(Config{}.place);
         CHECK(live.ok && live.planes.size()<=FlightGrid::limit);
         std::cout<<"Tokyo aircraft endpoint returned "<<live.planes.size()<<" qualifying flights."<<std::endl;
     }

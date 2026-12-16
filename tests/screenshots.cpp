@@ -44,7 +44,7 @@ bool capture(Settings& s,const wchar_t* file){
 }
 bool captureHud(const Model& model,const Config& c,const wchar_t* file){
     Surface hud;
-    if(!hud.resize(Grid{320*c.scale/100,c.columns,c.rows,c.corner}))return false;
+    if(!hud.resize(Grid{320*c.scale/100,c.columns,c.rows,c.corner,c.footerEnabled()}))return false;
     hud.render(model,c);
     int w=hud.grid.width(),h=hud.grid.height();
     Gdiplus::Bitmap overlay(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(hud.pixels));
@@ -56,6 +56,30 @@ bool captureHud(const Model& model,const Config& c,const wchar_t* file){
         g.DrawImage(&overlay,0,0,w,h);
     }
     return image.Save(file,&png,nullptr)==Gdiplus::Ok;
+}
+// Synthetic sky and system readings, independent of the user's city or PC.
+bool captureSatellites(){
+    Config c;
+    c.mask&=~(bit(Clock)|bit(LocalDate)|bit(Uptime));
+    Model m;
+    auto& l=m.layout;
+    l.focus=Satellites;l.side={Ram,Gpu,Rx,Tx};l.meter=Cpu;l.graph=Cpu;
+    m.sample[Cpu].shortName=L"CPU";m.sample[Cpu].unit=L"%";
+    m.sample[Cpu].value=38;m.sample[Cpu].digits=L"38";m.sample[Cpu].percent=true;
+    m.history[Cpu]={23,28,19,42,44,58,45,30,25,33,35,72,64,68,43,27,30,40,38,32,18,17,20,33,55,44,42,48,40,38};
+    m.sample[Ram].sideTitle=L"MEMORY";m.sample[Ram].sideValue=L"42";m.sample[Ram].sideUnit=L"%";
+    m.sample[Gpu].sideTitle=L"GPU LOAD";m.sample[Gpu].sideValue=L"16";m.sample[Gpu].sideUnit=L"%";
+    traffic(m.sample[Rx],2730000,true);traffic(m.sample[Tx],81600,false);
+    c.hideStarlink=true;
+    m.satellites.sky={c.place,{
+        {L"EOS-08",1,298,16,82},{L"SEDNA-2",2,311,96,73},
+        {L"GNOMES-3",3,326,224,79},{L"FLOCK 4H-24",4,337,44,59},
+        {L"ICEYE-X4",5,351,295,70},{L"KUIPER-00134",6,360,168,61},
+        {L"FLOCK 4Q-16",7,365,344,65},{L"IRIDIUM 106",8,498,243,55},
+        {L"LANDSAT 8",9,542,131,51},{L"ONEWEB-0621",10,953,311,48}
+    },utcSeconds(),false,true};
+    m.satellites.index=3;
+    return captureHud(m,c,L"docs/satellites.png");
 }
 bool captureMusic(Model& m,const Config& config){
     // Never use the PC's actual listening history in documentation.
@@ -74,8 +98,8 @@ bool captureFlightGrid(Model& m,const Config& config){
     sample.planes={{L"ANA242",6.4,51,58},{L"JAL516",9.4,238,325},{L"SKY108",11.7,340,252},
         {L"JJP431",13.6,126,150},{L"ADO28",15.2,293,35},{L"ANA81",17,28,332},
         {L"JAL37",18.6,216,217},{L"SFJ21",20.2,81,72},{L"APJ315",21.6,167,112},{L"UAL875",23.4,290,107}};
-    m.air.select(config.aircraftPlace);
-    m.air.accept(std::move(sample),config.aircraftPlace,GetTickCount64());
+    m.air.select(config.place);
+    m.air.accept(std::move(sample),config.place,GetTickCount64());
     m.showAircraft(GetTickCount64());
     m.layout.flip=false;m.layout.bands=false;m.layout.meter=Cpu;
     return captureHud(m,config,L"docs/flight-grid.png");
@@ -114,13 +138,18 @@ int render(){
     GetLocalTime(&s.forecastTime);
     s.tab=2;s.build();
     ok&=capture(s,L"docs/weather.png");
-    config.launchPlace={L"Los Angeles",34.05,-118.24,L", California, US"};
     s.launchStatus=L"Checking the launch schedule…";
     s.tab=3;s.build();
     ok&=capture(s,L"docs/launches.png");
     s.aircraftStatus=L"Updates when the flight grid is visible.";
     s.tab=4;s.build();
     ok&=capture(s,L"docs/aircraft.png");
+    config.hideStarlink=true;
+    s.satelliteStatus=L"Updates when the satellite grid is visible.";
+    s.tab=5;s.build();
+    ok&=capture(s,L"docs/satellite-settings.png");
+    config.hideStarlink=false;
+    ok&=captureSatellites();
     DestroyWindow(s.window);
     std::cout<<"Captured Settings. Collecting 30 live readings..."<<std::endl;
     Sampler sampler;

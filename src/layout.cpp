@@ -33,6 +33,12 @@ void Model::details(Panel& p,const Config& c) const {
         add(id==Weekly?L"7d HIGH":L"HIGH",std::to_wstring(c.degrees(day.high)),unit);
         add(id==Weekly?L"7d LOW":L"LOW",std::to_wstring(c.degrees(day.low)),unit);
         if(day.rain>=0)add(id==Weekly?L"7d RAIN":L"RAIN",std::to_wstring(day.rain),L"%");
+    }else if(id==Satellites){
+        if(satellites.status(utcSeconds()))return;
+        const auto& objects=satellites.sky.objects;
+        for(size_t i=0;i<objects.size() && p.details.size()<3;++i){
+            if(i!=satellites.index)add(objects[i].name,format(L"%.0f",objects[i].miles),c.tr(L"MI"));
+        }
     }else if(id==Aircraft){
         if(!air.feed.ok || air.status(GetTickCount64()))return;
         for(size_t i=0;i<air.feed.planes.size() && p.details.size()<3;i++){
@@ -81,7 +87,7 @@ void Model::arrange(const Config& c){
         if(id==Count || !c.on(id) || (used&bit(id)))return false;
         if(id==SystemInfo)return !sample.info.rows.empty();
         if(id==Weekly)return !sample.week.empty();
-        return id==Aircraft || !sample[id].digits.empty();
+        return id==Aircraft || id==Satellites || !sample[id].digits.empty();
     };
     auto promote=[&](Metric id){
         if(int(cells.size())==grid.capacity() || !available(id))return;
@@ -98,7 +104,7 @@ void Model::arrange(const Config& c){
             // Prefer a number that can move to a side column. Keep large-only
             // instruments on screen when the grid can accommodate them.
             auto rank=[](Metric id){
-                if(id==Aircraft)return 2;
+                if(id==Aircraft || id==Satellites)return 2;
                 return id==SystemInfo || id==Weather || id==Weekly?1:0;
             };
             size_t best=layout.cycleSlot%sources.size();
@@ -113,7 +119,7 @@ void Model::arrange(const Config& c){
     }
     for(auto id:sources)promote(id);
     promote(layout.focus);
-    for(auto id:{Aircraft,SystemInfo,Weekly,Weather})promote(id);
+    for(auto id:{Aircraft,Satellites,SystemInfo,Weekly,Weather})promote(id);
     constexpr Metric compact[]{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle};
     for(auto id:compact)promote(id);
     sources.clear();
@@ -237,6 +243,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         }
     }
     if(c.on(Aircraft))pool.push_back(Aircraft);
+    if(c.on(Satellites))pool.push_back(Satellites);
     if(!c.graph) live.clear();
     if(!c.meter) percent.clear();
     if(!contains(pool,focus)) {
@@ -347,9 +354,18 @@ void Model::showAircraft(Tick now){
     air.advance(now,true);
 }
 
+void Model::showSatellites(Tick now){
+    layout.focus=Satellites;
+    layout.focusAt=now+layout.delay(6);
+    satellites.index=0;
+    satellites.rotateAt=now+3000;
+}
+
 bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
     const bool wasAircraft=layout.shows(Aircraft);
-    air.select(c.aircraftPlace);
+    air.select(c.place);
+    satellites.select(c.place,c.hideStarlink);
+    if(layout.shows(Satellites))satellites.advance(now);
     bool driveChanged=false;
     if(c.on(Disk) && !input.drives.empty()){
         auto& drives=input.drives;
@@ -411,7 +427,7 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     const bool enabled=sample.info.rows.empty()&&!input.info.rows.empty();
     sample=std::move(input);
     bool moved=layout.update(c,sample,now,next);
-    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft){
+    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites){
         showSystemInfo(now);
         moved=true;
     }
@@ -437,7 +453,7 @@ Grid fitGrid(const Screen& screen,const Config& c){
     int cell=std::min({MulDiv(320*c.scale,screen.dpi,9600),w,h});
     if(cell<=0)return {};
     Grid grid{cell,std::clamp(c.columns,1,std::min(maxGrid,w/cell)),
-                   std::clamp(c.rows,1,maxGrid),c.corner};
+                   std::clamp(c.rows,1,maxGrid),c.corner,c.footerEnabled()};
     while(grid.rows>1 && grid.height()>h)--grid.rows;
     return grid;
 }

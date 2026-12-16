@@ -27,7 +27,7 @@ static wstring str(const Json& obj,const char* key){
     return v.is<string>()?wide(v.get<string>()).substr(0,120):wstring();
 }
 static Place location(const Json& obj){
-    return {str(obj,"name"), num(obj,"latitude",999),num(obj,"longitude",999)};
+    return {str(obj,"name"), num(obj,"latitude",999),num(obj,"longitude",999),str(obj,"region")};
 }
 wstring settingsPath(bool fallback){
     if(fallback) {
@@ -77,9 +77,11 @@ bool loadConfig(const wstring& path, Config& c){
     c.mask=integer("readings",c.mask,1,(1<<Count)-1);
     // Upgrade the former default selection without expanding a custom selection.
     auto savedCount=num(obj,"readingCount",0);
-    if(savedCount<=SystemInfo && c.mask==(defaults & ~(bit(SystemInfo)|bit(Weekly)|bit(Aircraft))))c.mask|=bit(SystemInfo);
+    if(savedCount<=SystemInfo && c.mask==(defaults & ~(bit(SystemInfo)|bit(Weekly)|bit(Aircraft)|bit(Satellites)|bit(LocalDate))))c.mask|=bit(SystemInfo);
     if(savedCount<=Weekly && c.on(Weather))c.mask|=bit(Weekly);
     if(savedCount<=Aircraft)c.mask|=bit(Aircraft);
+    if(savedCount<=Satellites && c.on(Aircraft))c.mask|=bit(Satellites);
+    if(savedCount<=LocalDate && (c.on(Clock)||c.on(Uptime)))c.mask|=bit(LocalDate);
     c.color=integer("primaryBGR",c.color,0,0xffffff);
     c.brightness=integer("brightness",100,20,100);
     c.corner=integer("corner",0,0,3);
@@ -99,18 +101,15 @@ bool loadConfig(const wstring& path, Config& c){
     auto radius=num(obj,"launchRadius",500);
     c.launchRadius=std::find(std::begin(launchRadii),std::end(launchRadii),radius)!=std::end(launchRadii)?int(radius):500;
     flag("graph",c.graph);flag("meter",c.meter);flag("fahrenheit",c.fahrenheit);
+    flag("hideStarlink",c.hideStarlink);
+    // The original top-level weather location is now shared by all four
+    // readings. Fall back to an older tracker location if it was missing.
     auto p=location(obj);
+    for(auto key:{"aircraftLocation","launchLocation"}){
+        if(p.valid())break;
+        if(obj.get(key).is<picojson::object>())p=location(obj.get(key));
+    }
     if(p.valid())c.place=p;
-    auto independent=[&](const char* key,Place fallback){
-        const auto& saved=obj.get(key);
-        if(!saved.is<picojson::object>())return fallback;
-        auto center=location(saved);
-        center.region=str(saved,"region");
-        return center.valid()?center:fallback;
-    };
-    c.launchPlace=independent("launchLocation",c.place);
-    // Do not send a previously selected weather city to a new provider.
-    c.aircraftPlace=independent("aircraftLocation",Config{}.aircraftPlace);
     return true;
 }
 bool saveConfig(const wstring& path,const Config& c){
@@ -132,14 +131,8 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["hideEmptyLaunches"]=Json(c.hideEmptyLaunches);obj["launchRadius"]=Json(double(c.launchRadius));
     obj["graph"]=Json(c.graph);obj["meter"]=Json(c.meter);obj["fahrenheit"]=Json(c.fahrenheit);
     obj["name"]=Json(utf8(c.place.name));obj["latitude"]=Json(c.place.lat);obj["longitude"]=Json(c.place.lon);
-    auto center=[](const Place& p){
-        picojson::object saved;
-        saved["name"]=Json(utf8(p.name));saved["region"]=Json(utf8(p.region));
-        saved["latitude"]=Json(p.lat);saved["longitude"]=Json(p.lon);
-        return Json(saved);
-    };
-    obj["launchLocation"]=center(c.launchPlace);
-    obj["aircraftLocation"]=center(c.aircraftPlace);
+    obj["region"]=Json(utf8(c.place.region));
+    obj["hideStarlink"]=Json(c.hideStarlink);
     return saveObject(path,obj);
 }
 
@@ -257,7 +250,8 @@ bool WeatherCache::load(const wstring& path,const Place& place,Tick utc){
 // Fixed HTTPS endpoints only. Never block the tray thread or allow a redirect
 // to send a location to a different service.
 static string download(const wchar_t* host,const wstring& path,bool schedule=false,unsigned* retrySeconds=nullptr){
-    const size_t limit=schedule?3*1024*1024:retrySeconds?1024*1024:262144;
+    const bool orbit=!wcscmp(host,L"celestrak.org");
+    const size_t limit=orbit?8*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
     Handle session(WinHttpOpen(L"EvangelionHUD/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
@@ -270,7 +264,7 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     if(!req)return {};
     DWORD policy=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(req.get(),WINHTTP_OPTION_REDIRECT_POLICY,&policy,sizeof(policy));
-    if(schedule||retrySeconds){
+    if(schedule||retrySeconds||orbit){
         DWORD compression=WINHTTP_DECOMPRESSION_FLAG_GZIP;
         WinHttpSetOption(req.get(),WINHTTP_OPTION_DECOMPRESSION,&compression,sizeof(compression));
     }
@@ -293,6 +287,9 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
         data.append(block,n);
     }
     return {};
+}
+std::string fetchOrbits(){
+    return download(L"celestrak.org",L"/NORAD/elements/gp.php?GROUP=active&FORMAT=csv");
 }
 AircraftFeed parseAircraft(const string& body){
     Json root;

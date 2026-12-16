@@ -26,7 +26,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
     return buf;
 }
 
-enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Count };
+enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Count };
 constexpr unsigned bit(Metric m) { return 1u << m; }
 constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
@@ -39,7 +39,7 @@ constexpr int defaultSwitchSeconds=20;
 constexpr int launchRadii[]{100,250,500,750,1000,2000};
 constexpr const wchar_t* names[Count]{
     L"CPU load", L"Memory", L"Local drives", L"Download", L"Upload", L"GPU load",
-    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid"
+    L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather", L"System info", L"Weekly forecast", L"Flight grid", L"Satellite grid", L"Date"
 };
 constexpr const wchar_t* corners[]{L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
 
@@ -78,8 +78,8 @@ struct Config {
     bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
-    Place launchPlace=place;
-    Place aircraftPlace=place;
+    bool hideStarlink=false;
+    bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return (mask & bit(m))!=0; }
     bool wantsWeather() const { return on(Weather)||on(Weekly); }
     int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
@@ -147,6 +147,40 @@ struct FlightGrid {
     void accept(AircraftFeed result,const Place& request,Tick now);
     void advance(Tick now,bool entering);
     const wchar_t* status(Tick now) const;
+};
+
+struct Satellite {
+    wstring name;
+    unsigned id=0;
+    double miles=0,bearing=0,elevation=0;
+    const wchar_t* purpose() const;
+};
+struct SatelliteSky {
+    Place center;
+    vector<Satellite> objects;
+    Tick computed=0;
+    bool cached=false,hideStarlink=false;
+};
+struct SatelliteGrid {
+    SatelliteSky sky;
+    Tick nextAt=0,rotateAt=0; // UTC seconds for positions, monotonic milliseconds for highlighting.
+    size_t index=0;
+    void select(const Place& p,bool hideStarlink=false);
+    void accept(SatelliteSky result,Tick now);
+    void advance(Tick now);
+    const wchar_t* status(Tick utc) const;
+};
+std::string fetchOrbits();
+class OrbitCatalog {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+public:
+    static constexpr Tick interval=6*3600, expiry=3*86400;
+    explicit OrbitCatalog(std::string (*fetch)()=fetchOrbits);
+    ~OrbitCatalog();
+    size_t load(const std::string& csv);
+    SatelliteSky predict(const Place& place,Tick utc,bool hideStarlink=false);
+    SatelliteSky poll(const Place& place,const wstring& cachePath,bool hideStarlink=false);
 };
 
 // Absolute schedule times use UTC seconds since the Windows FILETIME epoch.
@@ -236,6 +270,7 @@ void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc);
 struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
 struct Grid {
     int cell=0,columns=1,rows=1,corner=0;
+    bool showFooter=true;
     int width() const {return cell*columns;}
     // Stack instrument rows around shared, single-column strips. A 5×2
     // layout fits all four strip types in just one lane between the rows.
@@ -251,7 +286,7 @@ struct Grid {
     }
     int footer() const {return rows==1?275:8+176*rows+50*lanes();}
     int px(int logical) const {return MulDiv(logical,cell,320);}
-    int height() const {return px(footer()+45);}
+    int height() const {return px(footer()+(showFooter?45:0));}
     int capacity() const {return columns*rows;}
     POINT origin(int index) const {
         int x=index%columns,y=index/columns;
@@ -310,6 +345,7 @@ struct Model {
     Tick songSince=0;
     std::deque<float> levels;
     FlightGrid air;
+    SatelliteGrid satellites;
     Tick driveAt=0;
     static constexpr Tick driveInterval=5000;
     wstring driveId;
@@ -320,6 +356,7 @@ struct Model {
     void showSystemInfo(Tick now);
     void showWeekly(Tick now);
     void showAircraft(Tick now);
+    void showSatellites(Tick now);
     void arrange(const Config& c);
     void details(Panel& panel,const Config& c) const;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
@@ -385,10 +422,9 @@ struct Settings {
     Config* cfg=nullptr;
     StartupShortcut startup;
     bool runAtStartup=false;
-    wstring status,launchStatus,aircraftStatus;
+    wstring status,launchStatus,aircraftStatus,satelliteStatus;
     SYSTEMTIME forecastTime{};
-    std::array<PlaceSearch,3> searches;
-    size_t searchIndex()const{return tab>=2?size_t(tab-2):0;}
+    PlaceSearch lookup;
     int tab=0, dpi=96;
     HFONT ui=nullptr, heading=nullptr;
     HBRUSH background=nullptr, input=nullptr;
@@ -401,6 +437,6 @@ struct Settings {
     int px(int x) const {return MulDiv(x,dpi,96);}
     void open(HWND parent,Config& settings,bool show=true);
     void updateStatus(wstring text);
-    void found(Report result,size_t search);
+    void found(Report result);
 };
 } // namespace hud

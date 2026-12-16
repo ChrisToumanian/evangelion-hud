@@ -93,7 +93,7 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
     if(c.launches && usable)for(const auto& e:feed.items){
         if(c.spaceXOnly && e.provider!=L"SpaceX")continue;
         if(precise(e)?e.utc<=utc:e.utc/86400<utc/86400)continue;
-        if(distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon)>c.launchRadius)continue;
+        if(distanceMiles(c.place.lat,c.place.lon,e.lat,e.lon)>c.launchRadius)continue;
         if(urgent<0 && !old && e.status==L"Go" && precise(e) && e.utc-utc<=600)
             urgent=int(matches.size());
         matches.push_back(&e);
@@ -132,7 +132,7 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
         strip.key=L"empty";
         strip.provider=c.tr(L"LAUNCHES");
         strip.description=c.tr(!usable?(old?L"SCHEDULE OFFLINE":L"LOADING SCHEDULE"):L"NO UPCOMING MATCHES");
-        strip.site=c.launchPlace.name+format(L"  ·  %d %ls",c.launchRadius,c.tr(L"MI"));
+        strip.site=c.place.name+format(L"  ·  %d %ls",c.launchRadius,c.tr(L"MI"));
         return strip;
     }
     auto& e=*matches[index];
@@ -140,7 +140,7 @@ LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,
     strip.provider=e.provider.empty()?c.tr(L"ORBITAL"):e.provider;
     strip.description=e.vehicle;
     if(!e.mission.empty())strip.description+=L"  /  "+e.mission;
-    strip.site=e.site+format(L"  ·  %.0f %ls",distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon),c.tr(L"MI"));
+    strip.site=e.site+format(L"  ·  %.0f %ls",distanceMiles(c.place.lat,c.place.lon,e.lat,e.lon),c.tr(L"MI"));
     strip.when=launchDate(e,c);
     strip.urgent=urgent>=0;
     auto status=e.status==L"Go"?L"GO":e.status==L"Hold"?L"HOLD":e.status.c_str();
