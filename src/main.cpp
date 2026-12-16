@@ -172,16 +172,24 @@ struct App {
         for(const auto& m:list)if(m.id==config.monitor)target=m;
         displayId=target.id;
         auto a=target.work;
-        int size=std::min({MulDiv(320*config.scale,target.dpi,9600),int(a.right-a.left),int(a.bottom-a.top)});
-        if(size>0&&screen.resize(size)){
-            auto dest=anchor(a,size,config.corner,MulDiv(config.margin,target.dpi,96));
+        auto grid=fitGrid(target,config);
+        auto previous=screen.pixelCount();
+        if(screen.resize(grid)){
+            if(screen.pixelCount()!=previous){
+                KillTimer(host,Fade);transition=0;
+                oldFrame={};newFrame={};
+                oldFrame.shrink_to_fit();newFrame.shrink_to_fit();
+            }
+            model.layout.grid=grid;
+            model.arrange(config);
+            auto dest=anchor(a,grid.width(),grid.height(),config.corner,MulDiv(config.margin,target.dpi,96));
             position={dest.left,dest.top};
             POINT origin=position;
             if(layer.parent)MapWindowPoints(nullptr,layer.parent,&origin,1);
             auto style=GetWindowLongPtrW(hud,GWL_EXSTYLE);
             if(config.passthrough)style|=WS_EX_TRANSPARENT;else style&=~LONG_PTR(WS_EX_TRANSPARENT);
             SetWindowLongPtrW(hud,GWL_EXSTYLE,style);
-            SetWindowPos(hud,layer.insertAfter(),origin.x,origin.y,size,size,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+            SetWindowPos(hud,layer.insertAfter(),origin.x,origin.y,grid.width(),grid.height(),SWP_NOACTIVATE|SWP_FRAMECHANGED);
         }
         BOOL enabled=TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
@@ -191,7 +199,7 @@ struct App {
     void present(){
         if(hidden||!hud||!screen.dc)return;
         POINT start{};
-        SIZE size{screen.size,screen.size};
+        SIZE size{screen.grid.width(),screen.grid.height()};
         BLENDFUNCTION alpha{AC_SRC_OVER,0,BYTE(config.brightness*255/100),AC_SRC_ALPHA};
         if(!UpdateLayeredWindow(hud,nullptr,layer.parent?nullptr:&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA)){
             RemovePropW(hud,frameProperty);
@@ -207,7 +215,7 @@ struct App {
         SetPropW(hud,frameProperty,reinterpret_cast<HANDLE>(GetTickCount64()));
     }
     void frame(){
-        if(!transition||hidden||newFrame.size()!=size_t(screen.size*screen.size)){
+        if(!transition||hidden||newFrame.size()!=screen.pixelCount()){
             KillTimer(host,Fade);transition=0;return;
         }
         Tick ms=GetTickCount64()-transition;
@@ -244,7 +252,7 @@ struct App {
         nextPart=0;
     }
     void reveal(){
-        if(hidden || newFrame.size()!=size_t(screen.size)*screen.size){
+        if(hidden || newFrame.size()!=screen.pixelCount()){
             cancelReveal();
             return;
         }
@@ -286,7 +294,7 @@ struct App {
             if(screen.titles.empty())KillTimer(host,Marquee);
             else SetTimer(host,Marquee,40,nullptr);
         };
-        const auto count=screen.size*screen.size;
+        const auto count=screen.pixelCount();
         if(stagger && !crossfade){
             rollingRows=anim&&roll;
             if(rollingRows)oldFrame.assign(screen.pixels,screen.pixels+count);
@@ -322,16 +330,20 @@ struct App {
         }
         bool bands=model.layout.bands;
         auto oldRow=model.firstRow;
-        bool wasInfo=model.layout.focus==SystemInfo;
+        bool wasInfo=model.layout.shows(SystemInfo);
         bool move=model.update(config,std::move(current),now,record,next);
-        bool roll=wasInfo && model.layout.focus==SystemInfo && oldRow!=model.firstRow;
-        auto strip=tracker.display(config,now,utcSeconds(),model.layout.graph!=Count,model.layout.held,model.sample.song.available());
-        const bool music=tracker.band==LaunchTracker::Band::Music;
+        bool roll=wasInfo && model.layout.shows(SystemInfo) && oldRow!=model.firstRow;
+        // Extra cells have space for launch, music and history simultaneously.
+        const bool expanded=model.layout.grid.capacity()>1;
+        auto strip=tracker.display(config,now,utcSeconds(),!expanded && model.layout.graph!=Count,
+                                   model.layout.held,!expanded && model.sample.song.available());
+        const bool music=expanded?model.sample.song.available():tracker.band==LaunchTracker::Band::Music;
         bool changed=music!=model.showSong || strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
         if(music&&!model.showSong)model.songSince=now;
         model.showSong=music;
-        bool scroll=changed && bands==model.layout.bands && !strip.urgent && !model.strip.urgent;
+        bool scroll=!expanded && changed && bands==model.layout.bands && !strip.urgent && !model.strip.urgent;
         model.strip=std::move(strip);
+        if(expanded && changed)model.arrange(config);
         if(config.launches){
             wstring message;
             if(launchTask.valid())message=config.tr(L"Checking the launch schedule…");
@@ -369,7 +381,7 @@ struct App {
         auto& air=model.air;
         air.select(config.aircraftPlace);
         if(ready(aircraftTask))air.accept(aircraftTask.get(),aircraftRequest,now);
-        bool visible=config.on(Aircraft)&&!hidden&&model.layout.focus==Aircraft;
+        bool visible=config.on(Aircraft)&&!hidden&&model.layout.shows(Aircraft);
         if(!aircraftTask.valid() && air.due(now,visible)){
             aircraftRequest=air.center;
             aircraftTask=std::async(std::launch::async,fetchAircraft,aircraftRequest);
@@ -477,9 +489,10 @@ struct App {
             if(hidden)showHud();
             if(cmd==ShowAir){
                 model.showAircraft(GetTickCount64());
-                web();
             }else if(cmd==ShowWeek)model.showWeekly(GetTickCount64());
             else model.showSystemInfo(GetTickCount64());
+            model.arrange(config);
+            if(cmd==ShowAir)web();
             draw(true);
         }else if(cmd==Next)update(false,true);
         else if(cmd){

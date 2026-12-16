@@ -7,12 +7,16 @@ using namespace Gdiplus;
 Surface::~Surface(){
     if(dc){SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);}
 }
-bool Surface::resize(int width){
-    if(size==width && dc)return true;
+bool Surface::resize(Grid next){
+    if(next.cell<=0 || next.columns<1 || next.columns>maxGrid || next.rows<1 || next.rows>maxGrid)return false;
+    if(size==next.cell && grid.columns==next.columns && grid.rows==next.rows && dc){
+        grid=next;
+        return true;
+    }
     titles.clear();
     BITMAPINFO bi{};
     auto& b=bi.bmiHeader;
-    b.biSize=sizeof(b);b.biWidth=width;b.biHeight=-width;b.biPlanes=1;b.biBitCount=32;
+    b.biSize=sizeof(b);b.biWidth=next.width();b.biHeight=-next.height();b.biPlanes=1;b.biBitCount=32;
     void* bits=nullptr;
     HBITMAP dib=CreateDIBSection(nullptr,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
     if(!dib)return false;
@@ -20,8 +24,8 @@ bool Surface::resize(int width){
     if(!dc){DeleteObject(dib);return false;}
     auto prev=SelectObject(dc,dib);
     if(bitmap)DeleteObject(bitmap);else old=prev;
-    bitmap=dib;pixels=static_cast<uint32_t*>(bits);size=width;
-    blur.resize(size*size);
+    grid=next;
+    bitmap=dib;pixels=static_cast<uint32_t*>(bits);size=next.cell;
     return true;
 }
 
@@ -36,10 +40,11 @@ struct Painter {
     Color hot,line;
     const Model& model;
     const Config& config;
-    const Layout& l;
-    Painter(Graphics& graphics,Surface& target,const Model& m,const Config& c):g(graphics),surface(target),
+    const Panel& l;
+    POINT origin;
+    Painter(Graphics& graphics,Surface& target,const Model& m,const Config& c,const Panel& panel,POINT offset={}):g(graphics),surface(target),
         hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)),
-        line(c.color==orange?Color(255,116,26):hot),model(m),config(c),l(m.layout){}
+        line(c.color==orange?Color(255,116,26):hot),model(m),config(c),l(panel),origin(offset){}
     Painter forReading(const Reading& r) const {
         Painter p=*this;
         if(r.lowSpace())p.hot=p.line=red;
@@ -52,7 +57,7 @@ struct Painter {
         SolidBrush brush(color);g.FillRectangle(&brush,x,y,w,h);
     }
     void label(const wstring& text,float x,float y,float width,float size,Color color,
-               bool right=false,const wchar_t* family=L"Bahnschrift",bool fitText=false){
+               bool right=false,const wchar_t* family=L"Bahnschrift",bool fitText=false,bool center=false){
         if(text.empty())return;
         // Select a native font for CJK glyphs only. Keep the instrument
         // numerals and Latin technical abbreviations in their original faces.
@@ -68,7 +73,7 @@ struct Painter {
         StringFormat fmt(StringFormat::GenericTypographic());
         fmt.SetFormatFlags(StringFormatFlagsNoWrap|StringFormatFlagsNoClip);
         fmt.SetTrimming(StringTrimmingEllipsisCharacter);
-        fmt.SetAlignment(right?StringAlignmentFar:StringAlignmentNear);
+        fmt.SetAlignment(center?StringAlignmentCenter:right?StringAlignmentFar:StringAlignmentNear);
         fmt.SetLineAlignment(StringAlignmentCenter);
         RectF rect(x,y-size,width,2*size);
         if(fitText || (config.language!=Language::English && text.size()>=4)){
@@ -343,22 +348,30 @@ struct Painter {
         auto& r=model.sample[l.meter];
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,221);
-        label(config.tr(L"SYSTEM STATUS"),14,19,110,13,line);
-        if(!r.volumeName.empty())label(r.volumeName,126,18,78,11,r.lowSpace()?red:ice,false,L"Segoe UI");
-        else if(config.decorativeJapanese)label(L"システム監視",126,18,82,11,line,false,L"Yu Gothic");
-        for(float x:{208.f,215.f,222.f})polygon({{x,24},{x+6,13},{x+10,13},{x+4,24}},line);
-        label(r.shortName+L" "+r.digits+L"%",233,19,73,13,hot,true);
-        for(int k=0;k<36;k++)box(14+8.11f*k,32,6.65f,14,k<int(std::round(r.value*.36))?hot:faded(line,50));
-        for(int k=0;k<=4;k++)stroke(14+k*73,48,14+k*73,51,line);
+        float left=l.left(),right=l.right();
+        float span=right-left;
+        const bool secondary=!model.layout.strips.empty() && l.meter!=model.layout.meter;
+        label(secondary?r.title:config.tr(L"SYSTEM STATUS"),left,19,110,13,line,false,L"Bahnschrift",true);
+        if(!r.volumeName.empty())label(r.volumeName,left+112,18,span-214,11,r.lowSpace()?red:ice,false,L"Segoe UI");
+        else if(config.decorativeJapanese)label(secondary?r.decoration:L"システム監視",left+112,18,82,11,line,false,L"Yu Gothic");
+        for(float x:{right-98,right-91,right-84})polygon({{x,24},{x+6,13},{x+10,13},{x+4,24}},line);
+        label(r.shortName+L" "+r.digits+L"%",right-73,19,73,13,hot,true,L"Bahnschrift",true);
+        int segments=int(std::round(span/8.11f));
+        float step=span/segments;
+        for(int k=0;k<segments;k++)box(left+step*k,32,step-1.46f,14,k<int(std::round(r.value*segments/100))?hot:faded(line,50));
+        for(int k=0;k<=4;k++)stroke(left+k*span/4,48,left+k*span/4,51,line);
         g.Restore(saved);
     }
-    void trace(){
+    void trace(Metric source){
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
-        auto& r=model.sample[l.graph];
-        auto& series=model.history[l.graph];
-        for(float y:{234.f,252.f,270.f})stroke(14,y,306,y,faded(ice,60),.7f);
-        for(float x:{17.f,88.f,160.f,232.f,303.f}){
+        auto& r=model.sample[source];
+        auto& series=model.history[source];
+        float left=l.left(),right=l.right();
+        for(float y:{234.f,252.f,270.f})stroke(left,y,right,y,faded(ice,60),.7f);
+        constexpr int divisions=4;
+        for(int k=0;k<=divisions;++k){
+            float x=left+3+(right-left-6)*k/divisions;
             stroke(x,232,x,272,faded(ice,60),.7f);stroke(x-4,252,x+4,252,ice);stroke(x,248,x,256,ice);
         }
         label(r.shortName+config.tr(L" / 30s"),20,242,68,11,ice,false,L"Consolas");
@@ -367,7 +380,7 @@ struct Painter {
             double max=r.percent?100:std::max(1.,*std::max_element(series.begin(),series.end())*1.15);
             float px=0,py=0;
             for(size_t k=0;k<series.size();k++){
-                float x=303.f-215.f*(series.size()-1-k)/29.f;
+                float x=right-3-(right-91)*(series.size()-1-k)/29.f;
                 float y=269.f-float(34.*std::clamp(series[k]/max,0.,1.));
                 if(k)stroke(px,py,x,y,hot,1.55f);
                 px=x;py=y;
@@ -396,7 +409,7 @@ struct Painter {
         // moves an existing strip of pixels, without redrawing the HUD.
         auto px=[&](int n){return MulDiv(n,surface.size,320);};
         int y=top-(l.bands?221:0);
-        RECT rect{px(left),px(y),px(right),px(y+height)};
+        RECT rect{origin.x+px(left),origin.y+px(y),origin.x+px(right),origin.y+px(y+height)};
         int stride=px(int(std::ceil(bounds.Width))+26),h=rect.bottom-rect.top;
         Surface::Marquee row{rect,stride,vector<uint32_t>(stride*h)};
         {
@@ -420,7 +433,7 @@ struct Painter {
         const auto& song=model.sample.song;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
-        for(float y:{231.f,273.f})stroke(14,y,306,y,faded(ice,100),.7f);
+        for(float y:{231.f,273.f})stroke(l.left(),y,l.right(),y,faded(ice,100),.7f);
         stroke(69,235,69,269,faded(ice,105),.8f);
         // Twelve recent output peaks, oldest at left. No synthesized spectrum.
         if(song.peak>=0){
@@ -466,19 +479,19 @@ struct Painter {
         const auto secondary=launch.urgent?red:ice;
         if(launch.urgent){
             // Striped rails and a word label keep the alert legible without flashing.
-            for(float x:{14.f,299.f}){
+            for(float x:{l.left(),l.right()-7}){
                 for(int i=0;i<5;++i){
                     float y=231+8*i;
                     polygon({{x,y+5},{x+7,y},{x+7,y+4},{x,y+9}},red);
                 }
             }
             for(float y:{231.f,273.f}){
-                stroke(14,y,104,y,red,1.4f);
-                stroke(216,y,306,y,red,1.4f);
+                stroke(l.left(),y,104,y,red,1.4f);
+                stroke(216,y,l.right(),y,red,1.4f);
             }
         }else{
-            for(float y:{231.f,273.f})stroke(14,y,306,y,faded(ice,100),.7f);
-            for(float y:{236.f,252.f,268.f})stroke(14,y,19,y,ice,1.2f);
+            for(float y:{231.f,273.f})stroke(l.left(),y,l.right(),y,faded(ice,100),.7f);
+            for(float y:{236.f,252.f,268.f})stroke(l.left(),y,l.left()+5,y,ice,1.2f);
         }
         polygon({{24,233},{83,233},{79,245},{24,245}},accent);
         label(config.tr(launch.urgent?L"CAUTION":L"LAUNCH"),28,239,52,10.3f,Color(24,10,4));
@@ -490,42 +503,62 @@ struct Painter {
         label(launch.status,207,266,89,10.6f,launch.urgent?red:mint,true,L"Consolas");
         g.Restore(saved);
     }
-    void draw(){
-        if(l.meter!=Count)forReading(model.sample[l.meter]).meter();
-        if(model.strip.visible())launches();
-        else if(model.showSong&&model.sample.song.available())player();
-        else if(l.graph!=Count)trace();
+    void draw(bool lead){
+        if(model.layout.panels.empty()){
+            if(l.meter!=Count)forReading(model.sample[l.meter]).meter();
+            if(model.strip.visible())launches();
+            else if(model.showSong&&model.sample.song.available())player();
+            else if(l.graph!=Count)trace(l.graph);
+        }
         if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
-        else if(config.mask&~(bit(Clock)|bit(Uptime))) {
+        else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)))) {
             auto message=config.tr(model.sample.weatherUnavailable?L"Forecast unavailable":L"WEATHER PENDING");
             label(config.wantsWeather()?config.place.name+L"  /  "+message:config.tr(L"AWAITING DATA"),14,152,292,13,line);
         }
-        float x=l.flip?215.f:14.f;
-        float y=60+21*int(4-l.side.size());
+        float x=l.sideLeft(),width=l.sideWidth();
+        float y=60+21*(4-l.sideCount());
         for(auto id:l.side){
             auto& r=model.sample[id];
             auto p=forReading(r);
-            label(r.sideTitle,x,y+2,92,11,p.line,false,r.volumeName.empty()?L"Bahnschrift":L"Segoe UI");
-            label(r.sideValue,x,y+22,62,21,p.hot);
-            label(r.sideUnit,x+60,y+26,31,11,p.hot,true,L"Consolas");
-            stroke(x,y+35,x+91,y+35,faded(p.line,110));
+            label(r.sideTitle,x,y+2,width+1,11,p.line,false,r.volumeName.empty()?L"Bahnschrift":L"Segoe UI");
+            label(r.sideValue,x,y+22,width-29,21,p.hot);
+            label(r.sideUnit,x+width-31,y+26,31,11,p.hot,true,L"Consolas");
+            stroke(x,y+35,x+width,y+35,faded(p.line,110));
             y+=42;
         }
+        for(const auto& detail:l.details){
+            auto ink=model.sample[l.focus].lowSpace()?red:hot;
+            label(detail.title,x,y+2,width,11,ink,false,L"Bahnschrift",true);
+            float numberWidth=detail.unit.empty()?width:width-30;
+            label(detail.value,x,y+22,numberWidth,20,ink,false,L"Bahnschrift",true);
+            label(detail.unit,x+width-30,y+26,30,11,ice,true,L"Consolas",true);
+            stroke(x,y+35,x+width,y+35,faded(ink,110));
+            y+=42;
+        }
+    }
+    void footer(){
         bool clock=config.on(Clock),up=config.on(Uptime);
+        float extra=320.f*(surface.grid.columns-1);
+        g.TranslateTransform(0.f,float(surface.grid.footer()-275));
         SYSTEMTIME local{};
         if(clock||up){
             GetLocalTime(&local);
-            stroke(14,278,306,278,hot,1.6f);
+            stroke(14,278,306+extra,278,hot,1.6f);
             auto date=format(L"%04d-%02d-%02d",local.wYear,local.wMonth,local.wDay);
-            label(l.held?config.tr(L"Ⅱ HOLD"):date,14,296,70,11,mint,false,L"Segoe UI");
+            label(date,14,296,70,11,mint,false,L"Segoe UI");
+            if(model.layout.held)label(config.tr(L"Ⅱ HOLD"),85,296,51,10,mint,false,L"Segoe UI",true);
         }
         if(clock){
-            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond),211,295,95,21,hot,true,L"Consolas");
+            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond),211+extra,295,95,21,hot,true,L"Consolas");
         }
         if(up){
             auto mins=GetTickCount64()/60000;
             auto text=mins>=1440?format(config.tr(L"UP %llud %lluh"),mins/1440,mins/60%24):format(config.tr(L"UP %lluh %02llum"),mins/60,mins%60);
-            label(text,85,296,clock?115:221,11,ice,true,L"Consolas");
+            if(extra>0)label(text,extra/2+60,296,200,11,ice,false,L"Consolas",true,true);
+            else{
+                float x=model.layout.held?137.f:85.f;
+                label(text,x,296,(clock?200.f:306.f)-x,11,ice,true,L"Consolas",true);
+            }
         }
     }
 };
@@ -535,7 +568,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
     if(!output)output=pixels;
     if(!output)return;
     {
-        Bitmap buffer(size,size,size*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
+        Bitmap buffer(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
         Graphics g(&buffer);
         g.SetPageUnit(UnitPixel);
         g.Clear(Color(0,0,0,0));
@@ -543,29 +576,74 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         g.ScaleTransform(size/320.f,size/320.f);
         titles.clear();scrollStart=m.songSince;
-        Painter(g,*this,m,c).draw();
+        const auto& panels=m.layout.panels;
+        for(int i=0;i<grid.capacity() && i<(panels.empty()?1:int(panels.size()));++i){
+            auto origin=grid.origin(i);
+            const Panel& panel=panels.empty()?static_cast<const Panel&>(m.layout):panels[i];
+            auto saved=g.Save();
+            g.TranslateTransform(float(origin.x/size*320),float(origin.y)*320/size);
+            Painter(g,*this,m,c,panel,origin).draw(i==0);
+            g.Restore(saved);
+        }
+        for(int i=0;i<int(m.layout.strips.size()) && i<grid.columns*grid.lanes();++i){
+            const auto& bar=m.layout.strips[i];
+            int lane=i/grid.columns;
+            int x=(i%grid.columns)*320;
+            int center=(grid.laneTop(lane)+grid.laneBottom(lane))/2;
+            int y=center-(bar.meter==Count?252:31);
+            auto saved=g.Save();
+            g.TranslateTransform(float(x),float(y));
+            Painter row(g,*this,m,c,bar,{grid.px(x),grid.px(y)});
+            if(bar.launch)row.launches();
+            else if(bar.music)row.player();
+            else if(bar.graph!=Count)row.trace(bar.graph);
+            else if(bar.meter!=Count)row.forReading(m.sample[bar.meter]).meter();
+            g.Restore(saved);
+        }
+        Painter(g,*this,m,c,m.layout).footer();
     }
     // A small separable alpha blur creates contrast only underneath lit strokes.
     const int rad=std::max(1,size/160), span=2*rad+1;
-    for(int y=0;y<size;y++){
-        int sum=0;
-        for(int x=-rad;x<size;x++){
-            if(x+rad<size)sum+=output[y*size+x+rad]>>24;
-            if(x>rad)sum-=output[y*size+x-rad-1]>>24;
-            if(x>=0)blur[y*size+x]=sum;
+    // Reuse the scratch space across cells. Unoccupied cells stay transparent
+    // and cost no GDI drawing or blur pass, even on a large desktop.
+    const int pitch=grid.width();
+    auto shade=[&](int left,int top,int width,int height){
+        auto region=output+top*pitch+left;
+        blur.resize(size_t(width)*height);
+        for(int y=0;y<height;y++){
+            int sum=0;
+            for(int x=-rad;x<width;x++){
+                if(x+rad<width)sum+=region[y*pitch+x+rad]>>24;
+                if(x>rad)sum-=region[y*pitch+x-rad-1]>>24;
+                if(x>=0)blur[y*width+x]=sum;
+            }
         }
-    }
-    for(int x=0;x<size;x++){
-        int sum=0;
-        for(int y=-rad;y<size;y++){
-            if(y+rad<size)sum+=blur[(y+rad)*size+x];
-            if(y>rad)sum-=blur[(y-rad-1)*size+x];
-            if(y<0)continue;
-            auto& pixel=output[y*size+x];
-            unsigned alpha=pixel>>24;
-            unsigned shadow=std::min(211,2*sum/(span*span));
-            pixel+=((255-alpha)*shadow/255)<<24;
+        for(int x=0;x<width;x++){
+            int sum=0;
+            for(int y=-rad;y<height;y++){
+                if(y+rad<height)sum+=blur[(y+rad)*width+x];
+                if(y>rad)sum-=blur[(y-rad-1)*width+x];
+                if(y<0)continue;
+                auto& pixel=region[y*pitch+x];
+                unsigned alpha=pixel>>24;
+                unsigned shadow=std::min(211,2*sum/(span*span));
+                pixel+=((255-alpha)*shadow/255)<<24;
+            }
         }
+    };
+    if(grid.capacity()==1)shade(0,0,size,size);
+    else{
+        // Process adjacent rows together without a screen-sized blur buffer.
+        for(int i=0;i<grid.rows;++i){
+            int logical=grid.bodyTop(i);
+            if((grid.corner&2?grid.rows-1-i:i)*grid.columns>=int(m.layout.panels.size()))continue;
+            shade(0,grid.px(logical),pitch,grid.px(logical+176)-grid.px(logical));
+        }
+        for(int i=0;i<grid.lanes() && i*grid.columns<int(m.layout.strips.size());++i){
+            int top=grid.px(grid.laneTop(i)),end=grid.px(grid.laneBottom(i));
+            shade(0,top,pitch,end-top);
+        }
+        if(c.on(Clock)||c.on(Uptime))shade(0,grid.px(grid.footer()),pitch,grid.height()-grid.px(grid.footer()));
     }
     scrollTitles(GetTickCount64(),output);
 }
@@ -583,7 +661,7 @@ bool Surface::scrollTitles(Tick now,uint32_t* output){
         const int line=std::min(width,row.stride-dx);
         for(int y=r.top;y<r.bottom;++y){
             auto src=row.ink.data()+(y-r.top)*row.stride;
-            auto dst=output+y*size+r.left;
+            auto dst=output+y*grid.width()+r.left;
             std::copy_n(src+dx,line,dst);
             if(line<width)std::copy_n(src,width-line,dst+line);
         }
@@ -593,32 +671,57 @@ bool Surface::scrollTitles(Tick now,uint32_t* output){
 
 // Render once per sample. Split on the gaps between instruments so each
 // number, label and unit reaches the screen together, even after a swap.
-vector<Surface::Part> Surface::changes(const Layout& l,const vector<uint32_t>& frame) const {
+vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_t>& frame) const {
     vector<Part> parts;
-    if(!pixels || frame.size()!=size_t(size)*size)return parts;
-    auto px=[&](int value){return MulDiv(value,size,320);};
-    auto add=[&](unsigned delay,int left,int top,int right,int bottom){
-        RECT r{px(left),px(top),px(right),px(bottom)};
+    if(!pixels || frame.size()!=pixelCount())return parts;
+    auto px=[&](float value){return int(std::round(value*size/320));};
+    auto add=[&](unsigned delay,RECT r){
         for(int y=r.top;y<r.bottom;++y){
-            auto start=y*size+r.left;
-            if(!std::equal(pixels+start,pixels+y*size+r.right,frame.data()+start)){
+            auto start=y*grid.width()+r.left;
+            if(!std::equal(pixels+start,pixels+y*grid.width()+r.right,frame.data()+start)){
                 parts.push_back({delay,r});
                 break;
             }
         }
     };
-    add(0,0,275,320,320); // Clock and uptime
-    add(l.bands?535:305,0,0,320,53);
-    add(l.bands?305:535,0,229,320,275);
-    const int split=l.flip?211:109;
-    add(115,l.side.empty()||l.flip?0:split,53,l.side.empty()||!l.flip?320:split,229);
-    constexpr unsigned sideTimes[]{205,425,655,785};
-    const int count=int(l.side.size());
-    int top=53;
-    for(int i=0;i<count;i++){
-        int bottom=i+1==count?229:97+21*(4-count)+42*i;
-        add(sideTimes[i],l.flip?split:0,top,l.flip?320:split,bottom);
-        top=bottom;
+    add(0,{0,grid.px(grid.footer()),grid.width(),grid.height()});
+    for(int lane=0;lane<grid.lanes();++lane){
+        int top=grid.laneTop(lane),bottom=grid.laneBottom(lane);
+        for(int col=0;col<grid.columns;++col){
+            unsigned delay=grid.capacity()==1?((layout.bands!=bool(lane))?535:305):
+                           90+(lane*197+col*113+200)%690;
+            add(delay,{col*size,top<=8?0:grid.px(top),(col+1)*size,grid.px(bottom)});
+        }
+    }
+    for(int row=0;row<grid.rows;++row){
+        int top=grid.bodyTop(row);
+        int first=(grid.corner&2?grid.rows-1-row:row)*grid.columns;
+        int count=std::clamp(std::max(1,int(layout.panels.size()))-first,0,grid.columns);
+        auto y=[&](int logical){return logical==53 && top<=8?0:grid.px(top+logical-53);};
+        if(!count)add(0,{0,y(53),grid.width(),y(229)});
+        int left=0;
+        for(int col=0;col<count;++col){
+            int index=first+(grid.corner&1?count-1-col:col);
+            auto origin=grid.origin(index);
+            const Panel& p=layout.panels.empty()?static_cast<const Panel&>(layout):layout.panels[index];
+            int right=col+1==count?grid.width():origin.x+px(p.shift+
+                (p.sideCount()?p.right():p.left()+Panel::instrument)+Panel::gap/2);
+            auto part=[&](unsigned delay,int a,int start,int b,int end){
+                if(index)delay=80+(delay+index*137)%720;
+                add(delay,{a,y(start),b,y(end)});
+            };
+            int split=origin.x+px(p.split());
+            int sides=p.sideCount();
+            part(115,!sides||p.flip?left:split,53,!sides||!p.flip?right:split,229);
+            constexpr unsigned sideTimes[]{205,425,655,785};
+            int start=53;
+            for(int i=0;i<sides;i++){
+                int end=i+1==sides?229:97+21*(4-sides)+42*i;
+                part(sideTimes[i],p.flip?split:left,start,p.flip?right:split,end);
+                start=end;
+            }
+            left=right;
+        }
     }
     std::sort(parts.begin(),parts.end(),[](const Part& a,const Part& b){return a.delayMs<b.delayMs;});
     return parts;
@@ -626,18 +729,28 @@ vector<Surface::Part> Surface::changes(const Layout& l,const vector<uint32_t>& f
 void Surface::reveal(const Part& part,const vector<uint32_t>& frame){
     auto& r=part.area;
     for(int y=r.top;y<r.bottom;++y){
-        auto start=y*size+r.left;
+        auto start=y*grid.width()+r.left;
         std::copy_n(frame.data()+start,r.right-r.left,pixels+start);
     }
 }
 
 void Surface::scrollRows(const Layout& layout,const vector<uint32_t>& before,
                          const vector<uint32_t>& after,double progress){
-    if(!pixels || before.size()!=size_t(size)*size || after.size()!=before.size())return;
-    const auto px=[&](int x){return MulDiv(x,size,320);};
-    const int left=px(layout.mainLeft()+7),width=px(layout.mainLeft()+181)-left;
-    const int top=px(instrumentY+rowsY);
-    const int bottom=px(instrumentY+rowsY+SystemSummary::visible*rowHeight);
+    if(!pixels || before.size()!=pixelCount() || after.size()!=before.size())return;
+    const auto px=[&](float x){return int(std::round(x*size/320));};
+    int index=0;
+    float mainLeft=layout.mainLeft();
+    if(!layout.panels.empty()){
+        auto it=std::find_if(layout.panels.begin(),layout.panels.end(),[](const Panel& p){return p.focus==SystemInfo;});
+        if(it==layout.panels.end())return;
+        index=int(it-layout.panels.begin());
+        mainLeft=it->mainLeft();
+    }
+    if(index>=grid.capacity())return;
+    auto origin=grid.origin(index);
+    const int left=origin.x+px(mainLeft+7),width=px(mainLeft+181)-px(mainLeft+7);
+    const int top=origin.y+px(instrumentY+rowsY);
+    const int bottom=origin.y+px(instrumentY+rowsY+SystemSummary::visible*rowHeight);
     const int step=px(rowHeight);
     double t=std::clamp(progress,0.,1.);
     const int shift=int(std::round(step*t*t*(3-2*t)));
@@ -646,7 +759,7 @@ void Surface::scrollRows(const Layout& layout,const vector<uint32_t>& before,
         const bool settled=shift==step;
         const int source=settled?y:y+shift-(entering?step:0);
         const auto& frame=settled||entering?after:before;
-        std::copy_n(frame.data()+source*size+left,width,pixels+y*size+left);
+        std::copy_n(frame.data()+source*grid.width()+left,width,pixels+y*grid.width()+left);
     }
 }
 }

@@ -9,7 +9,8 @@ constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),mute
 enum Control {
     Appearance=100, Readings, Forecast, LaunchTab, AircraftTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, Imperial, City, Search, Matches, Selected, Status, DefaultColor,
-    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying, MetricStart=400
+    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
+    GridWidth, GridHeight, WidthValue, HeightValue, MetricStart=400
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -79,8 +80,13 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_DRAWITEM:
         s->paintItem(*reinterpret_cast<DRAWITEMSTRUCT*>(lp));return TRUE;
     case WM_HSCROLL:
-        if(HWND(lp)==GetDlgItem(hwnd,Bright)){
-            s->cfg->brightness=int(SendMessageW(HWND(lp),TBM_GETPOS,0,0));
+        if(lp){
+            int id=GetDlgCtrlID(HWND(lp));
+            int* value=id==Bright?&s->cfg->brightness:id==GridWidth?&s->cfg->columns:id==GridHeight?&s->cfg->rows:nullptr;
+            if(!value)return 0;
+            int pos=int(SendMessageW(HWND(lp),TBM_GETPOS,0,0));
+            if(pos==*value)return 0;
+            *value=pos;
             s->sync();SendMessageW(s->owner,changedMsg,0,0);
         }
         return 0;
@@ -179,17 +185,17 @@ void Settings::build(){
     button(LaunchTab,tr(L"Launches"),271,16,102);
     button(AircraftTab,tr(L"Aircraft"),373,16,77);
     if(tab==0){
-        text(tr(L"Primary color"),20,68,155);
-        button(ColorPick,tr(L"Choose color"),20,91,134,36);
-        button(DefaultColor,tr(L"Reset"),160,91,72,36);
-        text(tr(L"Brightness"),245,68,130);
-        text(L"",398,68,48,22,Level);
-        auto track=child(TRACKBAR_CLASSW,Bright,L"",240,94,204,32,WS_TABSTOP|TBS_HORZ|TBS_NOTICKS);
+        text(tr(L"Primary color"),20,58,155);
+        button(ColorPick,tr(L"Choose color"),20,78,134,36);
+        button(DefaultColor,tr(L"Reset"),160,78,72,36);
+        text(tr(L"Brightness"),245,58,130);
+        text(L"",398,58,48,22,Level);
+        auto track=child(TRACKBAR_CLASSW,Bright,L"",240,81,204,32,WS_TABSTOP|TBS_HORZ|TBS_NOTICKS);
         SendMessageW(track,TBM_SETRANGE,TRUE,MAKELPARAM(20,100));
         SendMessageW(track,TBM_SETPOS,TRUE,cfg->brightness);
-        text(tr(L"Monitor"),20,140,180);text(tr(L"Anchor corner"),245,140,182);
+        text(tr(L"Monitor"),20,118,180);text(tr(L"Anchor corner"),245,118,182);
         displays=screens();
-        auto mon=combo(Monitor,20,163,204);populate(mon,tr(L"Primary display"));
+        auto mon=combo(Monitor,20,138,204);populate(mon,tr(L"Primary display"));
         int selected=0;
         for(size_t i=0;i<displays.size();i++){
             auto& s=displays[i];
@@ -197,20 +203,30 @@ void Settings::build(){
             if(s.id==cfg->monitor)selected=int(i)+1;
         }
         choose(mon,selected);
-        auto corner=combo(Corner,245,163,195);
+        auto corner=combo(Corner,245,138,195);
         for(auto label:corners)populate(corner,tr(label));
         choose(corner,cfg->corner);
-        text(tr(L"HUD size"),20,201,180);text(tr(L"Edge margin"),245,201,182);
-        auto size=combo(Scale,20,224,204);
+        text(tr(L"HUD size"),20,169,180);text(tr(L"Edge margin"),245,169,182);
+        auto size=combo(Scale,20,189,204);
         int pos=0;
         for(auto scale:scales){
             populate(size,format(L"%d%%    ·    %d px",scale,320*scale/100));
             if(scale==cfg->scale)choose(size,pos);
             pos++;
         }
-        auto margin=combo(Margin,245,224,195);
+        auto margin=combo(Margin,245,189,195);
         for(int v=0;v<=120;v+=5)populate(margin,format(L"%d px",v));
         choose(margin,cfg->margin/5);
+        auto dimension=[&](int id,int readout,const wchar_t* label,int x,int w,int value){
+            text(label,x,220,54,20);
+            child(L"STATIC",readout,L"",x+54,220,w-54,20,SS_RIGHT|SS_NOPREFIX|SS_CENTERIMAGE);
+            auto slider=child(TRACKBAR_CLASSW,id,label,x-4,240,w+8,25,WS_TABSTOP|TBS_HORZ|TBS_AUTOTICKS);
+            SendMessageW(slider,TBM_SETRANGE,TRUE,MAKELPARAM(1,maxGrid));
+            SendMessageW(slider,TBM_SETPAGESIZE,0,1);
+            SendMessageW(slider,TBM_SETPOS,TRUE,value);
+        };
+        dimension(GridWidth,WidthValue,tr(L"Width"),20,204,cfg->columns);
+        dimension(GridHeight,HeightValue,tr(L"Height"),245,195,cfg->rows);
         text(tr(L"Switching pace"),20,271,204);
         auto interval=combo(SwitchInterval,245,266,195);
         for(int i=0;i<int(std::size(switchIntervals));++i){
@@ -303,6 +319,17 @@ bool Settings::checked(int id)const{
 void Settings::sync(){
     if(!window)return;
     title(window,Level,format(L"%d%%",cfg->brightness));
+    if(tab==0 && !displays.empty()){
+        auto target=displays.front();
+        for(const auto& display:displays)if(display.id==cfg->monitor)target=display;
+        auto grid=fitGrid(target,*cfg);
+        auto value=[](int requested,int actual,int pixels){
+            return requested==actual?format(L"%d×  ·  %d px",actual,pixels):
+                                     format(L"%d× → %d× · %d px",requested,actual,pixels);
+        };
+        title(window,WidthValue,value(cfg->columns,grid.columns,grid.width()));
+        title(window,HeightValue,value(cfg->rows,grid.rows,grid.height()));
+    }
     auto& lookup=searches[searchIndex()];
     const auto& place=tab==4?cfg->aircraftPlace:tab==3?cfg->launchPlace:cfg->place;
     title(window,Selected,place.name+place.region);

@@ -16,6 +16,19 @@ static int testHiddenSettings(){
     for(int cycle=0;cycle<2;++cycle){
         dialog.open(nullptr,config,false);
         CHECK(dialog.window && !IsWindowVisible(dialog.window));
+        auto width=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,L"Width");
+        auto height=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,L"Height");
+        CHECK(width && height);
+        for(auto control:{width,height}){
+            CHECK(SendMessageW(control,TBM_GETRANGEMIN,0,0)==1);
+            CHECK(SendMessageW(control,TBM_GETRANGEMAX,0,0)==10);
+        }
+        SendMessageW(width,TBM_SETPOS,TRUE,2);
+        SendMessageW(dialog.window,WM_HSCROLL,TB_THUMBTRACK,LPARAM(width));
+        CHECK(config.columns==2 && config.rows==(cycle?10:1));
+        SendMessageW(height,TBM_SETPOS,TRUE,10);
+        SendMessageW(dialog.window,WM_HSCROLL,TB_THUMBTRACK,LPARAM(height));
+        CHECK(config.rows==10 && config.columns==2 && config.scale==defaultScale);
         for(int tab=0;tab<5;++tab){
             dialog.tab=tab;
             dialog.build();
@@ -391,6 +404,184 @@ static int testDrivesAndRates(){
     return 0;
 }
 
+static int testGrid(){
+    Config c;
+    // Large-to-small, small-to-small and large-to-large gaps must match
+    // across column boundaries, including after a flip or corner change.
+    for(int columns=1;columns<=maxGrid;++columns)for(int corner=0;corner<4;++corner)for(bool flip:{false,true}){
+        Model m;
+        m.layout.grid=Grid{400,columns,1,corner};m.layout.flip=flip;
+        m.layout.focus=SystemInfo;m.sample.info.rows.resize(6);
+        m.sample.week.resize(7);
+        for(auto id:{Cpu,Ram,Rx,Tx,Disk,Gpu,Processes,Audio,Idle,Weather})m.sample[id].digits=L"1";
+        m.arrange(c);
+        for(int i=0;i<columns;++i){
+            Panel p=columns==1?static_cast<const Panel&>(m.layout):m.layout.panels[i];
+            p.side={Cpu};
+            float gap=p.flip?p.sideLeft()-p.mainLeft()-188:p.mainLeft()-p.sideLeft()-p.sideWidth();
+            CHECK(gap==13);
+            int physicalX=(corner&1)?columns-i-1:i;
+            CHECK(p.left()==(physicalX?6.5f:14.f));
+            CHECK(p.right()==(physicalX+1<columns?313.5f:306.f));
+            CHECK(320-313.5f+6.5f==gap);
+        }
+    }
+    c.columns=c.rows=10;
+    Screen screen{L"",{-1920,-100,0,960},96,true};
+    auto fitted=fitGrid(screen,c);
+    CHECK(fitted.cell==400 && fitted.columns==4 && fitted.rows==3);
+    screen.dpi=144;
+    fitted=fitGrid(screen,c);
+    CHECK(fitted.cell==600 && fitted.columns==3 && fitted.rows==2);
+    CHECK(c.columns==10 && c.rows==10);
+    CHECK(fitGrid({L"",{0,0,4000,4000},96,true},c).capacity()==100);
+    Sample s{};
+    for(auto id:{Cpu,Ram,Rx,Tx,Disk,Gpu,Processes,Audio,Idle,Weather}){
+        s[id].digits=s[id].sideValue=L"35";
+        s[id].percent=id==Cpu || id==Ram || id==Disk || id==Gpu || id==Audio;
+    }
+    s.info.rows.resize(8);s.week.resize(7);
+    s.song={L"A title that is long enough to move across the entire music strip",L"Artist",3,155,.4f};
+    Surface frame;
+    // Regression case for the five-column desktop. All sources are shared
+    // between the body and the five compact horizontal slots.
+    {
+        Model grouped;
+        auto& l=grouped.layout;
+        l.grid=Grid{400,5,2};
+        CHECK(l.grid.width()==2000 && l.grid.height()==569 && l.grid.lanes()==1);
+        l.rng.seed(11);
+        auto data=s;
+        data[Ram].capacityGiB=32;
+        data[Disk].capacityGiB=1024;
+        data.info.rows={{L"RATE",L"120 Hz"},{L"THR",L"8"},{L"BLD",L"26000"}};
+        grouped.strip.key=L"test";
+        auto t=GetTickCount64();
+        grouped.update(c,data,t);
+        grouped.air.accept({{{L"A123",1,2,3},{L"B234",2,3,4}},true},c.aircraftPlace,t);
+        grouped.update(c,data,t+1000);
+        CHECK(l.panels.size()==10 && l.strips.size()==5);
+        for(auto& p:l.panels)CHECK(p.sideCount()>0 && p.sideCount()<=4);
+        auto original=l.order;
+        CHECK(l.moveAt==t+10000);
+        CHECK(grouped.update(c,data,t+10000));
+        CHECK(l.order!=original && l.moveAt>=t+20000 && l.moveAt<=t+25000);
+        l.held=true;
+        original=l.order;
+        grouped.update(c,data,t+60000);
+        CHECK(l.order==original);
+        l.held=false;c.shuffle=false;
+        grouped.update(c,data,t+61000);
+        CHECK(std::is_sorted(l.order.begin(),l.order.end()));
+        c.shuffle=true;
+        // With no detail or history sources, close frames up to one gutter.
+        for(int corner=0;corner<4;++corner){
+            Config minimal;
+            minimal.mask=bit(Cpu)|bit(Gpu)|bit(Audio)|bit(Idle);
+            minimal.meter=minimal.graph=false;
+            Model bare;
+            auto& layout=bare.layout;
+            layout.grid=Grid{400,5,2,corner};
+            bare.update(minimal,s,t);
+            CHECK(layout.panels.size()==4);
+            for(int i=1;i<4;++i){
+                auto x=[&](int j){return layout.grid.origin(j).x*320.f/400+layout.panels[j].mainLeft();};
+                CHECK(std::abs(x(i)-x(i-1))==201);
+            }
+            CHECK(frame.resize(layout.grid));
+            frame.render(bare,minimal);
+            vector<uint32_t> blank(frame.pixelCount());
+            for(auto& part:frame.changes(layout,blank)){
+                CHECK(part.area.left>=0 && part.area.left<part.area.right && part.area.right<=2000);
+                frame.reveal(part,blank);
+            }
+            CHECK(std::equal(blank.begin(),blank.end(),frame.pixels));
+        }
+    }
+    for(int corner=0;corner<4;++corner){
+        auto rect=anchor(screen.work,800,400,corner,20);
+        CHECK(rect.left==((corner&1)?-820:-1900) && rect.top==((corner&2)?540:-80));
+        for(auto dimensions:{Grid{240,2,1,corner},Grid{240,1,2,corner},Grid{240,3,2,corner},Grid{240,10,10,corner}}){
+            Model m;
+            auto& l=m.layout;
+            l.grid=dimensions;
+            m.strip.key=L"launch";
+            l.rng.seed(42);
+            for(int k=0;k<32;++k){
+                m.update(c,s,1000+3000*k,true,k>0);
+                std::set<Metric> unique;
+                auto claim=[&](Metric id){return id==Count || (c.on(id) && unique.insert(id).second);};
+                int launches=0,music=0;
+                for(auto& p:l.panels){
+                    CHECK(claim(p.focus) && claim(p.meter) && claim(p.graph));
+                    CHECK(p.side.size()<=4);
+                    for(auto id:p.side)CHECK(claim(id));
+                    launches+=p.launch;music+=p.music;
+                }
+                for(const auto& bar:l.strips){
+                    CHECK(claim(bar.graph) && claim(bar.meter));
+                    launches+=bar.launch;music+=bar.music;
+                }
+                CHECK(launches==1 && music==1 && l.shows(Aircraft));
+                CHECK(l.panels.size()<=size_t(dimensions.capacity()));
+                if(dimensions.capacity()>=6)CHECK(unique.size()==13);
+            }
+            if(dimensions.capacity()==100)continue;
+            CHECK(frame.resize(dimensions));
+            frame.render(m,c);
+            CHECK(frame.titles.size()==1);
+            int slot=int(std::find_if(l.strips.begin(),l.strips.end(),[](const Panel& p){return p.music;})-l.strips.begin());
+            POINT pos{(slot%dimensions.columns)*240,dimensions.px(dimensions.laneTop(slot/dimensions.columns))};
+            auto r=frame.titles.front().area;
+            CHECK(r.left>=pos.x && r.top>=pos.y && r.right<=pos.x+240 && r.bottom<=pos.y+43);
+            CHECK(frame.scrollTitles(m.songSince+7000));
+            vector<uint32_t> after(frame.pixelCount(),0xffec6014);
+            size_t area=0;
+            for(auto& p:frame.changes(l,after)){
+                CHECK(p.area.top>=0 && p.area.bottom<=dimensions.height());
+                CHECK(p.area.left>=0 && p.area.right<=dimensions.width() && p.delayMs<800);
+                area+=(p.area.right-p.area.left)*(p.area.bottom-p.area.top);
+                frame.reveal(p,after);
+            }
+            CHECK(area==frame.pixelCount() && std::equal(after.begin(),after.end(),frame.pixels));
+            if(dimensions.rows==1){
+                m.strip={};
+                auto quiet=s;quiet.song={};
+                m.update(c,quiet,99000);
+                CHECK(l.strips.size()==2);
+                frame.render(m,c);
+                auto changes=frame.changes(l,after);
+                int bars=0;
+                for(auto& p:changes)if(p.area.right-p.area.left==dimensions.width())++bars;
+                CHECK(bars==1); // Only the footer spans columns.
+            }
+            // A single CPU should occupy exactly one cell. The only line
+            // crossing all columns is the one beneath the last row.
+            Config sparse;
+            sparse.mask=bit(Cpu)|bit(Clock)|bit(Uptime);
+            m.strip={};
+            m.update(sparse,{},100000);
+            Sample cpu{};cpu[Cpu]=s[Cpu];
+            m.update(sparse,cpu,101000);
+            CHECK(l.panels.size()==1 && l.panels[0].focus==Cpu && l.panels[0].side.empty());
+            CHECK(l.panels[0].meter==Count && l.panels[0].graph==Count);
+            frame.render(m,sparse);
+            int pitch=dimensions.width(),footer=dimensions.px(dimensions.footer());
+            auto origin=dimensions.origin(0);
+            for(int y=0;y<footer;++y)for(int x=0;x<pitch;++x){
+                if(x/240!=origin.x/240 || y<origin.y+38 || y>origin.y+175)CHECK(!frame.pixels[y*pitch+x]);
+            }
+            int line=dimensions.px(dimensions.footer()+3);
+            for(int x=13;x<pitch-13;++x)CHECK(frame.pixels[line*pitch+x]);
+            sparse.mask=bit(Clock);
+            m.update(sparse,{},102000);
+            frame.render(m,sparse);
+            CHECK(std::all_of(frame.pixels,frame.pixels+footer*pitch,[](auto px){return px==0;}));
+        }
+    }
+    std::cout<<"Expanded grids, unique readings, transparent cells and single shared footer passed."<<std::endl;
+    return 0;
+}
 int main(int argc,char** argv){
     CHECK(testHiddenSettings()==0);
     std::cout<<"Settings creation and tab rebuilds stayed hidden until requested."<<std::endl;
@@ -467,10 +658,12 @@ int main(int argc,char** argv){
     std::cout<<"Seven languages, independent captions and persisted preferences passed."<<std::endl;
     c.scale=150;c.mask|=bit(Audio);c.shuffle=false;c.place.name=L"東京";c.color=RGB(62,194,235);c.switchSeconds=120;
     c.behindIcons=true;
+    c.columns=10;c.rows=3;
     CHECK(c.useDesktopLayer());
     CHECK(saveConfig(path,c));
     Config read;
     CHECK(loadConfig(path,read));
+    CHECK(read.columns==10 && read.rows==3);
     CHECK(read.launches && read.spaceXOnly && read.launchRadius==750 && !read.hideEmptyLaunches);
     CHECK(read.launchPlace.name==L"Orlando" && read.launchPlace.region==L", Florida, US" &&
           read.launchPlace.lat==28.54 && read.launchPlace.lon==-81.38);
@@ -484,6 +677,7 @@ int main(int argc,char** argv){
         fputs(R"({"name":"Previous city","latitude":25.1,"longitude":-75.2})",f);
         fclose(f);
         CHECK(loadConfig(path,read) && read.launchPlace.name==L"Previous city");
+        CHECK(read.columns==1 && read.rows==1);
         CHECK(read.aircraftPlace.name==L"Tokyo" && read.on(Aircraft));
         read.place.name=L"New weather city";
         CHECK(saveConfig(path,read) && loadConfig(path,read));
@@ -592,6 +786,7 @@ int main(int argc,char** argv){
     c=Config{};
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
+    CHECK(testGrid()==0);
     {
         Surface frame;
         // The marquee may only touch long text, including after a row swap.

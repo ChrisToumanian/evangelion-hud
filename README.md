@@ -55,13 +55,19 @@ Use the **Language** menu at the bottom of any Settings tab. Choose English, 日
 
 Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock and lower divider follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
 
-![Appearance settings with the orange color picker, brightness, monitor, corner, 400 px size, edge margin, a 20-second switching pace and Run at startup turned off](docs/appearance.png)
+![Appearance settings with separate width and height sliders, 400 px size, the color picker and a 20-second switching pace](docs/appearance.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
 - The default **125%** size is **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
-- **Switching pace** controls four independent timers. Choose an average grid shuffle interval from 4 seconds to 5 minutes. The default is about **20 seconds**. At this pace the main reading changes about every 25–35 seconds, the meter every 40–60 seconds and the graph every 45–65 seconds. Choose the 4-second option for the original speed. This setting leaves sensor and weather refresh rates unchanged.
+- Set **Width** and **Height** independently from **1× to 10×**. For example, choose 2× width and 1× height for two instruments side by side, or 1× width and 2× height to stack them. Each block keeps its original text size. Both sliders start at 1× and save automatically.
+- The HUD grows inward from your chosen corner. Only whole blocks that fit on the selected monitor appear. A readout like **6× → 4× · 1600 px** means the HUD saved six columns and can currently fit four. Reduce **HUD size** to fit more.
+- Expanded grids group each large reading with related details, such as network peaks and averages, drive space or nearby call signs. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one footer across the bottom.
+- Stacked rows share the space for meters, graphs, launches and music. The height slider counts rows. At 400 px per block a 5×2 layout measures 2,000 × 569 px at 100% Windows scaling. Unused space stays transparent.
+- **Switching pace** controls four independent timers. Choose an average grid shuffle interval from 4 seconds to 5 minutes. The default is about **20 seconds**. At this pace an expanded grid swaps two groups about every 10–15 seconds. The main reading changes about every 25–35 seconds, the meter every 40–60 seconds and the graph every 45–65 seconds. Choose the 4-second option for the original speed. This setting leaves sensor and weather refresh rates unchanged.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
 - **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.
+
+![Two columns with a system summary, flight grid, sample music and launch strips, and a shared date and clock footer](docs/expanded.png)
 
 ### Run at startup
 

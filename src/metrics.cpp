@@ -91,6 +91,7 @@ static vector<Reading> localDrives(){
         percent(r,100.*(1.-double(free.QuadPart)/total.QuadPart),L"DISK USED",L"",letter.c_str(),
                 letter+L" FREE",value+L" "+unit);
         r.unnamedDrive=!name[0];
+        r.capacityGiB=total.QuadPart/1073741824.;
         r.volumeName=name[0]?name:L"Local disk";
         r.sideTitle=letter+L" "+r.volumeName;
         r.sideValue=value;r.sideUnit=unit;
@@ -203,6 +204,7 @@ Sample Sampler::poll(unsigned mask,const wstring& monitor,bool displayChanged,bo
                 auto& r=s[Ram];
                 percent(r,used*GiB*100/m.ullTotalPhys,L"MEMORY",L"メモリ",L"RAM",L"USED",memory);
                 r.sideTitle=L"RAM USED";r.sideValue=decimal(used);r.sideUnit=L"GiB";
+                r.capacityGiB=m.ullTotalPhys/GiB;
             }
         }
     }

@@ -44,15 +44,16 @@ bool capture(Settings& s,const wchar_t* file){
 }
 bool captureHud(const Model& model,const Config& c,const wchar_t* file){
     Surface hud;
-    if(!hud.resize(320*c.scale/100))return false;
+    if(!hud.resize(Grid{320*c.scale/100,c.columns,c.rows,c.corner}))return false;
     hud.render(model,c);
-    Gdiplus::Bitmap overlay(hud.size,hud.size,hud.size*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(hud.pixels));
-    Gdiplus::Bitmap image(hud.size,hud.size,PixelFormat32bppRGB);
+    int w=hud.grid.width(),h=hud.grid.height();
+    Gdiplus::Bitmap overlay(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(hud.pixels));
+    Gdiplus::Bitmap image(w,h,PixelFormat32bppRGB);
     {
         Gdiplus::Graphics g(&image);
         // A neutral backdrop makes the transparent pixels legible in light or dark README themes.
         g.Clear(Gdiplus::Color(16,23,33));
-        g.DrawImage(&overlay,0,0,hud.size,hud.size);
+        g.DrawImage(&overlay,0,0,w,h);
     }
     return image.Save(file,&png,nullptr)==Gdiplus::Ok;
 }
@@ -78,6 +79,19 @@ bool captureFlightGrid(Model& m,const Config& config){
     m.showAircraft(GetTickCount64());
     m.layout.flip=false;m.layout.bands=false;m.layout.meter=Cpu;
     return captureHud(m,config,L"docs/flight-grid.png");
+}
+bool captureGrid(Model& m,Config config){
+    config.columns=2;
+    m.layout.grid=Grid{400,2,1};
+    m.layout.focus=SystemInfo;
+    m.layout.graph=Gpu;
+    m.sample.song={L"Neon Overpass",L"Midnight Signal",93,264,.36f};
+    m.songSince=GetTickCount64();
+    m.levels={.02f,.13f,.46f,.25f,.08f,.62f,.87f,.39f,.08f,.02f,.19f,.36f};
+    m.strip={L"demo",L"SpaceX",L"Falcon 9  /  Starlink",L"Vandenberg  ·  126 MI",
+             L"MAY 05  19:42",L"T−03:14:12",L"01/03   GO",false};
+    m.arrange(config);
+    return captureHud(m,config,L"docs/expanded.png");
 }
 int render(){
     Config config;
@@ -155,6 +169,7 @@ int render(){
     m.showWeekly(GetTickCount64());
     ok&=captureHud(m,config,L"docs/weekly.png");
     ok&=captureFlightGrid(m,config);
+    ok&=captureGrid(m,config);
     return ok?0:3;
 }
 }

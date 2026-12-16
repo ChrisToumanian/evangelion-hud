@@ -32,6 +32,7 @@ constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
 constexpr int scales[]{75,90,100,110,125,130,150,175,200};
 constexpr int defaultScale=125; // 400 logical pixels at the default size.
+constexpr int maxGrid=10;
 constexpr int originalSwitchSeconds=4; // Average of the original 3–5 second grid timer.
 constexpr int switchIntervals[]{originalSwitchSeconds,5,10,15,20,30,45,60,120,300};
 constexpr int defaultSwitchSeconds=20;
@@ -68,6 +69,7 @@ struct Config {
     unsigned mask=defaults;
     COLORREF color=orange;
     int brightness=100, corner=0, scale=defaultScale, margin=20;
+    int columns=1, rows=1;
     int switchSeconds=defaultSwitchSeconds;
     bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
     bool behindIcons=false;
@@ -203,6 +205,7 @@ struct Reading {
     wstring sideTitle, sideValue, sideUnit, volumeName;
     bool percent=false;
     bool unnamedDrive=false;
+    double capacityGiB=0;
     bool lowSpace() const {return !volumeName.empty() && value>95.0;}
 };
 struct SystemSummary {
@@ -230,10 +233,62 @@ struct Sampler {
 };
 void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc);
 
-struct Layout {
+struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
+struct Grid {
+    int cell=0,columns=1,rows=1,corner=0;
+    int width() const {return cell*columns;}
+    // Stack instrument rows around shared, single-column strips. A 5×2
+    // layout fits all four strip types in just one lane between the rows.
+    int lanes() const {return rows==1?2:std::max(rows-1,(4+columns-1)/columns);}
+    int beforeLane(int lane) const {return ((lane+1)*rows+(lanes()+1)/2)/(lanes()+1);}
+    int laneTop(int lane) const {return rows==1?(lane?229:0):8+176*beforeLane(lane)+50*lane;}
+    int laneBottom(int lane) const {return rows==1?(lane?275:53):laneTop(lane)+50;}
+    int bodyTop(int row) const {
+        if(rows==1)return 53;
+        int y=8+row*176;
+        for(int i=0;i<lanes() && beforeLane(i)<=row;++i)y+=50;
+        return y;
+    }
+    int footer() const {return rows==1?275:8+176*rows+50*lanes();}
+    int px(int logical) const {return MulDiv(logical,cell,320);}
+    int height() const {return px(footer()+45);}
+    int capacity() const {return columns*rows;}
+    POINT origin(int index) const {
+        int x=index%columns,y=index/columns;
+        return {cell*((corner&1)?columns-1-x:x),px(bodyTop((corner&2)?rows-1-y:y)-53)};
+    }
+};
+Grid fitGrid(const Screen& screen,const Config& config);
+
+struct Panel {
     Metric focus=Count, meter=Count, graph=Count;
-    vector<Metric> side, queue;
-    bool flip=false, bands=false, held=false;
+    vector<Metric> side;
+    struct Detail {wstring title,value,unit;};
+    vector<Detail> details;
+    int sideCount() const {return int(side.size()+details.size());}
+    bool flip=false, bands=false, launch=false, music=false;
+    bool innerLeft=false,innerRight=false;
+    // Share one gutter at each seam. Only the small readout's rule and
+    // alignment grow. Glyphs and the large instrument retain their size.
+    static constexpr float gap=13, instrument=188, margin=14;
+    float left() const {return innerLeft?gap/2:margin;}
+    float right() const {return 320-(innerRight?gap/2:margin);}
+    float shift=0;
+    bool compact=false;
+    float mainLeft() const {return shift+(!sideCount()?(compact?left():66):flip?left():right()-instrument);}
+    float sideLeft() const {return shift+(flip?left()+instrument+gap:left());}
+    float sideWidth() const {return right()-left()-instrument-gap;}
+    float split() const {return flip?sideLeft()-gap/2:mainLeft()-gap/2;}
+    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music;}
+};
+struct Layout : Panel {
+    vector<Metric> queue;
+    bool held=false;
+    Grid grid;
+    vector<Panel> panels, strips; // Empty at 1 × 1.
+    vector<int> order;
+    unsigned stripOffset=0;
+    bool shows(Metric id) const;
     Tick moveAt=0, focusAt=0, graphAt=0, meterAt=0;
     int intervalSeconds=0;
     Tick delay(int seconds) const {return Tick(seconds)*1000*intervalSeconds/originalSwitchSeconds;}
@@ -241,7 +296,6 @@ struct Layout {
     std::mt19937 rng{static_cast<unsigned>(GetTickCount64())};
     int random(int n) {return std::uniform_int_distribution<int>(0,n-1)(rng);}
     Metric choose(const vector<Metric>& pool,Metric old);
-    int mainLeft() const {return side.empty()?66:flip?14:118;}
     void settle(Tick now);
     bool update(const Config& c,const Sample& sample,Tick now,bool next=false);
 };
@@ -262,6 +316,8 @@ struct Model {
     void showSystemInfo(Tick now);
     void showWeekly(Tick now);
     void showAircraft(Tick now);
+    void arrange(const Config& c);
+    void details(Panel& panel,const Config& c) const;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };
 struct Surface {
@@ -274,7 +330,9 @@ struct Surface {
     vector<Marquee> titles;
     Tick scrollStart=0,scrollOffset=0;
     bool scrollTitles(Tick now,uint32_t* output=nullptr);
-    int size=0;
+    Grid grid;
+    size_t pixelCount() const {return size_t(grid.width())*grid.height();}
+    int size=0; // Physical pixels per cell.
     HDC dc=nullptr;
     HBITMAP bitmap=nullptr;
     HGDIOBJ old=nullptr;
@@ -284,14 +342,15 @@ struct Surface {
     Surface(const Surface&)=delete;
     Surface& operator=(const Surface&)=delete;
     ~Surface();
-    bool resize(int width);
+    bool resize(Grid next);
+    bool resize(int cell){return resize(Grid{cell});}
     void render(const Model& m,const Config& c,uint32_t* output=nullptr);
     vector<Part> changes(const Layout& layout,const vector<uint32_t>& frame) const;
     void reveal(const Part& part,const vector<uint32_t>& frame);
     void scrollRows(const Layout& layout,const vector<uint32_t>& before,const vector<uint32_t>& after,double progress);
 };
-RECT anchor(RECT work,int size,int corner,int margin);
-struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
+RECT anchor(RECT work,int width,int height,int corner,int margin);
+inline RECT anchor(RECT work,int size,int corner,int margin){return anchor(work,size,size,corner,margin);}
 vector<Screen> screens();
 
 constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21;

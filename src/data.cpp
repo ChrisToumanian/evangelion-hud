@@ -86,6 +86,8 @@ bool loadConfig(const wstring& path, Config& c){
     c.scale=integer("scale",defaultScale,75,200);
     if(std::find(std::begin(scales),std::end(scales),c.scale)==std::end(scales))c.scale=defaultScale;
     c.margin=integer("margin",20,0,120);
+    c.columns=integer("columns",1,1,maxGrid);
+    c.rows=integer("rows",1,1,maxGrid);
     auto interval=num(obj,"switchSeconds",defaultSwitchSeconds);
     auto match=std::find(std::begin(switchIntervals),std::end(switchIntervals),interval);
     c.switchSeconds=match==std::end(switchIntervals)?defaultSwitchSeconds:*match;
@@ -120,6 +122,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["primaryBGR"]=Json(double(c.color));
     obj["brightness"]=Json(double(c.brightness));obj["corner"]=Json(double(c.corner));
     obj["scale"]=Json(double(c.scale));obj["margin"]=Json(double(c.margin));
+    obj["columns"]=Json(double(c.columns));obj["rows"]=Json(double(c.rows));
     obj["switchSeconds"]=Json(double(c.switchSeconds));
     obj["monitor"]=Json(utf8(c.monitor));obj["shuffle"]=Json(c.shuffle);
     obj["animate"]=Json(c.animate);obj["clickThrough"]=Json(c.passthrough);
