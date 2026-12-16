@@ -463,13 +463,42 @@ static int testGrid(){
         CHECK(l.panels.size()==10 && l.strips.size()==5);
         for(auto& p:l.panels)CHECK(p.sideCount()>0 && p.sideCount()<=4);
         auto original=l.order;
+        auto originalStrips=l.stripOrder;
+        auto sources=l.sources;
+        auto countDifferences=[](const auto& a,const auto& b){
+            size_t changes=0;
+            for(size_t i=0;i<a.size() && i<b.size();++i)changes+=a[i]!=b[i];
+            return changes;
+        };
+        CHECK(frame.resize(l.grid));
+        frame.render(grouped,c);
         CHECK(l.moveAt==t+10000);
         CHECK(grouped.update(c,data,t+10000));
         CHECK(l.order!=original && l.moveAt>=t+20000 && l.moveAt<=t+25000);
+        CHECK(countDifferences(l.order,original)==2 && l.sources==sources && l.stripOrder==originalStrips);
+        vector<uint32_t> nextFrame(frame.pixelCount());
+        frame.render(grouped,c,nextFrame.data());
+        auto parts=frame.changes(l,nextFrame);
+        CHECK(std::count_if(parts.begin(),parts.end(),[](const auto& p){return p.moving;})==2);
+        // Deliberately collide the three deadlines, including samples
+        // spaced less than a second apart. Only one event may fire at once.
+        l.stripAt=l.focusAt=l.moveAt=t+20000;
+        original=l.order;
+        CHECK(grouped.update(c,data,t+20000));
+        CHECK(countDifferences(l.sources,sources)==1 && l.order==original && l.stripOrder==originalStrips);
+        sources=l.sources;
+        CHECK(!grouped.update(c,data,t+20500));
+        CHECK(!grouped.update(c,data,t+22000));
+        CHECK(grouped.update(c,data,t+23000));
+        CHECK(countDifferences(l.stripOrder,originalStrips)==2 && l.sources==sources && l.order==original);
+        originalStrips=l.stripOrder;
+        CHECK(!grouped.update(c,data,t+25000));
+        CHECK(grouped.update(c,data,t+26000));
+        CHECK(countDifferences(l.order,original)==2 && l.sources==sources && l.stripOrder==originalStrips);
         l.held=true;
         original=l.order;
         grouped.update(c,data,t+60000);
-        CHECK(l.order==original);
+        CHECK(l.order==original && l.sources==sources && l.stripOrder==originalStrips);
         l.held=false;c.shuffle=false;
         grouped.update(c,data,t+61000);
         CHECK(std::is_sorted(l.order.begin(),l.order.end()));

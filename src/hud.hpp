@@ -286,8 +286,12 @@ struct Layout : Panel {
     bool held=false;
     Grid grid;
     vector<Panel> panels, strips; // Empty at 1 × 1.
-    vector<int> order;
-    unsigned stripOffset=0;
+    // The assigned readings and the positions they occupy have separate clocks.
+    vector<Metric> sources;
+    vector<vector<Metric>> companions;
+    vector<int> order,stripOrder;
+    size_t cycleSlot=0;
+    Tick stripAt=0,quietUntil=0;
     bool shows(Metric id) const;
     Tick moveAt=0, focusAt=0, graphAt=0, meterAt=0;
     int intervalSeconds=0;
@@ -321,7 +325,18 @@ struct Model {
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };
 struct Surface {
-    struct Part { unsigned delayMs; RECT area; };
+    struct Part { unsigned delayMs; RECT area; bool moving=false; };
+    // Keep lightweight identities, independent of live values and artwork.
+    struct Slot {
+        int kind=-1;
+        float x=0;
+        bool moving=false;
+        void record(int next,float left=0){
+            moving=kind>=0 && (kind!=next || x!=left);
+            kind=next;x=left;
+        }
+    };
+    vector<Slot> instruments,bands;
     struct Marquee {
         RECT area;
         int stride;

@@ -577,9 +577,12 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
         g.ScaleTransform(size/320.f,size/320.f);
         titles.clear();scrollStart=m.songSince;
         const auto& panels=m.layout.panels;
+        instruments.resize(panels.size());
+        bands.resize(m.layout.strips.size());
         for(int i=0;i<grid.capacity() && i<(panels.empty()?1:int(panels.size()));++i){
             auto origin=grid.origin(i);
             const Panel& panel=panels.empty()?static_cast<const Panel&>(m.layout):panels[i];
+            if(!panels.empty())instruments[i].record(panel.focus,panel.mainLeft());
             auto saved=g.Save();
             g.TranslateTransform(float(origin.x/size*320),float(origin.y)*320/size);
             Painter(g,*this,m,c,panel,origin).draw(i==0);
@@ -587,6 +590,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
         }
         for(int i=0;i<int(m.layout.strips.size()) && i<grid.columns*grid.lanes();++i){
             const auto& bar=m.layout.strips[i];
+            bands[i].record(bar.launch?2*Count:bar.music?2*Count+1:bar.graph!=Count?Count+bar.graph:int(bar.meter));
             int lane=i/grid.columns;
             int x=(i%grid.columns)*320;
             int center=(grid.laneTop(lane)+grid.laneBottom(lane))/2;
@@ -675,11 +679,11 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
     vector<Part> parts;
     if(!pixels || frame.size()!=pixelCount())return parts;
     auto px=[&](float value){return int(std::round(value*size/320));};
-    auto add=[&](unsigned delay,RECT r){
+    auto add=[&](unsigned delay,RECT r,bool moving=false){
         for(int y=r.top;y<r.bottom;++y){
             auto start=y*grid.width()+r.left;
             if(!std::equal(pixels+start,pixels+y*grid.width()+r.right,frame.data()+start)){
-                parts.push_back({delay,r});
+                parts.push_back({moving?0:delay,r,moving});
                 break;
             }
         }
@@ -690,7 +694,9 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
         for(int col=0;col<grid.columns;++col){
             unsigned delay=grid.capacity()==1?((layout.bands!=bool(lane))?535:305):
                            90+(lane*197+col*113+200)%690;
-            add(delay,{col*size,top<=8?0:grid.px(top),(col+1)*size,grid.px(bottom)});
+            int i=lane*grid.columns+col;
+            add(delay,{col*size,top<=8?0:grid.px(top),(col+1)*size,grid.px(bottom)},
+                i<int(bands.size()) && bands[i].moving);
         }
     }
     for(int row=0;row<grid.rows;++row){
@@ -706,6 +712,11 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
             const Panel& p=layout.panels.empty()?static_cast<const Panel&>(layout):layout.panels[index];
             int right=col+1==count?grid.width():origin.x+px(p.shift+
                 (p.sideCount()?p.right():p.left()+Panel::instrument)+Panel::gap/2);
+            if(index<int(instruments.size()) && instruments[index].moving){
+                add(0,{left,y(53),right,y(229)},true);
+                left=right;
+                continue;
+            }
             auto part=[&](unsigned delay,int a,int start,int b,int end){
                 if(index)delay=80+(delay+index*137)%720;
                 add(delay,{a,y(start),b,y(end)});

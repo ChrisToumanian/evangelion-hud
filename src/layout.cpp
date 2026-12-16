@@ -71,7 +71,11 @@ void Model::arrange(const Config& c){
     auto& bars=layout.strips;
     const auto grid=layout.grid;
     cells.clear();bars.clear();
-    if(grid.capacity()<=1){layout.order.clear();return;}
+    if(grid.capacity()<=1){
+        layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
+        layout.companions.clear();layout.cycleSlot=0;
+        return;
+    }
     unsigned used=0;
     auto available=[&](Metric id){
         if(id==Count || !c.on(id) || (used&bit(id)))return false;
@@ -84,15 +88,40 @@ void Model::arrange(const Config& c){
         cells.emplace_back().focus=id;
         used|=bit(id);
     };
+    // Retain logical slots across samples. Promoting the new focus to the
+    // front of a freshly built list would shift every instrument after it.
+    auto& sources=layout.sources;
+    if(sources.size()>size_t(grid.capacity()))sources.resize(grid.capacity());
+    if(!sources.empty() && available(layout.focus) && !contains(sources,layout.focus)){
+        auto slot=std::find_if(sources.begin(),sources.end(),[&](Metric id){return !available(id);});
+        if(slot==sources.end()){
+            // Prefer a number that can move to a side column. Keep large-only
+            // instruments on screen when the grid can accommodate them.
+            auto rank=[](Metric id){
+                if(id==Aircraft)return 2;
+                return id==SystemInfo || id==Weather || id==Weekly?1:0;
+            };
+            size_t best=layout.cycleSlot%sources.size();
+            for(size_t i=1;i<sources.size();++i){
+                size_t candidate=(layout.cycleSlot+i)%sources.size();
+                if(rank(sources[candidate])<rank(sources[best]))best=candidate;
+            }
+            slot=sources.begin()+best;
+            layout.cycleSlot=best+1;
+        }
+        *slot=layout.focus;
+    }
+    for(auto id:sources)promote(id);
     promote(layout.focus);
     for(auto id:{Aircraft,SystemInfo,Weekly,Weather})promote(id);
     constexpr Metric compact[]{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle};
     for(auto id:compact)promote(id);
+    sources.clear();
+    for(const auto& p:cells)sources.push_back(p.focus);
     if(cells.empty())cells.emplace_back();
     if(layout.order.size()!=cells.size() || !c.shuffle){
         layout.order.resize(cells.size());
         std::iota(layout.order.begin(),layout.order.end(),0);
-        layout.stripOffset=0;
     }
     // Claim sources only once across all bar positions. A second graph can
     // show another signal without duplicating any primary or side reading.
@@ -119,24 +148,39 @@ void Model::arrange(const Config& c){
         bool preferMeter=(bars.size()%2)==0;
         if(!addBar(preferMeter) && !addBar(!preferMeter))break;
     }
-    if(!bars.empty()){
-        std::rotate(bars.begin(),bars.begin()+layout.stripOffset%bars.size(),bars.end());
-        for(size_t i=0;i<bars.size();++i){
-            int col=int(i)%grid.columns;
-            bars[i].innerLeft=col>0;
-            bars[i].innerRight=col<grid.columns-1;
-        }
+    if(layout.stripOrder.size()!=bars.size() || !c.shuffle){
+        layout.stripOrder.resize(bars.size());
+        std::iota(layout.stripOrder.begin(),layout.stripOrder.end(),0);
     }
-    // Compact data uses the remaining narrow slots. If a column would
-    // otherwise be bare, draw context for its own instrument instead.
-    size_t n=0;
+    vector<Panel> placedBars(bars.size());
+    for(size_t i=0;i<bars.size();++i){
+        int col=int(i)%grid.columns;
+        auto& bar=placedBars[i];
+        bar=std::move(bars[layout.stripOrder[i]]);
+        bar.innerLeft=col>0;
+        bar.innerRight=col<grid.columns-1;
+    }
+    bars.swap(placedBars);
+    // Refill only vacated side slots when a reading changes roles.
+    auto& companions=layout.companions;
+    companions.resize(cells.size());
+    for(size_t i=0;i<cells.size();++i)for(auto id:companions[i]){
+        if(!available(id))continue;
+        cells[i].side.push_back(id);
+        used|=bit(id);
+    }
     auto add=[&](Metric id){
-        if(n>=cells.size()*4 || !available(id))return;
-        cells[n++%cells.size()].side.push_back(id);
+        if(!available(id))return;
+        auto slot=std::min_element(cells.begin(),cells.end(),[](const Panel& a,const Panel& b){
+            return a.side.size()<b.side.size();
+        });
+        if(slot->side.size()>=4)return;
+        slot->side.push_back(id);
         used|=bit(id);
     };
     for(auto id:layout.side)add(id);
     for(auto id:compact)add(id);
+    for(size_t i=0;i<cells.size();++i)companions[i]=cells[i].side;
     vector<Panel> ordered(cells.size());
     for(size_t i=0;i<cells.size();++i){
         auto& p=cells[layout.order[i]];
@@ -176,6 +220,7 @@ Metric Layout::choose(const vector<Metric>& pool,Metric old){
 void Layout::settle(Tick now) {
     moveAt=now+delay(grid.capacity()>1?2:3);focusAt=now+delay(5);
     graphAt=now+delay(10);meterAt=now+delay(8);
+    stripAt=now+delay(4);quietUntil=0;
 }
 bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     vector<Metric> pool,percent,live,small;
@@ -209,9 +254,26 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         settle(now);
     }
     if(held && !next) return false;
+    const bool expanded=grid.capacity()>1;
+    if(expanded && !next && now<quietUntil)return false;
+    auto changed=[&](){
+        if(expanded)quietUntil=now+std::min<Tick>(3000,delay(1));
+        return true;
+    };
+    auto swapPair=[&](vector<int>& slots){
+        int count=int(slots.size()),a=random(count);
+        int b=(a+1+random(count-1))%count;
+        std::swap(slots[a],slots[b]);
+    };
     if(next || now>=focusAt) {
         focusAt=now+delay(5+random(3));
-        if(pool.size()<2)return false;
+        if(expanded && !sources.empty()){
+            pool.erase(std::remove_if(pool.begin(),pool.end(),[&](Metric id){return contains(sources,id);}),pool.end());
+            if(pool.empty()){
+                if(next && order.size()>1){swapPair(order);return changed();}
+                return false;
+            }
+        }else if(pool.size()<2)return false;
         while(!queue.empty() && (!contains(pool,queue.back())||queue.back()==focus))queue.pop_back();
         if(queue.empty()){
             queue=pool;
@@ -219,17 +281,18 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
             if(queue.back()==focus)std::swap(queue.front(),queue.back());
         }
         focus=queue.back();queue.pop_back();
-        return true;
+        return changed();
+    }
+    if(expanded && c.shuffle && now>=stripAt){
+        stripAt=now+delay(4+random(3));
+        if(stripOrder.size()>1){swapPair(stripOrder);return changed();}
     }
     if(c.shuffle && now>=moveAt){
-        if(order.size()>1 && grid.capacity()>1){
+        if(expanded){
             moveAt=now+delay(2+random(2));
-            int count=int(order.size()),a=random(count);
-            int b=(a+1+random(count-1))%count;
-            std::swap(order[a],order[b]);
-            if(random(3)==0)flip=!flip;
-            if(random(2))++stripOffset;
-            return true;
+            if(order.size()<2)return false;
+            swapPair(order);
+            return changed();
         }
         moveAt=now+delay(3+random(3));
         vector<int> choices;
@@ -255,12 +318,12 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     if(now>=meterAt) {
         meterAt=now+delay(8+random(5));
         auto old=meter;meter=choose(percent,meter);
-        return old!=meter;
+        return old!=meter && changed();
     }
     if(now>=graphAt) {
         graphAt=now+delay(9+random(5));
         auto old=graph;graph=choose(live,graph);
-        return old!=graph;
+        return old!=graph && changed();
     }
     return false;
 }

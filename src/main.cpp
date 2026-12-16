@@ -93,7 +93,7 @@ struct App {
     std::future<LaunchFeed> launchTask;
     bool scrolling=false,rollingRows=false;
     vector<uint32_t> oldFrame,newFrame;
-    vector<Surface::Part> pendingParts;
+    vector<Surface::Part> pendingParts,fadingParts;
     Tick stagedAt=0;
     size_t nextPart=0;
     Tick transition=0;
@@ -214,6 +214,16 @@ struct App {
         if(!IsWindowVisible(hud))ShowWindow(hud,SW_SHOWNOACTIVATE);
         SetPropW(hud,frameProperty,reinterpret_cast<HANDLE>(GetTickCount64()));
     }
+    void blend(size_t start,size_t end,unsigned a){
+        unsigned b=256-a;
+        for(size_t i=start;i<end;++i){
+            uint32_t x=oldFrame[i],y=newFrame[i];
+            if(x==y){screen.pixels[i]=y;continue;}
+            constexpr uint32_t mask=0x00ff00ff;
+            screen.pixels[i]=((((x&mask)*b+(y&mask)*a)>>8)&mask)|
+                ((((x>>8)&mask)*b+((y>>8)&mask)*a)&0xff00ff00);
+        }
+    }
     void frame(){
         if(!transition||hidden||newFrame.size()!=screen.pixelCount()){
             KillTimer(host,Fade);transition=0;return;
@@ -224,14 +234,7 @@ struct App {
             KillTimer(host,Fade);transition=0;
             std::copy(newFrame.begin(),newFrame.end(),screen.pixels);
         }else{
-            unsigned a=unsigned(ms*256/duration),b=256-a;
-            for(size_t i=0;i<newFrame.size();++i){
-                uint32_t x=oldFrame[i],y=newFrame[i];
-                if(x==y){screen.pixels[i]=y;continue;}
-                constexpr uint32_t mask=0x00ff00ff;
-                screen.pixels[i]=((((x&mask)*b+(y&mask)*a)>>8)&mask)|
-                    ((((x>>8)&mask)*b+((y>>8)&mask)*a)&0xff00ff00);
-            }
+            blend(0,newFrame.size(),unsigned(ms*256/duration));
             // Roll only the history strip. All other sections stay in place.
             if(scrolling){
                 int width=screen.size;
@@ -249,6 +252,7 @@ struct App {
         KillTimer(host,Reveal);
         rollingRows=false;
         pendingParts.clear();
+        fadingParts.clear();
         nextPart=0;
     }
     void reveal(){
@@ -261,7 +265,23 @@ struct App {
         Tick elapsed=GetTickCount64()-stagedAt;
         bool changed=false;
         while(nextPart<pendingParts.size() && pendingParts[nextPart].delayMs<=elapsed){
-            screen.reveal(pendingParts[nextPart++],newFrame);
+            const auto& part=pendingParts[nextPart++];
+            if(anim && part.moving)fadingParts.push_back(part);
+            else screen.reveal(part,newFrame);
+            changed=true;
+        }
+        // Fade only the groups that moved. The clock, graphs and live
+        // readings continue to arrive at their normal offsets.
+        if(!fadingParts.empty()){
+            constexpr Tick duration=170;
+            for(auto& part:fadingParts){
+                if(elapsed>=duration)screen.reveal(part,newFrame);
+                else for(int y=part.area.top;y<part.area.bottom;++y){
+                    size_t start=size_t(y)*screen.grid.width();
+                    blend(start+part.area.left,start+part.area.right,unsigned(elapsed*256/duration));
+                }
+            }
+            if(elapsed>=duration)fadingParts.clear();
             changed=true;
         }
         // The staged frame can be half a second older than the scrolling title.
@@ -274,10 +294,11 @@ struct App {
             rollingRows=elapsed<duration;
             changed=true;
         }
-        if(nextPart==pendingParts.size()&&!rollingRows)cancelReveal();
+        const bool active=rollingRows||!fadingParts.empty();
+        if(nextPart==pendingParts.size()&&!active)cancelReveal();
         else{
             auto wait=nextPart<pendingParts.size()?UINT(pendingParts[nextPart].delayMs-elapsed):32u;
-            if(!SetTimer(host,Reveal,rollingRows?std::min(32u,wait):wait,nullptr)){
+            if(!SetTimer(host,Reveal,active?std::min(32u,wait):wait,nullptr)){
                 std::copy(newFrame.begin(),newFrame.end(),screen.pixels);
                 cancelReveal();changed=true;
             }
@@ -295,12 +316,14 @@ struct App {
             else SetTimer(host,Marquee,40,nullptr);
         };
         const auto count=screen.pixelCount();
-        if(stagger && !crossfade){
-            rollingRows=anim&&roll;
-            if(rollingRows)oldFrame.assign(screen.pixels,screen.pixels+count);
+        if(stagger && (!crossfade || screen.grid.capacity()>1)){
+            rollingRows=anim&&roll&&!crossfade;
             newFrame.resize(count);
             render(newFrame.data());
             pendingParts=screen.changes(model.layout,newFrame);
+            if(rollingRows || (anim && std::any_of(pendingParts.begin(),pendingParts.end(),
+               [](const auto& part){return part.moving;})))
+                oldFrame.assign(screen.pixels,screen.pixels+count);
             stagedAt=GetTickCount64();
             reveal();
             return;
