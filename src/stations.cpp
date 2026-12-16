@@ -1,0 +1,200 @@
+#include "instruments.hpp"
+#include <compressapi.h>
+#include <cstring>
+#include <sstream>
+#include <fstream>
+#include <filesystem>
+namespace hud {
+vector<string> columns(string_view s,char sep){
+    vector<string> v(1);
+    bool quoted=false;
+    for(size_t i=0;i<s.size();++i){
+        if(s[i]=='"'){
+            if(quoted && i+1<s.size() && s[i+1]=='"'){v.back().push_back('"');i++;}
+            else quoted=!quoted;
+        }else if(s[i]==sep && !quoted)v.emplace_back();
+        else if(s[i]!='\r')v.back().push_back(s[i]);
+    }
+    return v;
+}
+string tile(char tag,const Place& p){
+    auto module=GetModuleHandleW(nullptr);
+    auto r=FindResourceW(module,MAKEINTRESOURCEW(4),RT_RCDATA);
+    if(!r)return {};
+    auto data=static_cast<const BYTE*>(LockResource(LoadResource(module,r)));
+    if(!data)return {};
+    auto end=data+SizeofResource(module,r);
+    DECOMPRESSOR_HANDLE h{};
+    if(!CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF,nullptr,&h))return {};
+    string result;
+    while(end-data>=11){
+        char type=data[0];
+        double lat=(data[1]-90)*4+2,lon=(data[2]-90)*4+2;
+        uint32_t n=0,m=0;
+        memcpy(&n,data+3,4);memcpy(&m,data+7,4);data+=11;
+        if(n>size_t(end-data) || m>1024*1024 || !n)break;
+        if(type==tag && (!p.valid() || distanceMiles(p.lat,p.lon,lat,lon)<470)){
+            auto len=result.size();
+            result.resize(len+m);
+            size_t actual=0;
+            if(!Decompress(h,const_cast<BYTE*>(data),n,result.data()+len,m,&actual)||actual!=m)result.resize(len);
+        }
+        data+=n;
+    }
+    CloseDecompressor(h);return result;
+}
+const vector<vector<POINT>>& continents(){
+    static const auto paths=[]{
+        std::istringstream file(tile('e'));
+        string line;
+        vector<vector<POINT>> out;
+        while(std::getline(file,line)){
+            auto& ring=out.emplace_back();
+            for(auto& field:columns(line,'\t')){
+                POINT pt;
+                if(sscanf(field.c_str(),"%ld %ld",&pt.x,&pt.y)==2)ring.push_back(pt);
+            }
+        }
+        return out;
+    }();
+    return paths;
+}
+wstring telemetryPath(){
+    auto p=settingsPath(false);
+    return p.substr(0,p.find_last_of(L"\\/")+1)+L"HUD-sources\\";
+}
+namespace {
+bool number(const string& value,double& n){
+    char* end=nullptr;n=strtod(value.c_str(),&end);
+    return end!=value.c_str() && !*end && std::isfinite(n);
+}
+void repeater(Instrument& card,const Config& config,Contact pt,double hz,double offset,const wstring& tone,wstring mode){
+    if(!(hz>0 && hz<1e11) || !std::isfinite(offset))return;
+    unsigned band=hz>=144e6 && hz<148e6?1:hz>=420e6 && hz<450e6?2:4;
+    for(auto& c:mode)c=towupper(c);
+    unsigned flags=0;
+    if(mode.find(L"FM")!=wstring::npos)flags|=1;
+    if(mode.find(L"DMR")!=wstring::npos)flags|=2;
+    if(mode.find(L"D-STAR")!=wstring::npos||mode.find(L"DSTAR")!=wstring::npos)flags|=4;
+    if(mode.find(L"YSF")!=wstring::npos||mode.find(L"FUSION")!=wstring::npos)flags|=8;
+    if(!(config.radioBands&band) || (flags?!(flags&config.radioModes):config.radioModes!=15))return;
+    pt.fields={{L"FREQUENCY",format(L"%.4f",hz/1e6),L"MHz"},{L"OFFSET",format(L"%+.3f",offset/1e6),L"MHz"}};
+    if(!tone.empty() && tone!=L"0")pt.fields.push_back({L"TONE",tone,L"Hz"});
+    pt.fields.push_back({L"MODE",mode,L""});
+    card.nearby(config.place,std::move(pt),10,125);
+}
+}
+Series parseTelemetry(const wstring& path,Metric feed,const Config& c,Tick utc){
+    // Optional local files only. The parser never evaluates formulas or follows links.
+    std::ifstream file{std::filesystem::path(path),std::ios::binary};
+    Series out;
+    if(!file)return out;
+    file.seekg(0,std::ios::end);
+    if(file.tellg()>4*1024*1024)return out;
+    file.seekg(0);
+    string line;
+    if(!std::getline(file,line))return out;
+    if(line.substr(0,3)=="\xef\xbb\xbf")line.erase(0,3);
+    auto headers=columns(line);
+    std::map<string,size_t> lookup;
+    for(size_t i=0;i<headers.size();i++){
+        auto key=headers[i];
+        for(auto& ch:key)ch=char(tolower((unsigned char)ch));
+        lookup[key]=i;
+    }
+    while(std::getline(file,line)){
+        if(line.size()>4096)continue;
+        auto row=columns(line);
+        auto get=[&](string key){
+            auto found=lookup.find(key);
+            return found==lookup.end() || found->second>=row.size()?string{}:row[found->second];
+        };
+        auto text=[&](string key){return fromBytes(get(key));};
+        Contact pt;pt.name=text("name");pt.subtitle=text("description");
+        if(pt.name.empty())pt.name=text("callsign");
+        if(pt.name.empty())continue;
+        pt.utc=parseLaunchTime(text("utc"));
+        if(feed==Reentry){
+            if(pt.utc<=utc || pt.utc>utc+86400*60)continue;
+            pt.fields={{L"WINDOW",text("window"),L""},{L"NORAD",text("norad"),L""}};
+            pt.subtitle=utcLabel(pt.utc,true);
+            auto& v=out[feed];v.kind=Instrument::Table;
+            v.points.push_back(pt);
+            std::sort(v.points.begin(),v.points.end(),[](auto& a,auto& b){return a.utc<b.utc;});
+            if(v.points.size()>10)v.points.pop_back();
+            v.deadline=v.points[0].utc;
+            continue;
+        }
+        if(!pt.utc || pt.utc>utc+60 || utc>pt.utc+std::max<Tick>(300,channel(feed).seconds*2)){
+            if(feed!=Repeater && feed!=Broadcast && feed!=Towers)continue;
+        }
+        if(feed==Ups || feed==LocalAI || feed==TotalPlanes || feed==Health || feed==Vram){
+            Metric id=feed;
+            if(feed==Vram){
+                if(get("sensor")=="cpu")id=CpuWatts;
+                else if(get("sensor")=="gpu")id=GpuWatts;
+            }
+            auto& v=out[id];v.headline=pt.name;v.caption=pt.subtitle;v.stamp=pt.utc;
+            for(auto key:{"load","input","runtime","tokens/s","vram","watts","health","life","queue","progress"})
+                if(!get(key).empty())v.add(fromBytes(key),text(key));
+            continue;
+        }
+        if(!number(get("latitude"),pt.lat) || !number(get("longitude"),pt.lon))continue;
+        if(feed==Repeater){
+            double hz=0,shift=0;
+            if(!number(get("frequency"),hz))continue;
+            number(get("offset"),shift);
+            if(hz<100000){hz*=1e6;shift*=1e6;}
+            if(get("duplex")=="-")shift=-std::abs(shift);
+            auto tone=text("tone");if(!get("rtonefreq").empty())tone=text("rtonefreq");
+            repeater(out[feed],c,pt,hz,shift,tone,text("mode"));continue;
+        }
+        for(auto key:{"frequency","power","format","carrier","technology","speed","course","temperature","dose","status"})
+            if(!get(key).empty() && pt.fields.size()<4)pt.fields.push_back({fromBytes(key),text(key),L""});
+        out[feed].nearby(c.place,pt,10,175);
+    }
+    return out;
+}
+Series stationViews(Metric feed,const Config& c,Tick){
+    Series out;
+    if(feed==Repeater){
+        auto local=parseTelemetry(telemetryPath()+L"repeaters.csv",feed,c,utcSeconds());
+        if(!local.empty() && !local[feed].empty())return local;
+    }
+    auto read=[&](char tag,Metric id){
+        std::istringstream file(tile(tag,c.place));
+        string line;
+        while(std::getline(file,line)){
+            auto row=columns(line,'\t');
+            if(row.size()<5)continue;
+            auto val=[&](size_t i){return i<row.size()?fromBytes(row[i]):wstring();};
+            Contact pt;
+            if(!number(row[0],pt.lat)||!number(row[1],pt.lon))continue;
+            pt.name=val(2);
+            if(id==Repeater){
+                double hz=0,shift=0;
+                if(!number(row[3],hz) || !number(row[4],shift))continue;
+                pt.subtitle=val(7);repeater(out[id],c,pt,hz,shift,val(5),val(6));continue;
+            }
+            auto field=[&](const wchar_t* k,size_t i,const wchar_t* u=L""){
+                if(!val(i).empty())pt.fields.push_back({k,val(i),u});
+            };
+            if(id==Airfields){
+                pt.subtitle=val(3);field(L"ELEVATION",4,L"ft");field(L"RUNWAY",5);
+                field(L"LENGTH",6,L"ft");field(L"RADIO / MHz",7);
+            }else if(id==RadioWx){
+                pt.subtitle=val(4)+L" / "+val(6);field(L"FREQUENCY",3,L"MHz");field(L"ERP",5,L"W");
+            }else{
+                pt.subtitle=val(3)+L" / GeoNames";field(L"ELEVATION",4,L"m");
+            }
+            if(pt.fields.size()<4)pt.fields.push_back({L"BEARING",format(L"%03d",int(bearingTo(c.place,pt.lat,pt.lon)+.5)%360),L"°"});
+            out[id].nearby(c.place,std::move(pt),10,id==RadioWx?180:125);
+        }
+    };
+    if(feed==Peaks){read('p',Peaks);read('l',Lookouts);}
+    if(feed==Airfields)read('a',Airfields);
+    if(feed==RadioWx)read('w',RadioWx);
+    if(feed==Repeater)read('h',Repeater);
+    return out;
+}
+} // namespace hud

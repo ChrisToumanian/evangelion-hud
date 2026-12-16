@@ -1,4 +1,4 @@
-#include "hud.hpp"
+#include "instruments.hpp"
 #include <charconv>
 #include <string_view>
 #include <math.h>
@@ -21,7 +21,7 @@ constexpr double radians=3.14159265358979323846/180.,kmPerMile=1.609344;
 constexpr size_t maxBytes=8*1024*1024;
 using Field=std::string_view;
 struct Orbit {
-    wstring name;
+    wstring name,launch;
     unsigned id=0;
     bool knownPurpose=false;
     double epoch=0,rev=0,ecc=0,inc=0,node=0,arg=0,mean=0,drag=0;
@@ -78,7 +78,7 @@ bool parse(const std::array<Field,17>& f,Orbit& o){
         double weight=.1;
         for(size_t i=20;i+1<stamp.size();++i,weight*=.1)o.epoch+=weight*(stamp[i]-L'0');
     }
-    o.name=decode(f[0]);
+    o.name=decode(f[0]);o.launch=decode(f[1]);
     o.knownPurpose=purposeOf(o.id,o.name)!=nullptr;
     return !o.name.empty();
 }
@@ -227,6 +227,111 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
         if(!scan)return predict(place,utc,hideStarlink,hideNorad);
     }
     return sky;
+}
+
+// Pass forecasts share the same orbital elements as the satellite grid.
+// A pass is optically plausible only in twilight/darkness with the spacecraft sunlit.
+void OrbitCatalog::passes(const Place& p,Tick utc,PassData& data){
+    auto& out=data.series;
+    auto sunlit=[](Tick t,const double* r,const Observer& viewer){
+        double d=julian(double(t))-2451545.;
+        double anomaly=(357.529+.98560028*d)*radians;
+        double l=(280.459+.98564736*d+1.915*sin(anomaly)+.020*sin(2*anomaly))*radians;
+        double x=cos(l),y=sin(l)*cos(23.439*radians),z=sin(l)*sin(23.439*radians);
+        double proj=x*r[0]+y*r[1]+z*r[2];
+        double altitude=(x*viewer.ct+y*viewer.st)*viewer.cl+z*viewer.sl;
+        return altitude<sin(-6*radians) && (proj>0 || r[0]*r[0]+r[1]*r[1]+r[2]*r[2]-proj*proj>6378.*6378.);
+    };
+    struct Pass {Tick start=0,end=0;double peak=0,az=0;};
+    auto pass=[&](const Orbit& o,Tick from,int hours,bool visible){
+        Pass a;
+        for(Tick t=from;t<from+hours*3600;t+=a.start?10:30){
+            Observer viewer(p,t);
+            Satellite v;double r[3]{};
+            if(!propagate(o,t,r))break;
+            if(viewer.project(r,v) && v.elevation>=10 && (!visible || sunlit(t,r,viewer))){
+                if(!a.start){a.start=t;a.az=v.bearing;}
+                a.end=t;a.peak=std::max(a.peak,v.elevation);
+            }else if(a.start){
+                if(a.end-a.start>=30)return a;
+                a={};
+            }
+        }
+        return a;
+    };
+    auto record=[](const Pass& a,const wstring& name){
+        Contact v;v.name=name;v.utc=a.start;v.subtitle=utcLabel(a.start,true);
+        v.fields={{L"MAX ELEV",format(L"%.0f°",a.peak),L""},{L"AZIMUTH",format(L"%03d°",int(a.az+.5)%360),L""},
+                  {L"DURATION",format(L"%llu:%02llu",(a.end-a.start)/60,(a.end-a.start)%60),L""}};
+        return v;
+    };
+    Observer observer(p,utc);
+    unsigned all=0,over=0,star=0;
+    std::map<wstring,vector<const Orbit*>,std::greater<wstring>> groups;
+    for(auto& o:impl->catalog){
+        double r[3]{};
+        Satellite v;
+        if(!propagate(o,utc,r) || !observer.project(r,v))continue;
+        all++;
+        bool constellation=o.name.rfind(L"STARLINK",0)==0;
+        if(v.elevation>0){over++;if(constellation)star++;}
+        if(constellation && o.rev>15.48 && o.launch.size()>=8)
+            groups[o.launch.substr(0,8)].push_back(&o);
+        if(o.id==25544){
+            Tick start=utc;
+            for(int i=0;i<3;i++){
+                auto a=pass(o,start,i?36:144,true);
+                if(!a.start)break;
+                out[Iss].points.push_back(record(a,L"ISS / VISIBLE"));
+                start=a.end+1200;
+            }
+        }
+        struct Link {unsigned id;const wchar_t* name;const wchar_t* up;const wchar_t* down;};
+        static const Link links[]={{27607,L"SO-50",L"145.850",L"436.795"},{43017,L"AO-91",L"435.250",L"145.960"},
+            {25544,L"ISS / FM",L"145.990",L"437.800"}};
+        for(auto& link:links)if(o.id==link.id){
+            auto a=pass(o,utc,24,false);if(a.start==utc)a=pass(o,a.end+1200,24,false);
+            if(!a.start)continue;
+            auto item=record(a,link.name);
+            item.fields.resize(1);
+            item.fields.push_back({L"UP / MHz",link.up,L""});
+            item.fields.push_back({L"DOWN / MHz",link.down,L""});
+            out[HamPass].points.push_back(item);
+        }
+    }
+    if(!all)return;
+    auto& count=out[TotalSats];count.headline=std::to_wstring(over);count.caption=L"HORIZON";count.legend=utcLabel(utc);
+    count.add(L"PROPAGATED",std::to_wstring(all));count.add(L"STARLINK",std::to_wstring(star));count.add(L"OTHER",std::to_wstring(over-star));
+    int scanned=0;
+    for(const auto& [launch,list]:groups){
+        if(list.size()<4)continue;
+        if(++scanned>4)break;
+        // Require four members from one deployment to cross the same sky sector together.
+        auto cursor=utc;
+        for(int attempt=0;attempt<4 && cursor<utc+48*3600;attempt++){
+            auto a=pass(*list.front(),cursor,24,false);
+            if(!a.start || a.start>utc+48*3600)break;
+            cursor=a.end+1200;
+            if(a.start<=utc)continue;
+            unsigned nearby=0;
+            for(auto o:list){
+                auto b=pass(*o,a.start>utc+90?a.start-90:utc,1,false);
+                if(b.start && b.start<=a.start+90 && std::abs(std::remainder(b.az-a.az,360.))<20)nearby++;
+            }
+            if(nearby<4)continue;
+            auto item=record(a,launch);
+            item.fields.back()={L"GROUP",std::to_wstring(nearby),L"SAT"};
+            out[TrainsSky].points.push_back(item);
+            break;
+        }
+    }
+    for(auto id:{Iss,HamPass,TrainsSky}){
+        auto& card=out[id];card.kind=Instrument::Table;
+        std::sort(card.points.begin(),card.points.end(),[](auto& a,auto& b){return a.utc<b.utc;});
+        if(!card.points.empty()){
+            card.deadline=card.points.front().utc;card.caption=L"NEXT PASS";card.legend=L"UTC";
+        }
+    }
 }
 
 SatelliteSky OrbitCatalog::poll(const Place& place,const wstring& path,bool hideStarlink,bool hideNorad){

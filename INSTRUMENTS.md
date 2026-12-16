@@ -1,0 +1,122 @@
+# Instrument guide
+
+Version 1.1.0 adds 67 selectable readings. They use the same transparent layout as the original HUD. The clock, date and uptime stay on the footer. Provider names, station identifiers and reports retain their original spelling.
+
+![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
+
+## Try a reading
+
+1. Right-click the tray icon and open **Settings → Readings**.
+2. Jump to one of the ten categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
+3. Choose **Auto** for the complete rotation or narrow it with **System**, **Orbital**, **Regional** or **Environment**. This preserves the individual switches. Showing a reading outside the current mode returns to Auto.
+4. Use **Location** to change the city shared by the location-based displays. The footer always follows the computer clock. A **Z** suffix means UTC. Times marked **PT** are Pacific time.
+5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
+
+![The additional instrument switches in Settings](docs/instrument-settings.png)
+
+**Event priority** can bring a significant nearby earthquake, nearby lightning, a severe weather alert, solar activity, an approaching visible ISS pass or a very close aircraft into view. Confirmed launch countdowns take precedence on the launch strip. With priority on, music and thermal readings can also move forward. **Hold layout** and a manual selection take precedence over automatic focus changes. Optional **Sound effects** start off. **Time and place → Event history** shows the last 36 session events in UTC. The log stays in memory.
+
+These are informational displays. Network delays, outages, model errors and incomplete regional coverage can leave gaps. Use official alerts for emergencies and approved navigation information for flight and marine operations.
+
+## Where the readings come from
+
+Refresh times are nominal while the HUD is active. Switching between cached contacts, playing radar frames and updating countdowns do not issue new requests. Location changes invalidate local results. Multiple readings can share a request. Network polling uses two background slots for the new instruments. A failed refresh can leave the last usable sample on screen for up to two refresh periods. Expired severe alerts and lightning reports are removed.
+
+### Radio
+
+| Reading | Data and coverage | Refresh |
+| --- | --- | --- |
+| HAM repeaters | [HearHam](https://hearham.com/) callsigns, frequency, offset, tone and mode. Filter FM, DMR, D-STAR or Fusion and 2 m, 70 cm or other bands. Local CSV can replace the catalog. | Offline, reread daily |
+| AM / FM radio | US [FM](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_FM_TransTowers/FeatureServer/0) and [AM](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_AM_Transmission_Towers/FeatureServer/0) infrastructure records. Station, frequency, city, class and service. Format and transmitter power are supported with local data. | Daily |
+| Weather radio | [NOAA Weather Radio](https://www.weather.gov/nwr/) US transmitter locations, frequency and rated power where listed. | Offline |
+| HF propagation | [N0NBH / HamQSL](https://www.hamqsl.com/solar.html) day and night band estimates, solar flux, K index and X-rays. | 30 min |
+| APRS traffic | Local CSV or an opt-in [APRS-IS](https://www.aprs-is.net/Connecting.aspx) receive-only sample from the [Tier 2 network](https://aprs2.net/). Moving and weather stations where packets include telemetry. | 5 min |
+| Airports | [OurAirports](https://ourairports.com/data/) facility identifier, elevation, longest open runway and a selected radio frequency where recorded. | Offline |
+| Cell towers | [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0). Historical licensee, structure and height. This cannot identify your active cell or verify current carrier technology. Local CSV can supply those labels. | Daily |
+| Amateur passes | [CelesTrak](https://celestrak.org/) orbital elements and [AMSAT](https://www.amsat.org/) frequency references for SO-50, AO-91 and ISS FM. Frequencies are reference values. Service availability varies. | Local prediction every 30 min |
+
+### Space
+
+| Reading | Data and coverage | Refresh |
+| --- | --- | --- |
+| Solar activity | [NOAA SWPC](https://services.swpc.noaa.gov/) Kp, solar wind, proton density, Bz, F10.7 radio flux, G/R/S scales and a logarithmic GOES X-ray history. An X-class reading or a level 3 or greater event can trigger priority. | 15 min |
+| ISS visibility | [CelesTrak](https://celestrak.org/) and [SGP4](https://github.com/aholinch/sgp4). Up to six days ahead, limited by element age. Requires at least 10° elevation, a sunlit spacecraft and a Sun at least 6° below the observer’s horizon. Cloud cover and obstructions can prevent observation. | Local prediction every 30 min |
+| Moon, Sun, planets | [Astronomy Engine](https://github.com/cosinekitty/astronomy) phase, illumination, distance, rise and set, civil twilight and positions above the horizon. Moon shading is schematic. | Local every 5 min |
+| Asteroids | [NASA JPL Close Approach Data](https://ssd-api.jpl.nasa.gov/doc/cad.html) upcoming encounters within 0.1 AU, relative speed and lunar distances. An estimated diameter uses absolute magnitude and an assumed albedo of 0.14 when measured size is absent. | 6 h |
+| Meteor showers | Approximate peak solar longitudes and radiant positions for nine major showers using [IMO](https://www.imo.net/) calendar conventions and Astronomy Engine. The times are estimates. | Local every 5 min |
+| Starlink trains | A candidate requires at least four low-orbit satellites from a shared launch passing a similar sky sector within 90 seconds. This is a geometric estimate and makes no claim about brightness. The separate Satellite grid filter only affects that grid. | Local every 30 min |
+| Day and night | Local solar terminator over [Natural Earth](https://www.naturalearthdata.com/) land outlines. | Local every 5 min |
+| Reentries | [SIS](https://sicto.si/api/sis-reentry.php?a=list) modeled early, middle and late windows for a limited monitored set. The displayed epoch identifies the observation age. Local CSV accepts additional objects including rocket bodies. The estimates can shift substantially. | 6 h |
+| Voyager | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) Earth distance, one-way light time and Earth-relative radial speed for each spacecraft. | Daily |
+
+The existing satellite cache supplies the orbital readings. Running a countdown never downloads new orbital elements on each tick. A pass that cannot be estimated is skipped.
+
+### Environment
+
+| Reading | Data and coverage | Refresh |
+| --- | --- | --- |
+| Earthquakes | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) events over the last 24 hours within 250 miles. Ring size follows magnitude. M4.5 or higher within 100 miles can trigger priority for 15 minutes. | 5 min |
+| Fire hotspots | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) NOAA-20 VIIRS thermal anomalies over 24 hours. Industrial activity and other heat sources can appear. The US subset saves bandwidth. The global response has a 16 MiB limit. | Hourly |
+| Lightning | [WxAlerts](https://api.wxalerts.org/) GOES GLM optical flashes in the previous 30 minutes in covered parts of the Americas. Flashes can occur within clouds. Reports within 10 miles can trigger priority. | 5 min |
+| Air quality | [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) and [CAMS](https://atmosphere.copernicus.eu/) modeled US AQI, PM₂.₅, PM₁₀, ozone and CO. Where available, an overhead [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) smoke polygon via [WildfireData](https://wildfiredata.dev/) is dated separately. | Hourly |
+| Weather radar | [RainViewer](https://www.rainviewer.com/api.html) up to four recent radar frames where covered. The timestamp follows the current frame. The map projection is approximate. | 15 min |
+| Volcanoes | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/) monitored US volcanoes at elevated alert levels. | Hourly |
+| Ocean buoys | [NOAA NDBC](https://www.ndbc.noaa.gov/) latest nearby marine observations including water temperature, waves, period and wind. When available the closest wave buoy uses a separate spectral swell report. | Hourly |
+| Tides | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/) next high and low and a 48-hour predicted curve in feet relative to MLLW. Uses the nearest supported gauge within 120 miles. | 6 h |
+| Weather alerts | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) active alerts at the selected point. Severe and extreme reports receive priority. | 10 min |
+| Radiation | [German BfS](https://odlinfo.bfs.de/) monitoring stations reporting ambient gamma dose rates in µSv/h. Other networks can supply CSV. | Hourly |
+
+### Global and local
+
+| Reading | Data and coverage | Refresh |
+| --- | --- | --- |
+| Quake count, World flights, Above horizon | USGS 24-hour histogram, [adsb.lol](https://www.adsb.lol/live) tracked aircraft and ground count, and CelesTrak satellites above the local horizon. Aircraft totals depend on receiver coverage and the provider’s public statistics page. | 5, 15 and 30 min |
+| Internet outages | [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) country-level disruption signals overlapping the last day. Markers use country centers. A signal may affect only part of a country. | 30 min |
+| Subsea cables | [TeleGeography Submarine Cable Map](https://www.submarinecablemap.com/) simplified route geometry for personal review. Distances use sampled route points. Cable data stays in memory. Check provider terms before distribution. | Daily |
+| Grid load, Renewables | [California ISO](https://www.caiso.com/todays-outlook) demand and generation, with solar, wind and nuclear detail. The renewable fraction uses solar, wind, geothermal, biomass, biogas and small hydro divided by reported generation excluding imports and batteries. Always labeled CAISO. | 15 min |
+| Reservoirs | [California DWR / CDEC](https://cdec.water.ca.gov/) storage in thousands of acre-feet and percentage of capacity. | 6 h |
+| Passenger trains | [Amtraker](https://amtraker.com/) active US passenger services with route, speed, heading and destination. | 5 min |
+| Highway traffic | [California Highway Patrol](https://media.chp.ca.gov/) reported highway incidents, construction and traffic notices. This feed does not measure travel speeds on every road. | 10 min |
+| Mountain peaks, Fire lookouts | [GeoNames](https://www.geonames.org/) US peaks and named lookout sites, elevations and bearings. Sites may be historical. | Offline |
+| Snowpack, Air pressure | [Open-Meteo](https://open-meteo.com/en/docs) modeled snow depth, snowfall and sea-level pressure trends over the last day. | Hourly |
+| Weather stations, Airport weather | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) station locations and METAR reports with flight category, visibility, temperature and wind where supplied. | 30 min |
+
+### Time and place
+
+UTC clock, Julian date, GPS week, local mean sidereal time, Maidenhead grid, WGS84 coordinates, antipode and world clocks run locally. Windows supplies time-zone rules. GPS time uses a built-in leap-second table through 2017. Magnetic declination uses [WMM 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) at sea level through 2029. Event history lasts for this session only.
+
+### Hardware
+
+- **GPU memory and power** use NVIDIA NVML where present, with Windows DXGI and PDH for dedicated memory on other supported adapters. NVML reports the first adapter. Windows may aggregate adapters.
+- **CPU power** looks for measured package watts from [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) or [Open Hardware Monitor](https://openhardwaremonitor.org/) WMI sensors. GPU power can also use these providers. The HUD installs no driver. Unsupported power readings stay hidden.
+- **Disk activity** shows combined physical read and write rates. **Drive health** uses Windows Storage health and drive wear counters where exposed. Only a reported wear value produces a remaining-life estimate. **Battery health** compares full charge and design capacity. Disk and battery health refresh hourly.
+- **Connectivity** tracks Windows internet status and the duration of observed interruptions. **Network latency** sends one ICMP echo to 1.1.1.1 every 15 seconds and tracks loss and jitter. A blocked probe can time out while internet access still works.
+- **Top processes** ranks accessible executable names by CPU and working set every five seconds. **Audio spectrum** samples a short window of the default playback device while shown and computes a 2,048-point FFT. It never uses the microphone or writes audio to disk.
+- **Local inference** checks only loopback every 10 seconds. It reads [Ollama](https://docs.ollama.com/api/ps) loaded model and VRAM on port 11434, [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) queue count on 8188 and [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) token rate on 8080 when metrics are enabled. A loaded model can be idle. No prompts are requested. Other tools can export a CSV.
+- **UPS telemetry** checks the Windows UPS provider and the first local [Network UPS Tools](https://networkupstools.org/) device on 127.0.0.1 port 3493 once per minute. Load, input voltage, battery charge and runtime depend on device support.
+
+## Privacy and optional inputs
+
+Latency probes, process names, audio spectrum, local inference, APRS, UPS and battery health start off. Enable them individually. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
+
+Create a folder named `HUD-sources` beside the EXE to supply your own data. Files are UTF-8 CSV with headers, comma separators and a 4 MiB limit per file. Use decimal degrees and UTC ISO timestamps such as `2026-12-16T15:14:00Z`. Use current timestamps for live inputs. The HUD rejects stale rows and rows too far in the future. Replace the file atomically if another program writes it. Only the first four optional fields are displayed.
+
+| File | Columns |
+| --- | --- |
+| `repeaters.csv` | `callsign,latitude,longitude,frequency,offset,tone,mode` in MHz, or Hz for both frequency and offset. Signed offsets are supported. |
+| `broadcast.csv` | `name,latitude,longitude,frequency,power,format` |
+| `towers.csv` | `name,latitude,longitude,carrier,technology` |
+| `aprs.csv` | `utc,callsign,latitude,longitude,description,speed,course,temperature` |
+| `radiation.csv` | `utc,name,latitude,longitude,dose,status` |
+| `reentry.csv` | `utc,name,window,norad` with the future event time within 60 days |
+| `aircraft.csv` | `utc,name,description` with the total as the name |
+| `power.csv` | `utc,name,sensor,watts` with sensor `cpu` or `gpu` |
+| `health.csv` | `utc,name,health,life` |
+| `ups.csv` | `utc,name,load,input,runtime` |
+| `ai.csv` | `utc,name,tokens/s,vram,queue,progress` |
+
+The three static location files need no timestamp. A valid file replaces the matching native feed. Include units in optional text fields. Refresh live files regularly. The maximum sample age is twice the refresh interval or five minutes, whichever is longer. Reentries use their own future window.
+
+For an optional receive-only APRS-IS connection, enable **APRS traffic** and put your own unique amateur callsign and SSID on the first line of `HUD-sources/aprs-call.txt`. Without that file the HUD uses local data only. A fresh `aprs.csv` takes precedence. The optional connection sends the identifier and a 150 km filter around coordinates rounded to one decimal place in **cleartext** to a regional Tier 2 server on port 14580, with passcode −1. It samples for up to 12 seconds per refresh, accepts uncompressed position reports and transmits no beacons. This is a sample of recent packets and may miss many stations.
+
+See [embedded sources](third_party/stations/README.md) for station snapshot dates, attribution and build instructions. The runtime also includes [Astronomy Engine](third_party/astronomy/LICENSE) by Don Cross.

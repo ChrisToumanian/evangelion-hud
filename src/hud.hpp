@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <bitset>
+#include <map>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -27,8 +29,89 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
     return buf;
 }
 
-enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count };
-constexpr unsigned bit(Metric m) { return 1u << m; }
+enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
+constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
+constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
+enum Mode {AllMode, SystemMode, OrbitMode, RegionMode, EnvironmentMode};
+enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,GroupCount};
+inline constexpr const wchar_t* groups[]{L"Radio",L"Space",L"Environment",L"Hardware",L"Global",L"Local",L"Time and place"};
+inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Orbital",L"Regional",L"Environment"};
+struct Channel {Metric id;const wchar_t* name; Metric feed; Group group;const wchar_t* source;unsigned seconds;};
+inline constexpr Channel channels[]{
+    {Repeater,L"HAM repeaters",Repeater,RadioGroup,L"HearHam + CSV",86400},
+    {Broadcast,L"AM / FM radio",Broadcast,RadioGroup,L"FCC / HIFLD USA",86400},
+    {RadioWx,L"Weather radio",RadioWx,RadioGroup,L"NOAA NWR USA",86400},
+    {HF,L"HF propagation",HF,RadioGroup,L"N0NBH • HamQSL",1800},
+    {Aprs,L"APRS traffic",Aprs,RadioGroup,L"APRS-IS / CSV",300},
+    {Airfields,L"Airports",Airfields,RadioGroup,L"OurAirports",86400},
+    {Towers,L"Cell towers",Towers,RadioGroup,L"HIFLD USA",86400},
+    {HamPass,L"Amateur passes",Iss,RadioGroup,L"CelesTrak / AMSAT",1800},
+    {SpaceWx,L"Solar activity",SpaceWx,SpaceGroup,L"NOAA SWPC",900},
+    {Quakes,L"Earthquakes",Quakes,EarthGroup,L"USGS • 24H",300},
+    {Fires,L"Fire hotspots",Fires,EarthGroup,L"NASA FIRMS",3600},
+    {Lightning,L"Lightning",Lightning,EarthGroup,L"WxAlerts • GLM",300},
+    {AirQuality,L"Air quality",AirQuality,EarthGroup,L"CAMS / Open-Meteo",3600},
+    {Radar,L"Weather radar",Radar,EarthGroup,L"RainViewer",900},
+    {Volcano,L"Volcanoes",Volcano,EarthGroup,L"USGS HANS",3600},
+    {Ocean,L"Ocean buoys",Ocean,EarthGroup,L"NOAA NDBC",3600},
+    {Tides,L"Tides",Tides,EarthGroup,L"NOAA CO-OPS",21600},
+    {Alerts,L"Weather alerts",Alerts,EarthGroup,L"NWS USA",600},
+    {Radiation,L"Radiation",Radiation,EarthGroup,L"BfS Germany / CSV",3600},
+    {Iss,L"ISS visibility",Iss,SpaceGroup,L"CelesTrak / SGP4",1800},
+    {Moon,L"Moon",Moon,SpaceGroup,L"Astronomy Engine",300},
+    {Sun,L"Sun",Moon,SpaceGroup,L"Astronomy Engine",300},
+    {Planets,L"Planets",Moon,SpaceGroup,L"Astronomy Engine",300},
+    {Asteroids,L"Asteroids",Asteroids,SpaceGroup,L"NASA JPL CAD",21600},
+    {Meteors,L"Meteor showers",Moon,SpaceGroup,L"IMO • estimate",300},
+    {TrainsSky,L"Starlink trains",Iss,SpaceGroup,L"CelesTrak / SGP4",1800},
+    {Daylight,L"Day and night",Moon,SpaceGroup,L"Natural Earth",300},
+    {Reentry,L"Reentries",Reentry,SpaceGroup,L"SIS / CSV",21600},
+    {Voyager,L"Voyager",Voyager,SpaceGroup,L"NASA JPL Horizons",86400},
+    {Vram,L"GPU memory",Vram,HardwareGroup,L"Windows / NVML",2},
+    {GpuWatts,L"GPU power",Vram,HardwareGroup,L"NVML / WMI",2},
+    {CpuWatts,L"CPU power",Vram,HardwareGroup,L"Hardware Monitor",2},
+    {DiskIO,L"Disk activity",Vram,HardwareGroup,L"Windows PDH",2},
+    {Health,L"Drive health",Health,HardwareGroup,L"Windows storage",3600},
+    {Latency,L"Network latency",Latency,HardwareGroup,L"ICMP • 1.1.1.1",15},
+    {Connectivity,L"Connectivity",Vram,HardwareGroup,L"Windows NLM",2},
+    {TopApps,L"Top processes",TopApps,HardwareGroup,L"Windows",5},
+    {Spectrum,L"Audio spectrum",Spectrum,HardwareGroup,L"WASAPI • FFT",1},
+    {BatteryLife,L"Battery health",Health,HardwareGroup,L"Windows battery",3600},
+    {LocalAI,L"Local inference",LocalAI,HardwareGroup,L"Ollama / ComfyUI",10},
+    {Ups,L"UPS telemetry",Ups,HardwareGroup,L"NUT / Windows",60},
+    {TotalQuakes,L"Quake count",Quakes,GlobalGroup,L"USGS • 24H",300},
+    {TotalPlanes,L"World flights",TotalPlanes,GlobalGroup,L"adsb.lol",900},
+    {TotalSats,L"Above horizon",Iss,GlobalGroup,L"CelesTrak",1800},
+    {Outages,L"Internet outages",Outages,GlobalGroup,L"IODA",1800},
+    {Cables,L"Subsea cables",Cables,GlobalGroup,L"TeleGeography",86400},
+    {PowerGrid,L"Grid load",PowerGrid,GlobalGroup,L"California ISO",900},
+    {Renewables,L"Renewables",PowerGrid,GlobalGroup,L"California ISO",900},
+    {Water,L"Reservoirs",Water,GlobalGroup,L"California DWR",21600},
+    {Rail,L"Passenger trains",Rail,LocalGroup,L"Amtraker • USA",300},
+    {Road,L"Highway traffic",Road,LocalGroup,L"CHP USA",600},
+    {Peaks,L"Mountain peaks",Peaks,LocalGroup,L"GeoNames USA",86400},
+    {Lookouts,L"Fire lookouts",Peaks,LocalGroup,L"GeoNames USA",86400},
+    {Snow,L"Snowpack",Snow,LocalGroup,L"Open-Meteo",3600},
+    {Pressure,L"Air pressure",Snow,LocalGroup,L"Open-Meteo",3600},
+    {Stations,L"Weather stations",Metar,LocalGroup,L"NOAA AWC",1800},
+    {Metar,L"Airport weather",Metar,LocalGroup,L"NOAA METAR",1800},
+    {Zulu,L"UTC clock",Zulu,TimeGroup,L"UTC",1},
+    {Julian,L"Julian date",Zulu,TimeGroup,L"UTC",1},
+    {GpsWeek,L"GPS week",Zulu,TimeGroup,L"GPS",1},
+    {Sidereal,L"Sidereal time",Zulu,TimeGroup,L"LST",1},
+    {Locator,L"Grid locator",Zulu,TimeGroup,L"Maidenhead",1},
+    {Declination,L"Magnetic north",Zulu,TimeGroup,L"WMM 2025",1},
+    {Position,L"Coordinates",Zulu,TimeGroup,L"WGS84",1},
+    {Antipode,L"Antipode",Zulu,TimeGroup,L"Great circle",1},
+    {WorldTime,L"World clocks",Zulu,TimeGroup,L"Windows zones",1},
+    {EventLog,L"Event history",EventLog,TimeGroup,L"UTC",1},
+};
+static_assert(std::size(channels)==EndMetric-Count-1);
+constexpr const Channel& channel(Metric id){return channels[int(id)-Count-1];}
+using Channels=std::bitset<EndMetric>;
+Channels defaultChannels();
+bool inMode(Mode mode,Metric id);
 constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
 constexpr COLORREF orange = RGB(255,135,28);
 constexpr int scales[]{75,90,100,110,125,130,150,175,200};
@@ -68,6 +151,11 @@ struct Config {
     const wchar_t* tr(const wchar_t* key) const;
     wstring tr(const wstring& key) const {return tr(key.c_str());}
     unsigned mask=defaults;
+    Channels enabled=defaultChannels();
+    Mode mode=AllMode;
+    bool tones=false,priority=true;
+    unsigned radioModes=15,radioBands=7;
+    Config active() const;
     COLORREF color=orange;
     int brightness=100, corner=0, scale=defaultScale, margin=20;
     int columns=1, rows=1;
@@ -84,7 +172,7 @@ struct Config {
     bool marineMap=true,hideStationary=false;
     bool publicIp=true;
     bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
-    bool on(Metric m) const { return (mask & bit(m))!=0; }
+    bool on(Metric m) const { return extra(m)?enabled[m]:(mask & bit(m))!=0; }
     bool wantsWeather() const { return on(Weather)||on(Weekly); }
     int degrees(double x) const {return int(std::round(fahrenheit?x*1.8+32:x));}
     const wchar_t* temperatureUnit() const {return fahrenheit?L"°F":L"°C";}
@@ -224,6 +312,7 @@ public:
     ~OrbitCatalog();
     size_t load(const std::string& csv);
     SatelliteSky predict(const Place& place,Tick utc,bool hideStarlink=false,bool hideNorad=false);
+    void passes(const Place&,Tick,struct PassData&);
     SatelliteSky poll(const Place& place,const wstring& cachePath,bool hideStarlink=false,bool hideNorad=false);
 };
 
@@ -337,7 +426,34 @@ struct PublicAddress {
     bool select(const AdapterInfo& adapter,Tick now);
     void accept(wstring value,Tick now);
 };
+struct FieldValue {wstring title,value,unit;};
+struct Contact {
+    wstring name,subtitle;
+    vector<FieldValue> fields;
+    double miles=0,bearing=0,lat=0,lon=0,strength=0;
+    Tick utc=0;
+};
+struct Instrument {
+    enum Kind {Numeric,Chart,Map,Sky,Lunar,Solar,World,Table,Equalizer,Precipitation} kind=Numeric;
+    wstring headline,unit,caption,legend;
+    vector<FieldValue> fields;
+    vector<Contact> points;
+    vector<double> trace,second;
+    vector<vector<uint32_t>> frames;
+    vector<vector<POINT>> paths;
+    vector<Tick> times;
+    double phase=0,angle=0,range=0;
+    Tick stamp=0,deadline=0,alertUntil=0;
+    wstring event;
+    bool warning=false,offline=false;
+    void add(wstring key,wstring value,wstring unit=L"");
+    void nearby(const Place& p,Contact entry,size_t limit=10,double range=100);
+    size_t pick(Tick utc) const;
+    bool empty() const {return headline.empty() && points.empty() && fields.empty() && frames.empty();}
+};
+using Series=std::map<Metric,Instrument>;
 struct Sample : std::array<Reading,Count> {
+    vector<Metric> extraViews;
     AdapterInfo adapter;
     Cooling cooling;
     Song song;
@@ -394,7 +510,8 @@ Grid fitGrid(const Screen& screen,const Config& config);
 struct Panel {
     Metric focus=Count, meter=Count, graph=Count;
     vector<Metric> side;
-    struct Detail {wstring title,value,unit;};
+    using Detail=FieldValue;
+    Metric auxiliary=Count;
     vector<Detail> details;
     int sideCount() const {return int(side.size()+details.size());}
     bool flip=false, bands=false, launch=false, music=false, cooling=false, network=false;
@@ -410,7 +527,7 @@ struct Panel {
     float sideLeft() const {return shift+(flip?left()+instrument+gap:left());}
     float sideWidth() const {return right()-left()-instrument-gap;}
     float split() const {return flip?sideLeft()-gap/2:mainLeft()-gap/2;}
-    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music && !cooling && !network;}
+    bool empty() const {return focus==Count && meter==Count && graph==Count && side.empty() && !launch && !music && !cooling && !network && auxiliary==Count;}
 };
 struct Layout : Panel {
     vector<Metric> queue;
@@ -440,6 +557,9 @@ struct Layout : Panel {
 };
 struct Model {
     Sample sample;
+    Series instruments;
+    Tick viewUtc=0;
+    Metric auxiliary=Count;
     LaunchStrip strip;
     bool showSong=false,showCooling=false,showNetwork=false;
     size_t coolingStep=0;
@@ -477,6 +597,7 @@ struct MapLayer {
 };
 struct Surface {
     MapLayer airMap,satMap,seaMap;
+    std::map<Metric,MapLayer> regionalMaps;
     struct Part { unsigned delayMs; RECT area; bool moving=false; };
     // Keep lightweight identities, independent of live values and artwork.
     struct Slot {
@@ -521,7 +642,7 @@ RECT anchor(RECT work,int width,int height,int corner,int margin);
 inline RECT anchor(RECT work,int size,int corner,int margin){return anchor(work,size,size,corner,margin);}
 vector<Screen> screens();
 
-constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21;
+constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21, previewMsg=WM_APP+24;
 struct PlaceSearch {
     wstring query,notice;
     vector<Place> results;
@@ -541,7 +662,13 @@ struct Settings {
     wstring status,launchStatus,aircraftStatus,satelliteStatus,marineStatus;
     SYSTEMTIME forecastTime{};
     PlaceSearch lookup;
-    int tab=0, dpi=96;
+    int tab=0,dpi=96;
+    HWND readingList=nullptr;
+    vector<int> categoryOffsets;
+    int readingScroll=0,activeCategory=0,wheelDelta=0;
+    void scrollReadings(int position);
+    void buildReadings(int top,int bottom);
+    std::array<wstring,EndMetric> reports;
     HFONT ui=nullptr, heading=nullptr;
     HBRUSH background=nullptr, input=nullptr;
     vector<Screen> displays;

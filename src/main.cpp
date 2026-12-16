@@ -1,4 +1,4 @@
-#include "hud.hpp"
+#include "instruments.hpp"
 #include "desktop.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
@@ -77,6 +77,7 @@ struct App {
     bool layerFailed=false;
     Tick probeAt=0;
     Model model;
+    Instruments board;
     Worker worker;
     Surface screen;
     // Keep per-city deadlines when a user switches back and forth. Only the
@@ -190,7 +191,7 @@ struct App {
             if(model.layout.grid.columns==grid.columns && model.layout.grid.rows==grid.rows)
                 grid.stacks=model.layout.grid.stacks;
             model.layout.grid=grid;
-            model.arrange(config);
+            model.arrange(config.active());
             auto dest=anchor(a,grid.width(),grid.height(),config.corner,MulDiv(config.margin,target.dpi,96));
             position={dest.left,dest.top};
             POINT origin=position;
@@ -359,17 +360,30 @@ struct App {
         }
         adapter.publicIp=publicAddress.address;
     }
+    void preview(Metric id){
+        if(!extra(id)||!config.on(id))return;
+        if(hidden)showHud();
+        if(!inMode(config.mode,id)){
+            config.mode=AllMode;
+            dirty=true;SetTimer(host,SaveSoon,400,nullptr);
+            if(settings.window)settings.build();
+        }
+        board.show(model,id,GetTickCount64());
+        update();
+    }
     void update(bool record=false,bool next=false){
         if(hidden&&!settings.window)return;
         auto now=GetTickCount64();
         auto current=worker.latest();
-        updateAddress(current.adapter,now);
+        auto active=config.active();
+        board.update(model,active,settings,now,orbitPath);
+        if(active.on(Adapter))updateAddress(current.adapter,now);
         bool stagger=record && lastSample && now-lastSample>=800 && now-lastSample<2000;
         if(record){
             if(now-lastSample>5000)for(auto& history:model.history)history.clear();
             lastSample=now;
         }
-        if(config.wantsWeather()){
+        if(active.wantsWeather()){
             auto& cache=weatherFor(config.place);
             applyWeather(current,cache.data,config,utcSeconds());
             current.weatherUnavailable=cache.failed() && !forecastTask.valid();
@@ -377,11 +391,11 @@ struct App {
         bool bands=model.layout.bands;
         auto oldRow=model.firstRow;
         bool wasInfo=model.layout.shows(SystemInfo);
-        bool move=model.update(config,std::move(current),now,record,next);
+        bool move=model.update(active,std::move(current),now,record,next);
         bool roll=wasInfo && model.layout.shows(SystemInfo) && oldRow!=model.firstRow;
         // Extra cells have space for launch, music and history simultaneously.
         const bool expanded=model.layout.grid.capacity()>1;
-        auto strip=tracker.display(config,now,utcSeconds(),!expanded && model.layout.graph!=Count,
+        auto strip=tracker.display(active,now,utcSeconds(),!expanded && model.layout.graph!=Count,
                                    model.layout.held,!expanded && model.sample.song.available(),
                                    !expanded && model.sample.cooling.available(),
                                    !expanded && model.sample.adapter.available());
@@ -396,7 +410,7 @@ struct App {
         model.showSong=music;
         bool scroll=!expanded && changed && bands==model.layout.bands && !strip.urgent && !model.strip.urgent;
         model.strip=std::move(strip);
-        if(expanded && changed)model.arrange(config);
+        if(expanded && changed)model.arrange(active);
         if(config.launches){
             wstring message;
             if(launchTask.valid())message=config.tr(L"Checking the launch schedule…");
@@ -406,6 +420,7 @@ struct App {
                                 unsigned(tracker.nearby),config.tr(tracker.stale(now)?L"Cached schedule":L"Schedule up to date"));
             if(settings.launchStatus!=message){settings.launchStatus=message;settings.sync();}
         }
+        board.transitions(model,active,now);
         draw(move||changed,stagger,scroll,roll);
     }
     template<typename T> static bool ready(std::future<T>& task){
@@ -434,7 +449,8 @@ struct App {
         auto& air=model.air;
         air.select(config.place);
         if(ready(aircraftTask))air.accept(aircraftTask.get(),aircraftRequest,now);
-        bool visible=config.on(Aircraft)&&!hidden&&model.layout.shows(Aircraft);
+        const auto active=config.active();
+        bool visible=active.on(Aircraft)&&!hidden&&model.layout.shows(Aircraft);
         if(!aircraftTask.valid() && air.due(now,visible)){
             aircraftRequest=air.center;
             aircraftTask=std::async(std::launch::async,fetchAircraft,aircraftRequest);
@@ -451,7 +467,7 @@ struct App {
         sea.select(config.place,config.hideStationary);
         if(ready(marineTask))sea.accept(marineTask.get(),marineRequest,now);
         if(config.on(Marine)){
-            const bool showing=!hidden && model.layout.shows(Marine);
+            const bool showing=active.on(Marine) && !hidden && model.layout.shows(Marine);
             if(!marineTask.valid() && sea.due(now,showing)){
                 marineRequest=sea.center;
                 marineTask=std::async(std::launch::async,fetchMarine,marineRequest);
@@ -467,9 +483,11 @@ struct App {
         const auto utc=utcSeconds();
         sat.select(config.place,config.hideStarlink,config.hideNorad);
         if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
-        if(config.on(Satellites)){
+        const bool passData=active.on(Iss)||active.on(HamPass)||active.on(TrainsSky)||active.on(TotalSats);
+        if(active.on(Satellites)||passData){
             const bool showing=!hidden && model.layout.shows(Satellites);
-            if(showing && !satelliteTask.valid() && (utc>=sat.nextAt || utc<sat.sky.computed)){
+            const bool catalogDue=passData && !hidden && (!sat.sky.computed || utc>=sat.sky.computed+1800);
+            if((showing||catalogDue) && !satelliteTask.valid() && (utc>=sat.nextAt || utc<sat.sky.computed)){
                 satelliteTask=std::async(std::launch::async,&OrbitCatalog::poll,&orbitCatalog,config.place,orbitPath,config.hideStarlink,config.hideNorad);
             }
             auto status=sat.status(utc);
@@ -478,7 +496,7 @@ struct App {
             if(settings.satelliteStatus!=message){settings.satelliteStatus=message;settings.sync();}
         }
         if(ready(launchTask))tracker.accept(launchTask.get(),now);
-        if(config.launches && !launchTask.valid() && now>=tracker.refreshAt && (!hidden||settings.window)){
+        if(active.launches && !launchTask.valid() && now>=tracker.refreshAt && (!hidden||settings.window)){
             tracker.refreshAt=now+LaunchTracker::hour;
             launchTask=std::async(std::launch::async,fetchLaunches,false);
         }
@@ -491,7 +509,7 @@ struct App {
             if(requested.lat==config.place.lat && requested.lon==config.place.lon)
                 cache.save(weatherPath,requested);
         }
-        if(!config.wantsWeather())return;
+        if(!active.wantsWeather())return;
         auto& cache=weatherFor(config.place);
         if(!forecastTask.valid() && cache.due(utc) && (!hidden||settings.window)){
             requested=config.place;
@@ -513,7 +531,7 @@ struct App {
         if(config.on(Marine) && (!(activeMask&bit(Marine)) || model.marine.hideStationary!=config.hideStationary))
             model.showMarine(GetTickCount64());
         web(true);place();update();
-        if(!hidden&&(activeMask!=config.mask || activeMusic!=config.nowPlaying))worker.request(config,displayId);
+        if(!hidden&&(activeMask!=config.mask || activeMusic!=config.nowPlaying))worker.request(config.active(),displayId);
         activeMask=config.mask;activeMusic=config.nowPlaying;
     }
     void showHud(){
@@ -521,13 +539,25 @@ struct App {
         place();
         model.layout.settle(GetTickCount64());
         update();
-        worker.request(config,displayId);
+        worker.request(config.active(),displayId);
     }
     void menu(){
         HMENU m=CreatePopupMenu(),corner=CreatePopupMenu();
         for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,config.tr(corners[i]));
         AppendMenuW(m,MF_STRING,SettingsItem,config.tr(L"&Settings…"));
         SetMenuDefaultItem(m,SettingsItem,FALSE);
+        auto operating=CreatePopupMenu();
+        for(unsigned i=0;i<std::size(modes);++i)
+            AppendMenuW(operating,MF_STRING|(config.mode==i?MF_CHECKED:0),40+i,config.tr(modes[i]));
+        AppendMenuW(m,MF_POPUP,UINT_PTR(operating),config.tr(L"Operating mode"));
+        auto extraMenu=CreatePopupMenu();
+        for(int i=0;i<GroupCount;i++){
+            auto section=CreatePopupMenu();
+            for(auto& ch:channels)if(ch.group==i)
+                AppendMenuW(section,MF_STRING|(config.on(ch.id)?0:MF_GRAYED)|(model.layout.shows(ch.id)?MF_CHECKED:0),100+ch.id,config.tr(ch.name));
+            AppendMenuW(extraMenu,MF_POPUP,UINT_PTR(section),config.tr(groups[i]));
+        }
+        AppendMenuW(m,MF_POPUP,UINT_PTR(extraMenu),config.tr(L"Instruments"));
         AppendMenuW(m,MF_POPUP,UINT_PTR(corner),config.tr(L"&Corner"));
         AppendMenuW(m,MF_STRING|(config.passthrough?MF_CHECKED:0),ClickThrough,config.tr(L"Click t&hrough"));
         AppendMenuW(m,MF_STRING|(config.useDesktopLayer() && !layerFailed?MF_CHECKED:0),
@@ -552,10 +582,12 @@ struct App {
         // Open after the tray menu has released focus and its message loop has unwound.
         if(cmd==SettingsItem)PostMessageW(host,menuEvent,SettingsItem,0);
         else if(cmd==Quit)DestroyWindow(host);
+        else if(cmd>=40 && cmd<45){config.mode=Mode(cmd-40);change();if(settings.window)settings.build();}
+        else if(cmd>100+Count && cmd<100+EndMetric)preview(Metric(cmd-100));
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.0\n";
+            wstring credits=L"Evangelion HUD   /   1.1.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
@@ -565,6 +597,11 @@ struct App {
             credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n";
             credits+=L"CelesTrak  ·  celestrak.org  ·  SGP4  ·  github.com/aholinch/sgp4\n";
             credits+=config.tr(L"Public IP");credits+=L"  ·  ipify.org\n";
+            credits+=L"Astronomy Engine  ·  Don Cross  ·  github.com/cosinekitty/astronomy\n";
+            credits+=L"HearHam  ·  OurAirports  ·  GeoNames CC BY 4.0  ·  Natural Earth\n";
+            credits+=L"NOAA  ·  NASA  ·  USGS  ·  RainViewer  ·  CAMS / Open-Meteo\n";
+            credits+=L"TeleGeography  ·  submarinecablemap.com  ·  IODA  ·  CAISO\n";
+            credits+=L"Additional sources and licenses in INSTRUMENTS.md\n";
             credits+=L"Open Waters AIS  ·  openwaters.io/ais/  ·  Data: AISHub contributors  ·  www.aishub.net\n";
             credits+=L"adsb.lol  ·  ODbL 1.0  ·  opendatacommons.org/licenses/odbl/1-0/\n\n";
             if(res){
@@ -579,6 +616,9 @@ struct App {
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
         }else if(cmd==ShowInfo||cmd==ShowWeek||cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine){
+            auto target=cmd==ShowMarine?Marine:cmd==ShowSat?Satellites:cmd==ShowAir?Aircraft:cmd==ShowWeek?Weekly:SystemInfo;
+            if(!inMode(config.mode,target)){config.mode=AllMode;change();if(settings.window)settings.build();}
+            board.requested=Count;
             if(hidden)showHud();
             if(cmd==ShowMarine)model.showMarine(GetTickCount64());
             else if(cmd==ShowSat)model.showSatellites(GetTickCount64());
@@ -586,7 +626,7 @@ struct App {
                 model.showAircraft(GetTickCount64());
             }else if(cmd==ShowWeek)model.showWeekly(GetTickCount64());
             else model.showSystemInfo(GetTickCount64());
-            model.arrange(config);
+            model.arrange(config.active());
             if(cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine)web();
             draw(true);
         }else if(cmd==Next)update(false,true);
@@ -644,7 +684,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
                 a.place();
             a.web();
-            if(!a.hidden)a.worker.request(a.config,a.displayId);
+            if(!a.hidden)a.worker.request(a.config.active(),a.displayId);
         }else if(wp==SaveSoon)a.save();
         else if(wp==Fade)a.frame();
         else if(wp==Reveal)a.reveal();
@@ -654,7 +694,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(a.hud&&!a.placing){
             a.place();a.draw();
             if(msg==WM_DISPLAYCHANGE && !a.hidden && a.config.on(SystemInfo))
-                a.worker.request(a.config,a.displayId,true);
+                a.worker.request(a.config.active(),a.displayId,true);
         }
         return 0;
     case WM_POWERBROADCAST:
@@ -672,7 +712,8 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         else a.menu();
         return 0;
     case openSettings:a.showHud();a.settings.open(hwnd,a.config);return 0;
-    case changedMsg:a.change();return 0;
+    case changedMsg:a.change();if(a.config.tones)sound(0);return 0;
+    case previewMsg:a.preview(Metric(wp));return 0;
     case searchMsg:
         if(!a.cityTask.valid())
             a.cityTask=std::async(std::launch::async,searchPlaces,a.settings.lookup.query,a.config.language);
@@ -714,12 +755,20 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
     a.place();
     if(!a.hud)return 1;
     a.activeMask=a.config.mask;a.activeMusic=a.config.nowPlaying;
-    a.addIcon();a.worker.start(a.host);a.worker.request(a.config,a.displayId);
+    a.addIcon();a.worker.start(a.host);a.worker.request(a.config.active(),a.displayId);
     a.web(true);a.draw();
     SetTimer(a.host,OneSecond,1000,nullptr);
     if(settings||!a.icon)a.settings.open(a.host,a.config);
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){
+        if(msg.message==WM_KEYDOWN && a.settings.readingList && IsChild(a.settings.readingList,msg.hwnd)){
+            auto key=msg.wParam;
+            if(key==VK_PRIOR || key==VK_NEXT || key==VK_HOME || key==VK_END){
+                int move=key==VK_PRIOR?SB_PAGEUP:key==VK_NEXT?SB_PAGEDOWN:key==VK_HOME?SB_TOP:SB_BOTTOM;
+                SendMessageW(a.settings.readingList,WM_VSCROLL,move,0);
+                continue;
+            }
+        }
         if(a.settings.window&&IsDialogMessageW(a.settings.window,&msg))continue;
         TranslateMessage(&msg);DispatchMessageW(&msg);
     }
@@ -727,6 +776,20 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
 }
 }
 int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
+    if(!wcscmp(args,L"--quit")){
+        // Graceful local upgrade. Let the tray host save pending changes.
+        auto tray=FindWindowW(hud::hostName,L"Evangelion HUD tray");
+        if(!tray)return 0;
+        DWORD pid=0;GetWindowThreadProcessId(tray,&pid);
+        auto process=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+        if(!process)return 1;
+        wchar_t path[32768]{};DWORD size=DWORD(std::size(path));
+        bool ok=QueryFullProcessImageNameW(process,0,path,&size) && wcsrchr(path,L'\\') &&
+                !_wcsicmp(wcsrchr(path,L'\\')+1,L"EvangelionHUD.exe") && PostMessageW(tray,WM_CLOSE,0,0) &&
+                WaitForSingleObject(process,60000)==WAIT_OBJECT_0;
+        CloseHandle(process);
+        return ok?0:1;
+    }
     HANDLE single=CreateMutexW(nullptr,FALSE,L"Local\\EvangelionHUD.Windshield.v1");
     if(single&&GetLastError()==ERROR_ALREADY_EXISTS){
         if(HWND other=FindWindowW(hud::hostName,nullptr);other && !wcsstr(args,L"--startup")){

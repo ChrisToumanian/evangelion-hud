@@ -1,0 +1,176 @@
+#include "instruments.hpp"
+#include <astronomy/astronomy.h>
+
+namespace hud {
+namespace {
+constexpr double epoch=11644473600.+946728000.;
+SYSTEMTIME calendar(Tick seconds){
+    auto n=seconds*10000000;
+    FILETIME ft{DWORD(n),DWORD(n>>32)};
+    SYSTEMTIME st{};FileTimeToSystemTime(&ft,&st);return st;
+}
+wstring hhmm(double hours){
+    int n=(int(std::round(hours*3600))%86400+86400)%86400;
+    return format(L"%02d:%02d:%02d",n/3600,n/60%60,n%60);
+}
+wstring gridCode(double lat,double lon){
+    double x=std::clamp((lon+180)/2,0.,179.999999),y=std::clamp(lat+90,0.,179.999999);
+    return format(L"%lc%lc%d%d%lc%lc",L'A'+int(x/10),L'A'+int(y/10),int(x)%10,int(y)%10,
+        L'a'+int((x-int(x))*24),L'a'+int((y-int(y))*24));
+}
+// WMM potential, sea-level WGS84, Schmidt semi-normalized associated Legendre functions.
+double magnetic(double lat,double lon,double year){
+    static constexpr struct Coef {int n,m;double g,h,dg,dh;} coeff[]{
+#include <stations/wmm.inc>
+    };
+    double phi=std::clamp(lat,-89.999,89.999)*deg,lambda=lon*deg;
+    double e2=.00669437999014,n=6378.137/sqrt(1-e2*sin(phi)*sin(phi));
+    double x=n*cos(phi),z=n*(1-e2)*sin(phi),rho=hypot(x,z),theta=90*deg-atan2(z,x);
+    auto potential=[&](double t,double a,double r){
+        double p[13][13]{};p[0][0]=1;
+        double total=0,dt=year-2025;
+        for(auto k:coeff){
+            int i=k.n,j=k.m;
+            if(i==j)p[i][j]=(2*j-1)*sin(t)*p[i-1][j-1];
+            else p[i][j]=((2*i-1)*cos(t)*p[i-1][j]-(i==1?0:(i+j-1)*p[i-2][j]))/(i-j);
+            double norm=j?2:1;
+            for(int f=i-j+1;f<=i+j;f++)norm/=f;
+            total+=pow(6371.2/r,i+1)*sqrt(norm)*p[i][j]*
+                ((k.g+k.dg*dt)*cos(j*a)+(k.h+k.dh*dt)*sin(j*a));
+        }
+        return total;
+    };
+    constexpr double d=1e-6;
+    double north=potential(theta+d,lambda,rho)-potential(theta-d,lambda,rho);
+    double east=(potential(theta,lambda-d,rho)-potential(theta,lambda+d,rho))/sin(theta);
+    double down=potential(theta,lambda,rho*(1+d))-potential(theta,lambda,rho*(1-d));
+    double delta=phi+theta-90*deg;
+    return atan2(east,north*cos(delta)+down*sin(delta))/deg;
+}
+struct Zone {wstring city;DYNAMIC_TIME_ZONE_INFORMATION info;};
+vector<Zone> zones(){
+    struct City {const wchar_t* zone;const wchar_t* city;};
+    static const City choices[]={{L"Tokyo Standard Time",L"Tokyo"},{L"GMT Standard Time",L"London"},
+        {L"Eastern Standard Time",L"New York"},{L"Pacific Standard Time",L"Los Angeles"},
+        {L"W. Europe Standard Time",L"Berlin"},{L"AUS Eastern Standard Time",L"Sydney"},
+        {L"Singapore Standard Time",L"Singapore"},{L"India Standard Time",L"Mumbai"},
+        {L"E. South America Standard Time",L"São Paulo"},{L"South Africa Standard Time",L"Cape Town"}};
+    vector<Zone> result;
+    DYNAMIC_TIME_ZONE_INFORMATION info{};
+    for(DWORD i=0;EnumDynamicTimeZoneInformation(i,&info)==ERROR_SUCCESS;i++)
+        for(auto& city:choices)if(!wcscmp(city.zone,info.TimeZoneKeyName))result.push_back({city.city,info});
+    return result;
+}
+}
+void clocks(Series& all,const Place& p,Tick utc){
+    double days=(double(utc)-epoch)/86400;
+    auto d=calendar(utc);
+    auto time=hhmm(double(utc%86400)/3600);
+    auto& z=all[Zulu];z.headline=time;z.caption=L"ZULU";z.legend=format(L"%04d-%02d-%02d",d.wYear,d.wMonth,d.wDay);
+    // GPS time is continuous. The last UTC leap second was at the end of 2016.
+    constexpr Tick leaps[]={46828800,78364800,109900800,173059200,252028800,315187200,346723200,393984000,425520000,
+        457056000,504489600,551750400,599184000,820108800,914803200,1025136000,1119744000,1167264000};
+    auto gps=utc>unixBase+315964800?utc-unixBase-315964800:0;
+    auto offset=std::upper_bound(std::begin(leaps),std::end(leaps),gps)-std::begin(leaps);
+    gps+=offset;
+    auto& week=all[GpsWeek];week.headline=std::to_wstring(gps/604800);week.unit=L"GPS";week.caption=L"SECONDS";
+    week.legend=std::to_wstring(gps%604800);week.add(L"DAY",std::to_wstring((gps/86400)%7));
+    week.add(L"GPS − UTC",std::to_wstring(offset),L"s");
+    auto& j=all[Julian];j.headline=format(L"%.5f",days+2451545);j.caption=L"MJD";j.legend=format(L"%.4f",days+51544.5);
+    double gmst=std::fmod(280.46061837+360.98564736629*days+.000387933*pow(days/36525,2),360.);
+    auto& ls=all[Sidereal];ls.headline=hhmm((gmst+p.lon)/15);ls.legend=L"LMST";ls.caption=p.name;
+    ls.add(L"GREENWICH",hhmm(gmst/15));
+    z.add(L"JULIAN",j.headline);z.add(L"GPS WEEK",week.headline);z.add(L"SIDEREAL",ls.headline);
+    auto& pos=all[Position];pos.headline=format(L"%+.4f°",p.lat);pos.unit=format(L"%+.4f°",p.lon);
+    pos.caption=p.name;pos.legend=L"WGS84";
+    auto& loc=all[Locator];loc.headline=gridCode(p.lat,p.lon);loc.caption=p.name;loc.legend=L"MAIDENHEAD";
+    loc.add(L"LAT",pos.headline);loc.add(L"LON",pos.unit);pos.add(L"GRID",loc.headline);
+    auto& opposite=all[Antipode];opposite.headline=L"12437";opposite.unit=L"MI";opposite.caption=L"ANTIPODE";opposite.legend=L"20 015 km";
+    opposite.add(L"LAT",format(L"%+.4f°",-p.lat));opposite.add(L"LON",format(L"%+.4f°",p.lon<0?p.lon+180:p.lon-180));
+    if(d.wYear>=2025 && d.wYear<2030){
+        auto& v=all[Declination];v.caption=p.name;v.legend=L"WMM 2025";
+        const auto angle=magnetic(p.lat,p.lon,2025+(double(utc-unixBase)-1735689600.)/(365.25*86400));
+        v.headline=format(L"%.2f° %lc",std::abs(angle),angle>=0?L'E':L'W');
+        v.add(L"GRID",loc.headline);v.add(L"MODEL",L"2025–30");
+    }
+    auto& world=all[WorldTime];world.kind=Instrument::Table;world.caption=L"UTC";world.legend=time;
+    static auto list=zones();
+    for(auto& zone:list){
+        SYSTEMTIME local{};
+        if(!SystemTimeToTzSpecificLocalTimeEx(&zone.info,&d,&local))continue;
+        Contact row;row.name=zone.city;row.subtitle=format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond);
+        row.fields={{L"DATE",format(L"%02d/%02d",local.wMonth,local.wDay),L""},{L"UTC",time,L""}};
+        world.points.push_back(row);
+    }
+    world.stamp=1;
+}
+void ephemeris(Series& out,const Place& p,Tick utc){
+    auto t=Astronomy_TimeFromDays((double(utc)-epoch)/86400.);
+    auto observer=Astronomy_MakeObserver(p.lat,p.lon,0);
+    auto hz=[&](astro_body_t body){
+        auto eq=Astronomy_Equator(body,&t,observer,EQUATOR_OF_DATE,ABERRATION);
+        return Astronomy_Horizon(&t,observer,eq.ra,eq.dec,REFRACTION_NORMAL);
+    };
+    auto label=[](astro_search_result_t r){
+        if(r.status!=ASTRO_SUCCESS)return wstring(L"—");
+        return utcLabel(Tick(epoch+r.time.ut*86400+.5));
+    };
+    auto& moon=out[Moon];moon.kind=Instrument::Lunar;
+    auto phase=Astronomy_MoonPhase(t).angle;
+    auto geo=Astronomy_GeoMoon(t);
+    auto dist=std::sqrt(geo.x*geo.x+geo.y*geo.y+geo.z*geo.z)*149597870.7;
+    const wchar_t* phases[]={L"NEW",L"WAXING CRESCENT",L"FIRST QUARTER",L"WAXING GIBBOUS",L"FULL MOON",L"WANING GIBBOUS",L"LAST QUARTER",L"WANING CRESCENT"};
+    moon.phase=phase;moon.caption=phases[int((phase+22.5)/45)%8];moon.legend=format(L"%.1f%%",50*(1-cos(phase*deg)));
+    moon.add(L"DISTANCE",format(L"%.0f",dist),L"km");
+    moon.add(L"MOONRISE",label(Astronomy_SearchRiseSet(BODY_MOON,observer,DIRECTION_RISE,t,1.2)));
+    moon.add(L"MOONSET",label(Astronomy_SearchRiseSet(BODY_MOON,observer,DIRECTION_SET,t,1.2)));
+    moon.add(L"ELEVATION",format(L"%+.1f°",hz(BODY_MOON).altitude));
+    auto& solar=out[Sun];solar.kind=Instrument::Solar;
+    auto sun=hz(BODY_SUN);solar.angle=sun.azimuth;solar.phase=sun.altitude;
+    solar.caption=format(L"AZ %.1f°",sun.azimuth);solar.legend=format(L"EL %+.1f°",sun.altitude);
+    solar.add(L"DAWN",label(Astronomy_SearchAltitude(BODY_SUN,observer,DIRECTION_RISE,t,1,-6)));
+    solar.add(L"SUNRISE",label(Astronomy_SearchRiseSet(BODY_SUN,observer,DIRECTION_RISE,t,1)));
+    solar.add(L"SUNSET",label(Astronomy_SearchRiseSet(BODY_SUN,observer,DIRECTION_SET,t,1)));
+    solar.add(L"DUSK",label(Astronomy_SearchAltitude(BODY_SUN,observer,DIRECTION_SET,t,1,-6)));
+    auto eq=Astronomy_Equator(BODY_SUN,&t,observer,EQUATOR_OF_DATE,ABERRATION);
+    auto& earth=out[Daylight];earth.kind=Instrument::World;earth.phase=eq.dec;earth.angle=(eq.ra-Astronomy_SiderealTime(&t))*15;
+    earth.caption=p.name;earth.legend=sun.altitude>0?L"DAY":sun.altitude>-6?L"TWILIGHT":L"NIGHT";
+    earth.add(L"SUN LAT",format(L"%+.1f°",eq.dec));earth.add(L"SUN LON",format(L"%+.1f°",std::remainder(earth.angle,360.)));
+    earth.add(L"ELEVATION",solar.legend.substr(3));
+    auto& sky=out[Planets];sky.kind=Instrument::Sky;
+    const wchar_t* planets[]={L"Mercury",L"Venus",L"Earth",L"Mars",L"Jupiter",L"Saturn",L"Uranus",L"Neptune"};
+    for(int id=BODY_MERCURY;id<=BODY_NEPTUNE;++id)if(id!=BODY_EARTH){
+        auto coord=hz(astro_body_t(id));
+        if(coord.altitude<=0)continue;
+        Contact pt;pt.name=planets[id];pt.bearing=coord.azimuth;pt.strength=coord.altitude;
+        pt.fields={{L"AZIMUTH",format(L"%.1f°",coord.azimuth),L""},{L"ELEVATION",format(L"%.1f°",coord.altitude),L""},
+            {L"MAGNITUDE",format(L"%+.1f",Astronomy_Illumination(astro_body_t(id),t).mag),L""}};
+        sky.points.push_back(pt);
+    }
+    sky.legend=earth.legend;
+    if(sky.points.empty())sky.headline=L"BELOW HORIZON";
+    struct Shower {const wchar_t* name;double longitude,ra,dec;int before,after;};
+    static const Shower showers[]={{L"Quadrantids",283.15,230,49,6,9},{L"Lyrids",32.32,271,34,8,8},
+        {L"Eta Aquariids",45.5,338,-1,16,22},{L"Delta Aquariids",127,340,-16,18,22},
+        {L"Perseids",140,48,58,26,12},{L"Orionids",208,95,16,19,16},{L"Leonids",235.27,152,22,11,13},
+        {L"Geminids",262.2,112,33,10,6},{L"Ursids",270.7,217,76,5,5}};
+    auto& shower=out[Meteors];shower.kind=Instrument::Table;
+    for(const auto& s:showers){
+        double delta=std::remainder(s.longitude-Astronomy_SunPosition(t).elon,360.);
+        auto r=Astronomy_SearchSunLongitude(s.longitude,t,370);
+        if(r.status!=ASTRO_SUCCESS)continue;
+        Contact pt;pt.name=s.name;pt.utc=Tick(epoch+r.time.ut*86400);
+        pt.subtitle=utcLabel(pt.utc,true);
+        auto h=Astronomy_Horizon(&t,observer,s.ra/15,s.dec,REFRACTION_NORMAL);
+        pt.fields={{L"AZIMUTH",format(L"%.0f°",h.azimuth),L""},{L"ELEVATION",format(L"%+.0f°",h.altitude),L""}};
+        if(delta<=s.before && delta>=-s.after){
+            shower.caption=s.name;shower.legend=L"ACTIVE";
+            if(delta<0)shower.fields=pt.fields;
+        }
+        shower.points.push_back(pt);
+    }
+    std::sort(shower.points.begin(),shower.points.end(),[](auto& a,auto& b){return a.utc<b.utc;});
+    if(!shower.points.empty())shower.deadline=shower.points.front().utc;
+    if(shower.caption.empty()){shower.caption=L"NEXT PEAK";shower.legend=L"UTC";}
+}
+} // namespace hud

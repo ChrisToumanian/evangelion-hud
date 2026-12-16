@@ -1,4 +1,4 @@
-#include "hud.hpp"
+#include "instruments.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commctrl.h>
@@ -7,6 +7,8 @@
 
 using namespace hud;
 #define CHECK(test) do{if(!(test)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#test<<std::endl;return 1;}}while(false)
+
+#include "instruments.inc"
 
 static int testHiddenSettings(){
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES|ICC_STANDARD_CLASSES};
@@ -29,7 +31,7 @@ static int testHiddenSettings(){
         SendMessageW(height,TBM_SETPOS,TRUE,10);
         SendMessageW(dialog.window,WM_HSCROLL,TB_THUMBTRACK,LPARAM(height));
         CHECK(config.rows==10 && config.columns==2 && config.scale==defaultScale);
-        for(int tab=0;tab<5;++tab){
+        for(int tab=0;tab<7;++tab){
             dialog.tab=tab;
             dialog.build();
             CHECK(!IsWindowVisible(dialog.window));
@@ -42,12 +44,46 @@ static int testHiddenSettings(){
             SendMessageW(fahrenheit,BM_CLICK,0,0);
             CHECK(config.fahrenheit && !dialog.checked(GetDlgCtrlID(celsius)));
         }
+        dialog.tab=1;dialog.build();
+        CHECK(!FindWindowExW(dialog.window,nullptr,L"BUTTON",L"More"));
+        CHECK(dialog.readingList && dialog.categoryOffsets.size()==10);
+        auto reading=[&](const wchar_t* label){return FindWindowExW(dialog.readingList,nullptr,L"BUTTON",label);};
+        for(int id=0;id<Count;++id)CHECK(reading(names[id]));
+        for(auto& ch:channels){
+            auto control=reading(ch.name);
+            CHECK(control && dialog.checked(GetDlgCtrlID(control))==config.on(ch.id));
+            bool prev=config.on(ch.id);SendMessageW(control,BM_CLICK,0,0);
+            CHECK(config.on(ch.id)!=prev);SendMessageW(control,BM_CLICK,0,0);
+            CHECK(config.on(ch.id)==prev);
+        }
+        SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Space"),BM_CLICK,0,0);
+        CHECK(dialog.readingScroll==dialog.categoryOffsets[5]);
+        SendMessageW(dialog.readingList,WM_MOUSEWHEEL,MAKEWPARAM(0,-WHEEL_DELTA),0);
+        CHECK(dialog.readingScroll>dialog.categoryOffsets[5]);
+        SendMessageW(dialog.readingList,WM_VSCROLL,SB_BOTTOM,0);
+        CHECK(dialog.readingScroll>=dialog.categoryOffsets.back());
+        SendMessageW(dialog.readingList,WM_VSCROLL,SB_TOP,0);
+        CHECK(!dialog.readingScroll);
+        auto jump=[&](const wchar_t* label,int category){
+            auto link=wstring(L"Readings   /   ")+label+L"   →";
+            auto button=FindWindowExW(dialog.window,nullptr,L"BUTTON",link.c_str());
+            if(!button)return false;
+            SendMessageW(button,BM_CLICK,0,0);
+            return dialog.tab==1 && dialog.readingList && dialog.readingScroll==dialog.categoryOffsets[category];
+        };
+        dialog.tab=2;dialog.build();CHECK(jump(L"Environment",6));
+        dialog.tab=3;dialog.build();CHECK(jump(L"Rocket launches",5));
+        CHECK(reading(L"Rocket launches") && reading(L"SpaceX only") && reading(L"Hide strip when no launches match"));
+        CHECK(reading(L"Flight map") && reading(L"Marine map") && reading(L"Ground map with cities"));
+        CHECK(reading(L"Segment meter") && reading(L"History graph") && reading(L"Decorative Japanese text"));
+        dialog.tab=4;dialog.build();
         auto airMap=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"City and coastline map");
         CHECK(airMap && dialog.checked(GetDlgCtrlID(airMap)));
         SendMessageW(airMap,BM_CLICK,0,0);
         CHECK(!config.aircraftMap && config.satelliteMap);
         SendMessageW(airMap,BM_CLICK,0,0);
-        auto toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Flight grid");
+        CHECK(jump(L"Flight grid",3));
+        auto toggle=reading(L"Flight grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         SendMessageW(toggle,BM_CLICK,0,0);
         CHECK(!config.on(Aircraft));
@@ -62,15 +98,16 @@ static int testHiddenSettings(){
         SendMessageW(satMap,BM_CLICK,0,0);
         CHECK(config.aircraftMap && !config.satelliteMap);
         SendMessageW(satMap,BM_CLICK,0,0);
-        toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Satellite grid");
+        CHECK(jump(L"Satellite grid",5));
+        toggle=reading(L"Satellite grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         SendMessageW(toggle,BM_CLICK,0,0);
         CHECK(!config.on(Satellites));
-        auto starlink=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Hide Starlink");
+        auto starlink=reading(L"Hide Starlink");
         CHECK(starlink && !dialog.checked(GetDlgCtrlID(starlink)));
         SendMessageW(starlink,BM_CLICK,0,0);
         CHECK(config.hideStarlink);
-        auto norad=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Hide NORAD-only satellites");
+        auto norad=reading(L"Hide NORAD-only satellites");
         CHECK(norad && !dialog.checked(GetDlgCtrlID(norad)));
         SendMessageW(norad,BM_CLICK,0,0);
         CHECK(config.hideNorad && config.hideStarlink && dialog.checked(GetDlgCtrlID(norad)));
@@ -84,14 +121,17 @@ static int testHiddenSettings(){
         CHECK(dialog.tab==6 && !IsWindowVisible(dialog.window));
         auto marineMap=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"City and coastline map");
         auto moving=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Hide stationary vessels");
-        toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Marine traffic");
-        CHECK(marineMap && moving && toggle && dialog.checked(GetDlgCtrlID(toggle)));
+        CHECK(marineMap && moving);
         SendMessageW(marineMap,BM_CLICK,0,0);
         SendMessageW(moving,BM_CLICK,0,0);
         CHECK(config.hideStationary && !config.marineMap && config.aircraftMap);
         SendMessageW(marineMap,BM_CLICK,0,0);
+        CHECK(jump(L"Marine traffic",3));
+        toggle=reading(L"Marine traffic");
+        CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         SendMessageW(toggle,BM_CLICK,0,0);
         CHECK(!config.on(Marine) && config.marineMap);
+        dialog.tab=6;dialog.build();
         auto change=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Change location");
         CHECK(change && !FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
         SendMessageW(change,BM_CLICK,0,0);
@@ -109,8 +149,8 @@ static int testHiddenSettings(){
             CHECK(!FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr));
         }
         dialog.tab=1;dialog.build();
-        auto adapter=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Network adapter");
-        auto ip=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Public IP");
+        auto adapter=reading(L"Network adapter");
+        auto ip=reading(L"Public IP");
         CHECK(adapter && ip && dialog.checked(GetDlgCtrlID(ip)));
         SendMessageW(ip,BM_CLICK,0,0);
         CHECK(!config.publicIp && config.on(Adapter));
@@ -120,22 +160,22 @@ static int testHiddenSettings(){
         CHECK(config.on(Adapter) && IsWindowEnabled(ip) && !config.publicIp);
         SendMessageW(ip,BM_CLICK,0,0);
         for(auto key:{L"Flight grid",L"Satellite grid",L"Marine traffic",L"Hide stationary vessels"})
-            SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",key),BM_CLICK,0,0);
+            SendMessageW(reading(key),BM_CLICK,0,0);
         CHECK(config.on(Marine) && !config.hideStationary);
         for(auto id:{Temperatures,Fans}){
-            auto sensor=FindWindowExW(dialog.window,nullptr,L"BUTTON",names[id]);
+            auto sensor=reading(names[id]);
             CHECK(sensor && config.on(id));
             SendMessageW(sensor,BM_CLICK,0,0);CHECK(!config.on(id));
             SendMessageW(sensor,BM_CLICK,0,0);CHECK(config.on(id));
         }
-        auto date=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Date");
+        auto date=reading(L"Date");
         CHECK(date && dialog.checked(GetDlgCtrlID(date)));
         SendMessageW(date,BM_CLICK,0,0);
         CHECK(!config.on(LocalDate) && config.footerEnabled());
         SendMessageW(date,BM_CLICK,0,0);
-        toggle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Flight grid");
+        toggle=reading(L"Flight grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
-        auto music=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Now playing");
+        auto music=reading(L"Now playing");
         CHECK(music && dialog.checked(GetDlgCtrlID(music)));
         SendMessageW(music,BM_CLICK,0,0);
         CHECK(!config.nowPlaying && config.launches && config.graph);
@@ -1329,7 +1369,11 @@ int main(int argc,char** argv){
         custom.launches=false;custom.nowPlaying=false;custom.mask=bit(Battery)|bit(Cpu);
         custom.fahrenheit=true;
         custom.publicIp=false;
+        custom.enabled.flip(Moon);custom.enabled.set(Latency);custom.mode=OrbitMode;
+        custom.radioModes=6;custom.radioBands=2;custom.priority=false;custom.tones=true;
         CHECK(saveConfig(path,custom) && loadConfig(path,restored));
+        CHECK(restored.enabled==custom.enabled && restored.mode==OrbitMode && !restored.priority && restored.tones);
+        CHECK(restored.radioModes==6 && restored.radioBands==2);
         CHECK(restored.fahrenheit && !restored.publicIp && !restored.on(Adapter));
         custom.fahrenheit=false;
         CHECK(!restored.launches && !restored.nowPlaying && restored.mask==custom.mask);
@@ -1523,6 +1567,8 @@ int main(int argc,char** argv){
     c=Config{};
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
+    CHECK(testInstruments()==0);
+    std::cout<<"Instruments, modes, ephemerides, catalog, feeds, APRS and event history passed."<<std::endl;
     CHECK(testMaps()==0);
     std::cout<<"Map tiles, coastlines, city projection, date line, satellite scale and cache footprint passed."<<std::endl;
     CHECK(testNetwork()==0);

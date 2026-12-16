@@ -1,4 +1,4 @@
-#include "hud.hpp"
+#include "instruments.hpp"
 #include <objidl.h>
 #include <type_traits>
 #include <gdiplus.h>
@@ -473,6 +473,7 @@ struct Painter {
         label(type?config.tr(type):format(L"NORAD %u",current.id),17,153,114,10.7f,hot,false,L"Bahnschrift",true);
         label(format(L"↑ %.0f°",current.elevation),132,153,47,11.4f,hot,true,mono,true);
     }
+#include "instruments-paint.inc"
     void mainReading(const Reading& r,bool weather){
         auto saved=g.Save();
         g.TranslateTransform(float(l.mainLeft()),float(instrumentY));
@@ -485,6 +486,7 @@ struct Painter {
         }
         for(float x:{0.f,188.f})stroke(x-5,82,x+5,82,line,1.4);
         for(float y:{0.f,165.f})stroke(94,y-3,94,y+3,line,1.4);
+        if(extra(l.focus)){instrument();g.Restore(saved);return;}
         if(l.focus==SystemInfo){
             systemInfo();g.Restore(saved);return;
         }
@@ -777,9 +779,13 @@ struct Painter {
             else if(model.showSong&&model.sample.song.available())player();
             else if(model.showCooling && model.sample.cooling.available())coolingStrip();
             else if(model.showNetwork && model.sample.adapter.available())networkStrip();
+            else if(extra(model.auxiliary))dataStrip(model.auxiliary);
             else if(l.graph!=Count)trace(l.graph);
         }
-        if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
+        if(extra(l.focus)){
+            if(auto it=model.instruments.find(l.focus);it!=model.instruments.end() && it->second.warning)line=hot=red;
+            mainReading({},false);
+        }else if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
         else if(lead && (config.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)|bit(Temperatures)|bit(Fans)|bit(Adapter)))) {
             auto message=config.tr(model.sample.weatherUnavailable?L"Forecast unavailable":L"WEATHER PENDING");
             label(config.wantsWeather()?config.place.name+L"  /  "+message:config.tr(L"AWAITING DATA"),14,152,292,13,line);
@@ -801,10 +807,10 @@ struct Painter {
             y+=42;
         }
         for(const auto& detail:l.details){
-            auto ink=model.sample[l.focus].lowSpace()?red:hot;
+            auto ink=l.focus<Count && model.sample[l.focus].lowSpace()?red:hot;
             label(detail.title,x,y+2,width,11,ink,false,L"Bahnschrift",true);
             float numberWidth=detail.unit.empty()?width:width-30;
-            float size=l.focus==Marine && detail.value.size()>7?15.5f:20.f;
+            float size=(l.focus==Marine || extra(l.focus)) && detail.value.size()>7?detail.value.size()>11?12.f:15.5f:20.f;
             label(detail.value,x,y+22,numberWidth,size,ink,false,L"Bahnschrift",true);
             label(detail.unit,x+width-30,y+26,30,11,ice,true,L"Consolas",true);
             stroke(x,y+35,x+width,y+35,faded(ink,110));
@@ -875,7 +881,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             int x=col*320;
             int center=(grid.laneTop(lane,col)+grid.laneBottom(lane,col))/2;
             bands[i].record(bar.launch?2*Count:bar.music?2*Count+1:bar.cooling?2*Count+2:
-                            bar.network?2*Count+3:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
+                            bar.network?2*Count+3:extra(bar.auxiliary)?2*Count+bar.auxiliary:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
             int y=center-(bar.meter==Count?252:31);
             auto saved=g.Save();
             g.TranslateTransform(float(x),float(y));
@@ -884,6 +890,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             else if(bar.music)row.player();
             else if(bar.cooling)row.coolingStrip();
             else if(bar.network)row.networkStrip();
+            else if(extra(bar.auxiliary))row.dataStrip(bar.auxiliary);
             else if(bar.graph!=Count)row.trace(bar.graph);
             else if(bar.meter!=Count)row.forReading(m.sample[bar.meter]).meter();
             g.Restore(saved);
@@ -1012,7 +1019,7 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
                 add(delay,{a,y(start),b,y(end)});
             };
             // Reveal the contact and its readings together.
-            if(p.focus==Aircraft || p.focus==Marine){
+            if(extra(p.focus) || p.focus==Aircraft || p.focus==Marine){
                 part(115,left,53,right,229);
                 left=right;
                 continue;

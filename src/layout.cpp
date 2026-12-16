@@ -1,4 +1,4 @@
-#include "hud.hpp"
+#include "instruments.hpp"
 #include <shellscalingapi.h>
 #include <numeric>
 
@@ -7,7 +7,7 @@ static bool contains(const vector<Metric>& v,Metric id) {
     return std::find(v.begin(),v.end(),id)!=v.end();
 }
 bool Layout::shows(Metric id) const {
-    auto has=[&](const Panel& p){return p.focus==id || p.graph==id || p.meter==id || contains(p.side,id);};
+    auto has=[&](const Panel& p){return p.focus==id || p.graph==id || p.meter==id || p.auxiliary==id || contains(p.side,id);};
     return panels.empty()?has(*this):std::any_of(strips.begin(),strips.end(),has) ||
                                      std::any_of(panels.begin(),panels.end(),has);
 }
@@ -15,7 +15,7 @@ bool Layout::shows(Metric id) const {
 // Only use the current sample, cached feeds and existing 30-sample history.
 // The detail column moves with the primary reading and takes no slots if empty.
 void Model::details(Panel& p,const Config& c) const {
-    if(p.sideCount()>=2 || p.focus==Count)return;
+    if(p.sideCount()>=2 || p.focus==Count || extra(p.focus))return;
     auto add=[&](const wstring& title,wstring value,wstring unit=L""){
         if(!value.empty() && p.sideCount()<4)p.details.push_back({c.tr(title),std::move(value),std::move(unit)});
     };
@@ -72,6 +72,28 @@ void Model::arrange(const Config& c,Tick now){
         auto row=[&](const wchar_t* title,wstring value,const wchar_t* unit){
             p.details.push_back({c.tr(title),std::move(value),unit});
         };
+        if(extra(p.focus)){
+            auto it=instruments.find(p.focus);
+            if(it==instruments.end())return;
+            const auto& v=it->second;
+            auto fields=v.fields;
+            if(!v.points.empty()){
+                const auto& pt=v.points[v.pick(viewUtc)];
+                if(!pt.fields.empty())fields=pt.fields;
+                if(v.kind==Instrument::Map && pt.utc && pt.utc<=viewUtc && fields.size()<4)
+                    fields.push_back({L"AGE",std::to_wstring((viewUtc-pt.utc)/60),L"min"});
+                if(pt.utc && pt.utc>viewUtc && v.kind!=Instrument::Map && !v.deadline && fields.size()<4)
+                    fields.insert(fields.begin(),{L"T−",remaining(pt.utc,viewUtc),L""});
+            }
+            if(!fields.empty()){
+                p.side.clear();
+                for(auto& f:fields){
+                    if(p.details.size()==4)break;
+                    row(f.title.c_str(),c.tr(f.value),f.unit.c_str());
+                }
+            }
+            return;
+        }
         if(p.focus==Marine){
             if(marine.status(now) || marine.index>=marine.ships().size())return;
             const auto& ship=marine.ships()[marine.index];
@@ -107,9 +129,10 @@ void Model::arrange(const Config& c,Tick now){
         layout.companions.clear();layout.cycleSlot=0;
         return;
     }
-    unsigned used=0;
+    Channels used;
     auto available=[&](Metric id){
-        if(id==Count || !c.on(id) || (used&bit(id)))return false;
+        if(id==Count || !c.on(id) || used[id])return false;
+        if(extra(id))return instruments.count(id)!=0;
         if(id==SystemInfo)return !sample.info.rows.empty();
         if(id==Weekly)return !sample.week.empty();
         return id==Aircraft || id==Satellites || id==Marine || !sample[id].digits.empty();
@@ -117,7 +140,7 @@ void Model::arrange(const Config& c,Tick now){
     auto promote=[&](Metric id){
         if(int(cells.size())==grid.capacity() || !available(id))return;
         cells.emplace_back().focus=id;
-        used|=bit(id);
+        used.set(id);
     };
     // Retain logical slots across samples. Promoting the new focus to the
     // front of a freshly built list would shift every instrument after it.
@@ -129,7 +152,7 @@ void Model::arrange(const Config& c,Tick now){
             // Prefer a number that can move to a side column. Keep large-only
             // instruments on screen when the grid can accommodate them.
             auto rank=[](Metric id){
-                if(id==Aircraft || id==Satellites || id==Marine)return 2;
+                if(id==Aircraft || id==Satellites || id==Marine || extra(id))return 2;
                 return id==SystemInfo || id==Weather || id==Weekly?1:0;
             };
             size_t best=layout.cycleSlot%sources.size();
@@ -145,6 +168,7 @@ void Model::arrange(const Config& c,Tick now){
     for(auto id:sources)promote(id);
     promote(layout.focus);
     for(auto id:{Aircraft,Satellites,Marine,SystemInfo,Weekly,Weather})promote(id);
+    for(auto id:sample.extraViews)promote(id);
     constexpr Metric compact[]{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle};
     for(auto id:compact)promote(id);
     sources.clear();
@@ -158,8 +182,8 @@ void Model::arrange(const Config& c,Tick now){
     // show another signal without duplicating any primary or side reading.
     auto pick=[&](Metric preferred,bool percent){
         auto eligible=[&](Metric id){return available(id) && (percent?sample[id].percent:id!=Disk);};
-        if(eligible(preferred)){used|=bit(preferred);return preferred;}
-        for(auto id:compact)if(eligible(id)){used|=bit(id);return id;}
+        if(eligible(preferred)){used.set(preferred);return preferred;}
+        for(auto id:compact)if(eligible(id)){used.set(id);return id;}
         return Count;
     };
     auto addBar=[&](bool meter){
@@ -188,6 +212,10 @@ void Model::arrange(const Config& c,Tick now){
     if(music)bars.emplace_back().music=true;
     if(cooling)bars.emplace_back().cooling=true;
     if(network)bars.emplace_back().network=true;
+    if(extra(auxiliary) && available(auxiliary) && int(bars.size())<grid.columns*grid.lanes()){
+        bars.emplace_back().auxiliary=auxiliary;
+        used.set(auxiliary);
+    }
     while(grid.rows>1 && int(bars.size())<grid.columns){
         bool preferMeter=(bars.size()%2)==0;
         if(!addBar(preferMeter) && !addBar(!preferMeter))break;
@@ -213,7 +241,7 @@ void Model::arrange(const Config& c,Tick now){
     for(size_t i=0;i<cells.size();++i)for(auto id:companions[i]){
         if(!cells[i].details.empty() || !available(id))continue;
         cells[i].side.push_back(id);
-        used|=bit(id);
+        used.set(id);
     }
     auto add=[&](Metric id){
         if(!available(id))return;
@@ -223,7 +251,7 @@ void Model::arrange(const Config& c,Tick now){
         });
         if(!slot->details.empty() || slot->side.size()>=4)return;
         slot->side.push_back(id);
-        used|=bit(id);
+        used.set(id);
     };
     for(auto id:layout.side)add(id);
     for(auto id:compact)add(id);
@@ -329,6 +357,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     if(c.on(Aircraft))pool.push_back(Aircraft);
     if(c.on(Satellites))pool.push_back(Satellites);
     if(c.on(Marine))pool.push_back(Marine);
+    for(auto id:sample.extraViews)if(c.on(id))pool.push_back(id);
     if(!c.graph) live.clear();
     if(!c.meter) percent.clear();
     if(!contains(pool,focus)) {
@@ -479,6 +508,9 @@ void Model::showSatellites(Tick now){
 }
 
 bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
+    viewUtc=utcSeconds();
+    input.extraViews.clear();
+    for(const auto& entry:instruments)if(c.on(entry.first))input.extraViews.push_back(entry.first);
     const bool wasAircraft=layout.shows(Aircraft);
     const bool wasMarine=layout.shows(Marine);
     marine.select(c.place,c.hideStationary);
@@ -556,12 +588,18 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     const bool enabled=sample.info.rows.empty()&&!input.info.rows.empty();
     sample=std::move(input);
     bool moved=layout.update(c,sample,now,next);
-    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites && layout.focus!=Marine){
+    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites && layout.focus!=Marine && !extra(layout.focus)){
         showSystemInfo(now);
         moved=true;
     }
     if(wasAircraft)air.advance(now,false);
     if(wasMarine)marine.advance(now,false);
+    auxiliary=Count;
+    vector<Metric> compactViews;
+    for(auto id:sample.extraViews)if(channel(id).group==HardwareGroup && id!=layout.focus &&
+        !instruments.at(id).offline)compactViews.push_back(id);
+    if(!compactViews.empty() && (layout.grid.capacity()>1 || (now/8000)%2))
+        auxiliary=compactViews[(now/16000)%compactViews.size()];
     arrange(c,now);
     if(!wasAircraft && layout.shows(Aircraft))air.advance(now,true);
     if(!wasMarine && layout.shows(Marine))marine.advance(now,true);

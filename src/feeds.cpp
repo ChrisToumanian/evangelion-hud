@@ -1,0 +1,677 @@
+#include "instruments.hpp"
+#include <picojson.h>
+#include <sstream>
+#include <objidl.h>
+#include <gdiplus.h>
+#include <shlwapi.h>
+#include <set>
+namespace hud {
+namespace {
+using J=picojson::value;
+using Arr=picojson::array;
+const J& at(const J& o,const char* k){static const J nil;return o.is<picojson::object>()?o.get(k):nil;}
+const Arr& arr(const J& j){static const Arr empty;return j.is<Arr>()?j.get<Arr>():empty;}
+const J& nth(const J& a,size_t i){static const J nil;return i<arr(a).size()?arr(a)[i]:nil;}
+J json(const string& body){
+    J value;
+    if(!body.empty() && picojson::parse(value,body).empty())return value;
+    return {};
+}
+double val(const J& v,double fallback=NAN){
+    if(v.is<double>() && std::isfinite(v.get<double>()))return v.get<double>();
+    if(v.is<string>()){
+        auto& s=v.get<string>();char* e;
+        auto n=strtod(s.c_str(),&e);if(e!=s.c_str() && !*e && std::isfinite(n))return n;
+    }
+    return fallback;
+}
+double num(const J& o,const char* key,double fallback=NAN){return val(at(o,key),fallback);}
+wstring str(const J& o,const char* key){
+    auto& v=at(o,key);
+    return v.is<string>()?fromBytes(v.get<string>()):wstring();
+}
+string between(string_view body,string_view key,string_view end){
+    size_t pos=body.find(key);
+    if(pos==string::npos)return {};
+    pos+=key.size();
+    auto stop=body.find(end,pos);
+    if(stop==string::npos || stop-pos>1024)return {};
+    auto part=body.substr(pos,stop-pos);
+    if(part.size()>=2 && part.front()=='"' && part.back()=='"')part=part.substr(1,part.size()-2);
+    return string(part);
+}
+wstring digits(double n,int precision=0){return std::isfinite(n)?format(L"%.*f",precision,n):L"";}
+Tick epoch(double n){return n>0 && n<5e9?unixBase+Tick(n):0;}
+Tick iso(wstring s){
+    if(s.size()<16)return 0;
+    if(s[10]==' ')s[10]='T';
+    if(s.size()==16)s+=L":00";
+    if(s.size()==19)s+=L"Z";
+    if(s.size()>=25 && (s[19]=='-'||s[19]=='+')){
+        int hh=0,mm=0;
+        if(swscanf(s.c_str()+20,L"%d:%d",&hh,&mm)!=2||hh<0||hh>23||mm<0||mm>59)return 0;
+        auto t=parseLaunchTime(s.substr(0,19)+L"Z");
+        return t?t+(s[19]=='-'?1:-1)*(hh*3600+mm*60):0;
+    }
+    return parseLaunchTime(s);
+}
+bool recent(Tick t,Tick now,unsigned seconds){return t && t<=now+300 && t+seconds>=now;}
+void put(Contact& v,wstring name,wstring value,wstring unit=L""){
+    if(!value.empty() && v.fields.size()<4)v.fields.push_back({std::move(name),std::move(value),std::move(unit)});
+}
+struct Area {
+    double south,north,west,east;
+    Area(const Place& p,double span):south(std::max(-90.,p.lat-span)),north(std::min(90.,p.lat+span)){
+        double half=std::min(3.,span/std::max(.01,cos(p.lat*deg)));
+        west=std::max(-180.,p.lon-half);east=std::min(180.,p.lon+half);
+    }
+    wstring box()const{return format(L"%.4f,%.4f,%.4f,%.4f",west,south,east,north);}
+    wstring latFirst()const{return format(L"%.4f,%.4f,%.4f,%.4f",south,west,north,east);}
+};
+void seismic(Series& out,Load get,const Place& p,Tick utc){
+    auto root=json(get(L"earthquake.usgs.gov",L"/earthquakes/feed/v1.0/summary/all_day.geojson"));
+    if(!at(root,"features").is<Arr>())return;
+    Instrument map;
+    int count=0,significant=0;double maximum=-10,most=-10;
+    vector<double> hours(24);
+    std::optional<Contact> alert;
+    for(auto& f:arr(at(root,"features"))){
+        auto& prop=at(f,"properties");auto& xy=at(at(f,"geometry"),"coordinates");
+        Tick t=epoch(num(prop,"time")/1000);
+        double mag=num(prop,"mag"),depth=val(nth(xy,2));
+        if(!recent(t,utc,86400)||!std::isfinite(mag)||str(prop,"type")!=L"earthquake")continue;
+        ++count;maximum=std::max(maximum,mag);if(mag>=4.5)++significant;
+        ++hours[23-std::min<Tick>(23,(utc>t?utc-t:0)/3600)];
+        Contact v;
+        v.name=L"M"+digits(mag,1)+L"  "+str(prop,"place");v.lat=val(nth(xy,1));v.lon=val(nth(xy,0));
+        v.strength=mag;v.utc=t;v.subtitle=utcLabel(t);
+        put(v,L"MAGNITUDE",digits(mag,1));put(v,L"DEPTH",digits(depth,1),L"km");
+        if(std::abs(v.lat)<=90 && std::abs(v.lon)<=180 && mag>=4.5 && mag>most &&
+            recent(t,utc,900) && distanceMiles(p.lat,p.lon,v.lat,v.lon)<=100){
+            most=mag;alert=v;
+        }
+        map.nearby(p,v,20,250);
+    }
+    if(alert){
+        map.points.erase(std::remove_if(map.points.begin(),map.points.end(),[&](auto& r){return r.utc==alert->utc&&r.name==alert->name;}),map.points.end());
+        map.nearby(p,*alert,21,250);
+        auto i=std::find_if(map.points.begin(),map.points.end(),[&](auto& v){return v.utc==alert->utc&&v.name==alert->name;});
+        if(i!=map.points.end())std::rotate(map.points.begin(),i,i+1);
+        map.event=alert->name;map.warning=true;map.alertUntil=alert->utc+900;
+    }
+    if(!map.points.empty())out[Quakes]=std::move(map);
+    auto& g=out[TotalQuakes];g.kind=Instrument::Chart;g.trace=hours;
+    g.headline=std::to_wstring(count);g.unit=L"/ 24 h";g.caption=L"USGS";g.legend=L"WORLD";
+    g.add(L"M 4.5+",std::to_wstring(significant));if(count)g.add(L"MAXIMUM",digits(maximum,1),L"M");
+    g.add(L"PAST HOUR",digits(hours.back()));
+}
+void propagation(Series& out,Load get){
+    auto xml=get(L"www.hamqsl.com",L"/solarxml.php");
+    if(xml.find("<solardata>")==string::npos)return;
+    auto& h=out[HF];h.kind=Instrument::Table;h.caption=L"N0NBH / HAMQSL";h.legend=L"HF";
+    for(auto name:{"80m-40m","30m-20m","17m-15m","12m-10m"}){
+        Contact item;item.name=fromBytes(name);
+        string tag=string("<band name=\"")+name+"\" time=\"";
+        auto d=between(xml,tag+"day\">","<"),n=between(xml,tag+"night\">","<");
+        if(!d.empty()&&!n.empty()){
+            item.subtitle=fromBytes(d+"/"+n);h.points.push_back(item);
+        }
+    }
+    for(auto pair:{std::pair{"solarflux",L"FLUX"},{"kindex",L"KP"},{"solarwind",L"WIND"},{"xray",L"X-RAY"}})
+        h.add(pair.second,fromBytes(between(xml,string("<")+pair.first+">","<")));
+    h.headline=L"DAY / NIGHT";
+}
+void solarActivity(Series& out,Load get,Tick utc){
+    auto sw=[&](const wchar_t* path){return json(get(L"services.swpc.noaa.gov",path));};
+    auto& v=out[SpaceWx];v.kind=Instrument::Chart;
+    auto kp=sw(L"/products/noaa-planetary-k-index.json");
+    for(auto it=arr(kp).rbegin();it!=arr(kp).rend();++it){
+        double n=num(*it,"Kp");
+        if(std::isfinite(n) && recent(iso(str(*it,"time_tag")),utc,21600)){v.add(L"KP",digits(n,2));break;}
+    }
+    // Limit peak memory by discarding each NOAA array before opening the next.
+    auto current=[&](const wchar_t* path,const char* key,const char* second){
+        auto rows=sw(path);
+        for(auto& row:arr(rows)){
+            auto& active=at(row,"active");
+            if((active.is<bool>()&&!active.get<bool>())||!recent(iso(str(row,"time_tag")),utc,7200))continue;
+            double value=num(row,key);
+            if(!std::isfinite(value))continue;
+            if(second){v.add(L"SOLAR WIND",digits(value),L"km/s");v.add(L"DENSITY",digits(num(row,second),1),L"p/cc");}
+            else v.add(L"BZ / GSM",digits(value,1),L"nT");
+            break;
+        }
+    };
+    current(L"/json/rtsw/rtsw_wind_1m.json","proton_speed","proton_density");
+    current(L"/json/rtsw/rtsw_mag_1m.json","bz_gsm",nullptr);
+    auto flux=sw(L"/json/f107_cm_flux.json");
+    double radio=num(nth(flux,0),"flux");
+    if(std::isfinite(radio))v.legend=digits(radio)+L" SFU";
+    auto scales=sw(L"/products/noaa-scales.json");
+    auto& level=at(scales,"0");
+    for(auto k:{"G","R","S"}){
+        auto scale=str(at(level,k),"Scale");if(scale.empty())continue;
+        v.caption+=fromBytes(k)+scale+L" ";
+        if(scale[0]>=L'3'){v.warning=true;v.event=v.caption;v.alertUntil=utc+900;}
+    }
+    auto xr=sw(L"/json/goes/primary/xrays-6-hour.json");
+    double last=0;
+    for(auto& r:arr(xr)){
+        double f=num(r,"flux");
+        if(str(r,"energy")!=L"0.1-0.8nm" || !(f>0) || !recent(iso(str(r,"time_tag")),utc,7200))continue;
+        last=f;v.trace.push_back(log10(f));v.stamp=iso(str(r,"time_tag"));
+    }
+    if(last && recent(v.stamp,utc,1200)){
+        int i=std::clamp(int(floor(log10(last)))+8,0,4);
+        v.headline=format(L"%lc%.1f",L"ABCMX"[i],last/pow(10,i-8));
+        v.unit=L"X-RAY";
+        if(i==4){v.warning=true;v.event=L"X-CLASS FLARE";v.alertUntil=v.stamp+1200;}
+    }else if(!v.fields.empty()){v.headline=L"SWPC";v.trace.clear();}
+}
+void airports(Series& out,Load get,const Config& c,Tick utc){
+    auto coord=Area(c.place,1.4).latFirst();
+    for(auto id:{Metar,Stations}){
+        if(!c.on(id))continue;
+        auto list=json(get(L"aviationweather.gov",wstring(id==Metar?L"/api/data/metar?bbox=":L"/api/data/stationinfo?bbox=")+coord+L"&format=json"));
+        for(auto& s:arr(list)){
+            Contact v;v.lat=num(s,"lat");v.lon=num(s,"lon");v.name=str(s,"icaoId");
+            if(v.name.empty())v.name=str(s,"id");
+            if(id==Metar){
+                v.utc=epoch(num(s,"obsTime"));if(!recent(v.utc,utc,10800))continue;
+                v.subtitle=str(s,"rawOb");
+                put(v,L"FLIGHT",str(s,"fltCat"));
+                double t=num(s,"temp");if(std::isfinite(t))put(v,L"TEMP",digits(c.degrees(t)),c.temperatureUnit());
+                put(v,L"WIND",digits(num(s,"wspd")),L"kt");
+                put(v,L"VISIBILITY",str(s,"visib"),L"mi");
+            }else{
+                v.subtitle=str(s,"site");put(v,L"ELEVATION",digits(num(s,"elev")),L"m");
+                put(v,L"REGION",str(s,"state"));put(v,L"COUNTRY",str(s,"country"));
+            }
+            out[id].nearby(c.place,v,10,90);
+        }
+    }
+}
+void infrastructure(Series& out,Metric id,Load get,const Place& p){
+    if(!(p.lat>16 && p.lat<73 && p.lon< -60))return;
+    auto query=[&](wstring suffix,bool reservoir=false){
+        wstring base=reservoir?L"/aa38u6OgfNoCkTJ6/ArcGIS/rest/services/CDEC_Reservoir_Levels_Daily_Updated_Points":
+            L"/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_"+suffix;
+        auto path=base+L"/FeatureServer/0/query?where=1%3D1&geometry="+Area(p,reservoir?2.:1.2).box()+
+            L"&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&outFields=*&resultRecordCount=1000&f=json";
+        auto set=json(get(reservoir?L"services.arcgis.com":L"services1.arcgis.com",path));
+        for(auto& f:arr(at(set,"features"))){
+            auto& a=at(f,"attributes");Contact v;
+            auto& g=at(f,"geometry");v.lat=num(g,"y");v.lon=num(g,"x");v.name=str(a,"CALLSIGN");
+            if(reservoir){
+                if(num(a,"Storage",-1)<0)continue;
+                v.name=str(a,"Station_Name");v.subtitle=str(a,"CDEC_ID")+L"  "+digits(num(a,"YYYYMMDD"));
+                put(v,L"STORAGE",digits(num(a,"Storage")/1000,1),L"kaf");
+                put(v,L"CAPACITY",digits(num(a,"Pct_of_Capacity")),L"%");
+                if(num(a,"Pct_of_Average")>=0)put(v,L"AVG RATIO",digits(num(a,"Pct_of_Average")),L"%");
+            }else if(id==Towers){
+                v.subtitle=str(a,"LICENSEE");
+                put(v,L"LICENSEE",v.subtitle);put(v,L"HEIGHT",digits(num(a,"ALLSTRUC"),1),L"m");
+                put(v,L"STRUCTURE",str(a,"STRUCTYPE"));
+            }else{
+                if(str(a,"STATUS")!=L"LIC")continue;
+                v.subtitle=str(a,"CITY");
+                auto freq=str(a,"FREQUENCY");
+                put(v,L"FREQUENCY",freq.substr(0,freq.find(' ')),suffix[0]=='F'?L"MHz":L"kHz");
+                put(v,L"SERVICE",str(a,"SERVICE"));put(v,L"CLASS",str(a,"CLASS"));
+            }
+            out[id].nearby(p,v,10,reservoir?140:80);
+        }
+    };
+    if(id==Water)query(L"",true);
+    else if(id==Towers)query(L"CellularTowers");
+    else {query(L"FM_TransTowers");query(L"AM_Transmission_Towers");}
+}
+
+double decimal(const string& s){
+    char* end=nullptr;
+    double n=strtod(s.c_str(),&end);
+    return end!=s.c_str() && !*end && std::isfinite(n)?n:NAN;
+}
+void fires(Series& out,Load get,const Place& p,Tick utc){
+    bool usa=p.lon>=-125 && p.lon<=-67 && p.lat>=26 && p.lat<=48;
+    auto raw=get(L"firms.modaps.eosdis.nasa.gov",wstring(L"/data/active_fire/noaa-20-viirs-c2/csv/J1_VIIRS_C2_")+
+                 (usa?L"USA_contiguous_and_Hawaii":L"Global")+L"_24h.csv");
+    string_view csv(raw);
+    auto& v=out[Fires];
+    while(!csv.empty()){
+        auto n=csv.find('\n');auto line=csv.substr(0,n);
+        csv.remove_prefix(n==string_view::npos?csv.size():n+1);
+        if(line.size()>240)continue;
+        auto a=columns(line);
+        if(a.size()<13||a[6].size()!=4)continue;
+        Contact pt;pt.lat=decimal(a[0]);pt.lon=decimal(a[1]);
+        if(!(std::abs(p.lat-pt.lat)<=4))continue;
+        pt.utc=iso(fromBytes(a[5]+"T"+a[6].substr(0,2)+":"+a[6].substr(2)));
+        if(!recent(pt.utc,utc,86400))continue;
+        pt.name=L"VIIRS / "+fromBytes(a[7]);pt.subtitle=utcLabel(pt.utc,true);
+        put(pt,L"RADIATIVE",fromBytes(a[11]),L"MW");put(pt,L"CONFIDENCE",fromBytes(a[8]));
+        put(pt,L"LAT",digits(pt.lat,3));put(pt,L"LON",digits(pt.lon,3));
+        v.nearby(p,pt,10,250);
+    }
+    if(!v.points.empty() && v.points[0].miles<15 && recent(v.points[0].utc,utc,10800)){
+        v.event=L"VIIRS "+v.points[0].subtitle;v.alertUntil=v.points[0].utc+10800;
+    }
+}
+void lightning(Series& out,Load get,const Place& p,Tick utc){
+    if(p.lon> -21||p.lat>59||p.lat< -59)return;
+    auto data=json(get(L"api.wxalerts.org",L"/lightning/flashes?bbox="+Area(p,1.).box()+L"&minutes=30&limit=300"));
+    auto& v=out[Lightning];
+    for(auto& row:arr(at(data,"flashes"))){
+        Contact pt;pt.utc=epoch(val(nth(row,0))/1000);
+        if(!recent(pt.utc,utc,1800))continue;
+        pt.lat=val(nth(row,1));pt.lon=val(nth(row,2));
+        pt.name=L"GLM  "+utcLabel(pt.utc);pt.subtitle=L"GOES";
+        put(pt,L"ENERGY",digits(val(nth(row,3))*1e15,1),L"fJ");
+        put(pt,L"UTC",utcLabel(pt.utc));v.nearby(p,pt,32,75);
+    }
+    if(!v.points.empty() && v.points[0].miles<=10){
+        v.warning=true;v.event=v.points[0].name;v.alertUntil=v.points[0].utc+1800;
+    }
+}
+wstring params(const Place& p){return format(L"latitude=%.4f&longitude=%.4f",p.lat,p.lon);}
+bool containsPoint(const J& polygon,const Place& p){
+    bool hit=false;
+    for(auto& ring:arr(polygon)){
+        auto& r=arr(ring);
+        for(size_t i=0,j=r.size()-1;i<r.size();j=i++){
+            double x=val(nth(r[i],0)),y=val(nth(r[i],1)),a=val(nth(r[j],0)),b=val(nth(r[j],1));
+            if((y>p.lat)!=(b>p.lat) && p.lon<(a-x)*(p.lat-y)/(b-y)+x)hit=!hit;
+        }
+    }
+    return hit;
+}
+void air(Series& out,Load get,const Place& p,Tick utc){
+    auto root=json(get(L"air-quality-api.open-meteo.com",L"/v1/air-quality?"+params(p)+
+        L"&current=us_aqi,pm2_5,pm10,ozone,carbon_monoxide,aerosol_optical_depth&timeformat=unixtime"));
+    auto& a=at(root,"current");
+    Tick t=epoch(num(a,"time"));
+    if(!recent(t,utc,10800) || !(num(a,"us_aqi")>=0))return;
+    auto& v=out[AirQuality];v.headline=digits(num(a,"us_aqi"));v.unit=L"US AQI";v.stamp=t;
+    v.caption=L"CAMS / Open-Meteo";v.legend=utcLabel(t);
+    v.add(L"PM2.5",digits(num(a,"pm2_5"),1),L"µg/m³");v.add(L"PM10",digits(num(a,"pm10"),1),L"µg/m³");
+    v.add(L"OZONE",digits(num(a,"ozone"),1),L"µg/m³");v.add(L"CO",digits(num(a,"carbon_monoxide")),L"µg/m³");
+    if(p.lat<17||p.lat>73||p.lon> -56)return;
+    auto hms=json(get(L"api.wildfiredata.dev",L"/v1/smoke/latest.geojson"));
+    auto date=str(hms,"date");
+    if(!recent(iso(date+L"T00:00"),utc,172800))return;
+    for(auto& f:arr(at(hms,"features"))){
+        auto& g=at(f,"geometry");auto& xy=at(g,"coordinates");
+        bool hit=str(g,"type")==L"Polygon"?containsPoint(xy,p):
+            std::any_of(arr(xy).begin(),arr(xy).end(),[&](auto& poly){return containsPoint(poly,p);});
+        if(hit){
+            v.caption=L"HMS "+date.substr(5);v.legend=L"SMOKE "+str(at(f,"properties"),"density");break;
+        }
+    }
+}
+vector<uint32_t> pixels(const string& body){
+    static const unsigned char header[]={137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,1,0,0,0,1,0};
+    if(body.size()<33 || body.size()>1024*1024 || memcmp(body.data(),header,sizeof(header)))return {};
+    auto* stream=SHCreateMemStream(reinterpret_cast<const BYTE*>(body.data()),UINT(body.size()));
+    if(!stream)return {};
+    vector<uint32_t> rgba;
+    {
+        Gdiplus::Bitmap bmp(stream);
+        Gdiplus::Rect area(0,0,256,256);
+        Gdiplus::BitmapData data{};
+        if(bmp.GetWidth()==256 && bmp.GetHeight()==256 &&
+            bmp.LockBits(&area,Gdiplus::ImageLockModeRead,PixelFormat32bppPARGB,&data)==Gdiplus::Ok){
+            rgba.resize(256*256);
+            for(int y=0;y<256;++y)memcpy(rgba.data()+256*y,static_cast<BYTE*>(data.Scan0)+y*data.Stride,1024);
+            bmp.UnlockBits(&data);
+        }
+    }
+    stream->Release();
+    return rgba;
+}
+void radar(Series& out,Load get,const Place& p,Tick utc){
+    if(std::abs(p.lat)>83)return;
+    auto root=json(get(L"api.rainviewer.com",L"/public/weather-maps.json"));
+    auto& past=arr(at(at(root,"radar"),"past"));
+    auto& v=out[Radar];v.kind=Instrument::Precipitation;v.caption=L"RainViewer";
+    v.range=43./172*cos(p.lat*deg)*24901/128;
+    for(size_t i=past.size()>4?past.size()-4:0;i<past.size();i++){
+        Tick t=epoch(num(past[i],"time"));auto path=str(past[i],"path");
+        if(!recent(t,utc,4800)||path.rfind(L"/v2/radar/",0)||path.size()>72||
+            path.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789_-",10)!=wstring::npos)continue;
+        auto data=pixels(get(L"tilecache.rainviewer.com",path+format(L"/256/7/%.4f/%.4f/2/1_1.png",p.lat,p.lon)));
+        if(data.empty())continue;
+        v.frames.push_back(std::move(data));v.times.push_back(t);v.stamp=t;
+    }
+}
+void volcano(Series& out,Load get,const Place& p){
+    auto root=json(get(L"volcanoes.usgs.gov",L"/vsc/api/volcanoApi/elevated"));
+    auto& v=out[Volcano];
+    for(auto& row:arr(root)){
+        Contact a;a.name=str(row,"vName");a.lat=num(row,"lat");a.lon=num(row,"long");
+        a.subtitle=str(row,"alertLevel");put(a,L"AVIATION",str(row,"colorCode"));put(a,L"OBS",str(row,"obs"));
+        put(a,L"LEVEL",a.subtitle);v.nearby(p,a,24,13000);
+    }
+    v.kind=Instrument::World;
+}
+void buoys(Series& out,Load get,const Config& c,Tick utc){
+    std::istringstream input(get(L"www.ndbc.noaa.gov",L"/data/latest_obs/latest_obs.txt"));
+    string line;
+    while(std::getline(input,line)){
+        if(line.empty()||line[0]=='#'||line.size()>400)continue;
+        std::istringstream data(line);
+        string r[19];bool valid=true;
+        for(auto& s:r)if(!(data>>s)){valid=false;break;}
+        if(!valid)continue;
+        Contact a;a.lat=decimal(r[1]);a.lon=decimal(r[2]);
+        a.utc=iso(fromBytes(r[3]+"-"+r[4]+"-"+r[5]+"T"+r[6]+":"+r[7]));
+        if(!recent(a.utc,utc,10800))continue;
+        a.name=L"NDBC "+fromBytes(r[0]);a.subtitle=utcLabel(a.utc);
+        double temp=decimal(r[18]);
+        if(temp> -15 && temp<60)put(a,L"WATER",digits(c.degrees(temp)),c.temperatureUnit());
+        put(a,L"WAVES",digits(decimal(r[11]),1),L"m");put(a,L"PERIOD",digits(decimal(r[12]),1),L"s");
+        put(a,L"WIND",digits(decimal(r[9]),1),L"m/s");
+        if(!a.fields.empty())out[Ocean].nearby(c.place,a,10,200);
+    }
+    // NDBC separates wind waves and swell in the spectral summary. Bound
+    // additional traffic to the closest reporting wave buoy once per hour.
+    for(auto& pt:out[Ocean].points){
+        auto station=pt.name.substr(5);
+        if(station.size()!=5 || station.find_first_not_of(L"0123456789")!=wstring::npos ||
+            std::none_of(pt.fields.begin(),pt.fields.end(),[](auto& f){return f.title==L"WAVES";}))continue;
+        std::istringstream spec(get(L"www.ndbc.noaa.gov",L"/data/realtime2/"+station+L".spec"));
+        while(std::getline(spec,line)){
+            if(line.empty()||line[0]=='#')continue;
+            std::istringstream row(line);
+            string f[8];for(auto& token:f)row>>token;
+            auto t=iso(fromBytes(f[0]+"-"+f[1]+"-"+f[2]+"T"+f[3]+":"+f[4]));
+            if(!recent(t,utc,10800) || !(decimal(f[6])>=0) || !(decimal(f[7])>0))break;
+            for(auto& field:pt.fields){
+                if(field.title==L"WAVES")field={L"SWELL",fromBytes(f[6]),L"m"};
+                else if(field.title==L"PERIOD")field.value=fromBytes(f[7]);
+            }
+            break;
+        }
+        break;
+    }
+}
+void tides(Series& out,Load get,const Place& p,Tick utc){
+    std::istringstream data(tile('t',p));string line;
+    double best=120;wstring id,name;
+    while(std::getline(data,line)){
+        auto a=columns(line,'\t');if(a.size()<4)continue;
+        double miles=distanceMiles(p.lat,p.lon,decimal(a[0]),decimal(a[1]));
+        if(miles<best){id=fromBytes(a[2]);name=fromBytes(a[3]);best=miles;}
+    }
+    if(id.empty())return;
+    Tick time=utc*10000000;FILETIME ft{DWORD(time),DWORD(time>>32)};SYSTEMTIME d{};
+    FileTimeToSystemTime(&ft,&d);
+    auto query=[&](const wchar_t* interval){
+        auto path=format(L"/api/prod/datagetter?product=predictions&begin_date=%04d%02d%02d%%20%02d:00&range=48&datum=MLLW&station=",
+                        d.wYear,d.wMonth,d.wDay,d.wHour)+id+L"&time_zone=gmt&units=english&interval="+interval+L"&format=json";
+        return json(get(L"api.tidesandcurrents.noaa.gov",path));
+    };
+    auto hilo=query(L"hilo");
+    auto& v=out[Tides];v.kind=Instrument::Chart;v.caption=name;v.legend=L"MLLW";
+    for(auto& row:arr(at(hilo,"predictions"))){
+        Tick t=iso(str(row,"t"));if(t<=utc)continue;
+        Contact pt;pt.utc=t;pt.name=str(row,"type")==L"H"?L"HIGH":L"LOW";pt.subtitle=digits(num(row,"v"),1)+L" ft";
+        v.points.push_back(pt);
+    }
+    if(v.points.empty())return;
+    auto hourly=query(L"h");
+    for(auto& row:arr(at(hourly,"predictions"))){
+        double h=num(row,"v");if(!std::isfinite(h))continue;
+        v.trace.push_back(h);v.times.push_back(iso(str(row,"t")));
+    }
+    v.deadline=v.points.front().utc;
+}
+void alerts(Series& out,Load get,const Place& p,Tick utc){
+    if(p.lon> -60||p.lat<16)return;
+    auto root=json(get(L"api.weather.gov",format(L"/alerts/active?point=%.4f,%.4f",p.lat,p.lon)));
+    auto& v=out[Alerts];v.kind=Instrument::Table;
+    for(auto& f:arr(at(root,"features"))){
+        auto& a=at(f,"properties");Contact pt;pt.name=str(a,"event");pt.utc=iso(str(a,"expires"));
+        if(str(a,"status")!=L"Actual"||pt.utc<=utc||pt.name.empty())continue;
+        pt.subtitle=str(a,"severity");
+        put(pt,L"ISSUED",utcLabel(iso(str(a,"effective")),true));put(pt,L"EXPIRES",utcLabel(pt.utc,true));
+        put(pt,L"OFFICE",str(a,"senderName"));
+        if(pt.subtitle==L"Severe"||pt.subtitle==L"Extreme"){
+            v.event=pt.name;v.warning=true;v.alertUntil=pt.utc;v.points.insert(v.points.begin(),pt);
+        }else v.points.push_back(pt);
+    }
+}
+void radiation(Series& out,Load get,const Place& p,Tick utc){
+    if(p.lon<3||p.lon>17||p.lat<46||p.lat>56)return;
+    auto data=json(get(L"www.imis.bfs.de",L"/ogc/opendata/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=opendata:odlinfo_odl_1h_latest&outputFormat=application/json"));
+    for(auto& f:arr(at(data,"features"))){
+        auto& a=at(f,"properties");auto& xy=at(at(f,"geometry"),"coordinates");
+        Contact pt;pt.lat=val(nth(xy,1));pt.lon=val(nth(xy,0));pt.utc=iso(str(a,"end_measure"));
+        if(num(a,"site_status")!=1 || !recent(pt.utc,utc,14400))continue;
+        pt.name=str(a,"name");pt.subtitle=utcLabel(pt.utc);
+        put(pt,L"GAMMA",digits(num(a,"value"),3),L"µSv/h");
+        put(pt,L"COSMIC",digits(num(a,"value_cosmic"),3),L"µSv/h");
+        out[Radiation].nearby(p,pt,10,125);
+    }
+}
+
+void closeApproaches(Series& out,Load get,Tick utc){
+    auto data=json(get(L"ssd-api.jpl.nasa.gov",L"/cad.api?dist-max=0.1&diameter=true&limit=10"));
+    auto& v=out[Asteroids];v.kind=Instrument::Table;v.caption=L"JPL / CAD";
+    for(auto& row:arr(at(data,"data"))){
+        Contact pt;
+        pt.utc=epoch((val(nth(row,2))-2440587.5)*86400-69.184);
+        if(pt.utc<=utc || !nth(row,0).is<string>())continue;
+        pt.name=fromBytes(nth(row,0).get<string>());
+        pt.subtitle=digits(val(nth(row,4))*389.172,2)+L" LD";
+        double d=val(nth(row,11))*1000;
+        bool estimate=!(d>0);
+        if(estimate)d=1329000/sqrt(.14)*pow(10,-val(nth(row,10))/5);
+        put(pt,estimate?L"EST. DIA":L"DIAMETER",digits(d),L"m");
+        put(pt,L"SPEED",digits(val(nth(row,7)),1),L"km/s");put(pt,L"UTC",utcLabel(pt.utc,true));
+        put(pt,L"DISTANCE",pt.subtitle);v.points.push_back(pt);
+    }
+    if(!v.points.empty())v.deadline=v.points.front().utc;
+}
+void probes(Series& out,Load get,Tick utc){
+    for(int n=1;n<=2;n++){
+        auto path=L"/api/horizons.api?format=json&COMMAND=%27-3"+std::to_wstring(n)+
+            L"%27&CENTER=%27500%40399%27&MAKE_EPHEM=YES&EPHEM_TYPE=OBSERVER&QUANTITIES=%2720,21%27&OBJ_DATA=NO&TLIST="+digits((utc-unixBase)/86400.+2440587.5,6);
+        auto root=json(get(L"ssd.jpl.nasa.gov",path));
+        auto& result=at(root,"result");if(!result.is<string>())continue;
+        std::istringstream data(between(result.get<string>(),"$$SOE","$$EOE"));
+        string date,time;double au,rate,delay;
+        if(!(data>>date>>time>>au>>rate>>delay)||!(au>1 && au<1000 && delay>0))continue;
+        auto& v=out[Voyager];v.kind=Instrument::Table;v.caption=L"JPL / HORIZONS";
+        Contact pt;pt.name=format(L"Voyager %d",n);pt.subtitle=digits(au,2)+L" AU";
+        put(pt,L"EARTH",digits(au*.14959787,2),L"Gkm");put(pt,L"LIGHT TIME",digits(delay/60.,2),L"h");
+        put(pt,L"RADIAL",digits(rate,1),L"km/s");put(pt,L"UTC",utcLabel(utc,true));v.points.push_back(pt);
+    }
+}
+void reentries(Series& out,Load get,Tick utc){
+    auto data=json(get(L"sicto.si",L"/api/sis-reentry.php?a=list"));
+    for(auto& row:arr(at(data,"satellites"))){
+        auto& when=at(row,"when");
+        auto t=iso(str(row,"epoch"));
+        if(str(row,"state")!=L"falling" || !recent(t,utc,30*86400) || str(when,"middle").empty())continue;
+        auto& v=out[Reentry];v.kind=Instrument::Table;v.caption=L"SIS / EST.";
+        Contact pt;pt.name=str(row,"name");pt.subtitle=str(when,"middle");
+        put(pt,L"EARLY",str(when,"early"));put(pt,L"LATE",str(when,"late"));
+        put(pt,L"NORAD",digits(num(row,"norad")));put(pt,L"EPOCH",utcLabel(t,true));
+        v.points.push_back(pt);
+    }
+}
+void worldFlights(Series& out,Load get){
+    auto html=get(L"www.adsb.lol",L"/live");
+    auto pos=html.find("aircraft tracked and aircraft on the ground right now");
+    if(pos==string::npos)return;
+    auto counts=between(string_view(html).substr(pos),"<dd>","</dd>");
+    auto dot=counts.find("·");if(dot==string::npos)return;
+    unsigned all=0,ground=0;
+    if(sscanf(counts.c_str(),"%u",&all)!=1 || sscanf(counts.c_str()+dot+2,"%u",&ground)!=1 ||
+       all<ground || all>1000000)return;
+    auto& v=out[TotalPlanes];v.headline=std::to_wstring(all);v.unit=L"ADS-B";v.caption=L"adsb.lol";
+    v.add(L"GROUND",digits(ground));v.add(L"AIRBORNE",digits(all-ground));
+}
+void outages(Series& out,Load get,Tick utc){
+    std::map<wstring,std::pair<double,double>> centers;
+    std::istringstream input(tile('c'));string line;
+    while(std::getline(input,line)){
+        auto a=columns(line,'\t');if(a.size()>=3)centers[fromBytes(a[2])]={decimal(a[0]),decimal(a[1])};
+    }
+    auto root=json(get(L"api.ioda.inetintel.cc.gatech.edu",format(L"/v2/outages/events?entityType=country&from=%llu&until=%llu&limit=25",utc-unixBase-86400,utc-unixBase)));
+    auto& v=out[Outages];v.kind=Instrument::World;v.caption=L"IODA / 24H";
+    for(auto& a:arr(at(root,"data"))){
+        auto loc=str(a,"location");
+        if(loc.rfind(L"country/",0)||!centers.count(loc.substr(8)))continue;
+        auto xy=centers.at(loc.substr(8));Contact pt;pt.lat=xy.first;pt.lon=xy.second;
+        pt.name=str(a,"location_name");pt.utc=epoch(num(a,"start"));pt.subtitle=str(a,"datasource");
+        if(!pt.utc || !(num(a,"duration")>=0))continue;
+        put(pt,L"START",utcLabel(pt.utc,true));put(pt,L"DURATION",digits(num(a,"duration")/60),L"min");
+        put(pt,L"SIGNAL",pt.subtitle);v.points.push_back(pt);
+    }
+}
+void cables(Series& out,Load get,const Place& p){
+    auto root=json(get(L"www.submarinecablemap.com",L"/api/v3/cable/cable-geo.json"));
+    auto& v=out[Cables];v.caption=L"TeleGeography";
+    for(auto& f:arr(at(root,"features"))){
+        Contact pt;pt.name=str(at(f,"properties"),"name");double best=13000;
+        for(auto& line:arr(at(at(f,"geometry"),"coordinates"))){
+            vector<POINT> path;
+            for(auto& xy:arr(line)){
+                double lat=val(nth(xy,1)),lon=val(nth(xy,0));
+                if(!(std::abs(lat)<=90 && std::abs(lon)<=180))continue;
+                POINT point{LONG(round(lon*10)),LONG(round(lat*10))};
+                if(!path.empty() && abs(point.x-path.back().x)<12 && abs(point.y-path.back().y)<12)continue;
+                path.push_back(point);
+                double miles=distanceMiles(p.lat,p.lon,lat,lon);
+                if(miles<best){pt.lat=lat;pt.lon=lon;best=miles;}
+            }
+            if(path.size()>1)v.paths.push_back(std::move(path));
+        }
+        if(best<13000)v.nearby(p,pt,10,13000);
+    }
+    v.kind=Instrument::World;
+}
+void grid(Series& out,Load get){
+    std::istringstream fuel(get(L"www.caiso.com",L"/outlook/current/fuelsource.csv"));
+    std::istringstream demand(get(L"www.caiso.com",L"/outlook/current/demand.csv"));
+    auto& load=out[PowerGrid];auto& green=out[Renewables];
+    load.kind=green.kind=Instrument::Chart;
+    string line;
+    while(std::getline(demand,line)){
+        auto a=columns(line);
+        if(a.size()<4 || !(decimal(a[3])>0))continue;
+        load.trace.push_back(decimal(a[3]));load.headline=fromBytes(a[3]);load.unit=L"MW";
+        load.caption=L"CAISO / "+fromBytes(a[0])+L" PT";load.legend=L"LOAD";
+    }
+    while(std::getline(fuel,line)){
+        auto a=columns(line);if(a.size()<14)continue;
+        double clean=0,total=0;
+        for(int i=1;i<14;i++){
+            double n=decimal(a[i]);
+            if(i==11 || i==12)continue;
+            if(i<=6)clean+=n;
+            total+=n;
+        }
+        if(!(total>0))continue;
+        green.trace.push_back(clean/total*100);green.headline=digits(green.trace.back(),1);green.unit=L"%";
+        green.caption=L"CAISO / "+fromBytes(a[0])+L" PT";green.legend=L"GEN";
+        green.fields.clear();load.fields.clear();
+        for(auto v:{&green,&load}){
+            v->add(L"GENERATION",digits(total),L"MW");v->add(L"SOLAR",fromBytes(a[1]),L"MW");
+            v->add(L"WIND",fromBytes(a[2]),L"MW");v->add(L"NUCLEAR",fromBytes(a[8]),L"MW");
+        }
+    }
+}
+void trains(Series& out,Load get,const Place& p,Tick utc){
+    if(p.lon> -60||p.lon< -133||p.lat>56||p.lat<22)return;
+    auto root=json(get(L"api-v3.amtraker.com",L"/v3/trains"));
+    if(!root.is<picojson::object>())return;
+    for(auto& line:root.get<picojson::object>())for(auto& a:arr(line.second)){
+        if(str(a,"trainState")!=L"Active")continue;
+        Contact pt;pt.lat=num(a,"lat");pt.lon=num(a,"lon");pt.utc=iso(str(a,"updatedAt"));
+        if(!recent(pt.utc,utc,1800))continue;
+        pt.name=str(a,"trainNum")+L" "+str(a,"routeName");pt.subtitle=str(a,"destName");
+        put(pt,L"SPEED",digits(num(a,"velocity")),L"mph");put(pt,L"HEADING",str(a,"heading"));
+        put(pt,L"TO",pt.subtitle);put(pt,L"UTC",utcLabel(pt.utc));out[Rail].nearby(p,pt,10,175);
+    }
+}
+void trafficReports(Series& out,Load get,const Place& p){
+    if(p.lon< -127||p.lon> -112||p.lat<31||p.lat>44)return;
+    auto xml=get(L"media.chp.ca.gov",L"/sa_xml/sa.xml");
+    string_view body(xml);
+    while(!body.empty()){
+        size_t end=body.find("</Log>");if(end==string_view::npos)break;
+        auto record=body.substr(0,end);body.remove_prefix(end+6);
+        auto coords=columns(between(record,"<LATLON>","<"),':');if(coords.size()!=2)continue;
+        Contact pt;pt.lat=decimal(coords[0])/1e6;pt.lon=-std::abs(decimal(coords[1]))/1e6;
+        pt.name=fromBytes(between(record,"<LogType>","<"));pt.subtitle=fromBytes(between(record,"<Location>","<"));
+        put(pt,L"AREA",fromBytes(between(record,"<Area>","<")));put(pt,L"ROAD",pt.subtitle);
+        put(pt,L"PT",fromBytes(between(record,"<LogTime>","<")));out[Road].nearby(p,pt,10,90);
+    }
+}
+void pressure(Series& out,Load get,const Place& p,Tick utc){
+    auto root=json(get(L"api.open-meteo.com",L"/v1/forecast?"+params(p)+L"&hourly=snow_depth,snowfall,pressure_msl&past_days=1&forecast_days=2&timeformat=unixtime"));
+    auto& h=at(root,"hourly");auto& time=arr(at(h,"time"));double total=0;
+    for(size_t i=0;i<time.size();++i){
+        auto t=epoch(val(time[i]));if(t>utc||!recent(t,utc,86399))continue;
+        for(auto id:{Pressure,Snow}){
+            double n=val(nth(at(h,id==Snow?"snow_depth":"pressure_msl"),i));
+            if(!std::isfinite(n))continue;
+            auto& v=out[id];v.kind=Instrument::Chart;v.stamp=t;v.caption=L"Open-Meteo";v.legend=L"24H";
+            v.trace.push_back(n);
+            if(id==Snow){
+                total+=val(nth(at(h,"snowfall"),i),0);
+                v.headline=digits(n*100,1);v.unit=L"cm";
+            }else{v.headline=digits(n,1);v.unit=L"hPa";}
+        }
+    }
+    if(out.count(Pressure)){
+        auto& v=out.at(Pressure);v.add(L"Δ 24H",digits(v.trace.back()-v.trace.front(),1),L"hPa");
+        v.add(L"MIN",digits(*std::min_element(v.trace.begin(),v.trace.end()),1));v.add(L"MAX",digits(*std::max_element(v.trace.begin(),v.trace.end()),1));
+    }
+    if(out.count(Snow))out.at(Snow).add(L"SNOW / 24H",digits(total,1),L"cm");
+}
+} // namespace
+Series getViews(Metric id,const Config& c,Tick utc,Load get){
+    Series out;
+    for(auto pair:{std::pair{Aprs,L"aprs.csv"},{Broadcast,L"broadcast.csv"},{Towers,L"towers.csv"},
+        {Radiation,L"radiation.csv"},{TotalPlanes,L"aircraft.csv"},{Reentry,L"reentry.csv"}}){
+        if(id!=pair.first)continue;
+        auto local=parseTelemetry(telemetryPath()+pair.second,id,c,utc);
+        if(local.count(id)&&!local.at(id).empty())return local;
+    }
+    const auto& p=c.place;
+    switch(id){
+    case Aprs:if(get==downloadFeed)out[Aprs]=readAprs(c,utc);break;
+    case Quakes:seismic(out,get,p,utc);break;
+    case HF:propagation(out,get);break;
+    case SpaceWx:solarActivity(out,get,utc);break;
+    case Metar:airports(out,get,c,utc);break;
+    case Water:if(p.lon< -112 && p.lon> -127 && p.lat>30 && p.lat<44)infrastructure(out,id,get,p);break;
+    case Broadcast:case Towers:infrastructure(out,id,get,p);break;
+    case Fires:fires(out,get,p,utc);break;
+    case Lightning:lightning(out,get,p,utc);break;
+    case AirQuality:air(out,get,p,utc);break;
+    case Radar:radar(out,get,p,utc);break;
+    case Volcano:volcano(out,get,p);break;
+    case Ocean:buoys(out,get,c,utc);break;
+    case Tides:tides(out,get,p,utc);break;
+    case Alerts:alerts(out,get,p,utc);break;
+    case Radiation:radiation(out,get,p,utc);break;
+    case Asteroids:closeApproaches(out,get,utc);break;
+    case Voyager:probes(out,get,utc);break;
+    case Reentry:reentries(out,get,utc);break;
+    case TotalPlanes:worldFlights(out,get);break;
+    case Outages:outages(out,get,utc);break;
+    case Cables:cables(out,get,p);break;
+    case PowerGrid:grid(out,get);break;
+    case Rail:trains(out,get,p,utc);break;
+    case Road:trafficReports(out,get,p);break;
+    case Snow:pressure(out,get,p,utc);break;
+    default:break;
+    }
+    for(auto it=out.begin();it!=out.end();)if(it->second.empty())it=out.erase(it);else ++it;
+    return out;
+}
+} // namespace hud

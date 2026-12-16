@@ -14,6 +14,14 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
+## 67 new readings
+
+The [instrument guide](INSTRUMENTS.md) covers 67 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+
+Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu. **Operating mode** narrows the rotation without clearing your choices.
+
+![Moon phase, local earthquakes, amateur repeaters, day and night, solar activity and airports](docs/instrument-preview.png)
+
 ## Start here
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. The executable is unsigned, so [managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may block it.
@@ -89,13 +97,15 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 ### Readings
 
-**Every reading except Battery starts on**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
+**The original Readings switches start on except Battery**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
 **Hide the footer** by switching off **Date**, **Local clock** and **Uptime** in **Settings → Readings**. When the last switch goes off, the line and its space disappear. Turning any one back on restores the line and the selected reading.
 
-Use **Readings → Rocket launches** to show or hide the launch strip. **Launches → Show nearby launches** controls the same setting. The two weather switches are available in both **Readings** and **Location**. Keep at least one reading enabled.
+**Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus. Keep at least one reading enabled.
 
-![Readings with Flight grid enabled and Battery off](docs/readings.png)
+Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and footer controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
+
+![The wider Readings panel with ten category shortcuts, system switches and hardware sensors](docs/readings.png)
 
 | Reading | What it shows |
 | --- | --- |
@@ -170,7 +180,7 @@ The screenshot uses a fictional song. You can keep the strip in place with **Hol
 
 ### Weather
 
-Choose a city in **Settings → Location**. The same city centers the aircraft, vessel, launch and satellite trackers. The HUD keeps your saved weather city on upgrade. The default is **Tokyo, Japan** in **°C**. Use **Show local weather** for current conditions and **Weekly forecast** for a seven-day outlook. You can enable either one or both.
+Choose a city in **Settings → Location**. The same city centers the aircraft, vessel, launch and satellite trackers. The HUD keeps your saved weather city on upgrade. The default is **Tokyo, Japan** in **°C**. Under **Readings → Environment**, use **Weather** for current conditions and **Weekly forecast** for a seven-day outlook. You can enable either one or both.
 
 | Current conditions | Weekly forecast |
 | :---: | :---: |
@@ -190,7 +200,7 @@ If an update fails, current conditions show their age and disappear after two ho
 
 ### Flight grid
 
-1. Open **Settings → Aircraft** and turn on **Flight grid**. The switch in **Readings** controls the same feature.
+1. Open **Settings → Readings → Traffic** and turn on **Flight grid**. The **Aircraft** tab has the map and location options.
 2. Choose **Change location** to open the shared location settings.
 3. Right-click the tray icon and choose **Flight grid** to show it now. Choose **Hold layout** to keep it on screen while the highlighted flight cycles.
 
@@ -202,7 +212,7 @@ North is up. The green diamond marks the selected location. The HUD plots the **
 
 **City and coastline map** starts on. A thin blue line traces the coast and a pale tint marks the water. The HUD chooses up to four nearby city labels that fit around the aircraft, compass and scale. Turn off the switch in **Settings → Aircraft** for the plain grid.
 
-The aircraft, marine and satellite maps use an [offline atlas](third_party/maps/README.md) embedded in the EXE. Its 34,294 place names and two coastline detail levels add about 1.48 MB. The HUD caches the view around your selected location. Maps make no network requests. City labels use the names in the source data and coastlines are approximate.
+The aircraft, marine and satellite maps use an [offline atlas](third_party/maps/README.md) embedded in the EXE. Its 34,294 place names and two coastline detail levels add about 1.48 MB. The HUD caches the view around your selected location. The embedded basemaps make no network requests. City labels use the names in the source data and coastlines are approximate.
 
 The blue ring starts on the nearest aircraft and moves about every three seconds. It visits the rest in random order before starting another round. The line under the plot shows the selected aircraft’s distance rank, call sign or registration when available, and distance in miles.
 
@@ -212,7 +222,7 @@ The green time is the snapshot time on your PC. Positions refresh **every five m
 
 ### Marine traffic
 
-Right-click the tray icon and choose **Marine traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
+Enable **Marine traffic** under **Readings → Traffic**, then right-click the tray icon and choose **Marine traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
 
 | Simulated traffic off Long Beach | Marine settings |
 | :---: | :---: |
@@ -227,7 +237,7 @@ Data: [AISHub contributors](https://www.aishub.net/) via [Open Waters AIS](https
 
 ### Satellite grid
 
-1. Open **Settings → Satellites** and turn on **Satellite grid**. Choose **Change location** to open the shared city search.
+1. Open **Settings → Readings → Space** and turn on **Satellite grid**. In **Satellites**, choose **Change location** to open the shared city search.
 2. Turn on **Hide Starlink** to make room for other satellite families.
 3. Turn on **Hide NORAD-only satellites** to skip satellites whose purpose line would show only a NORAD catalog number. Satellites with a recognized purpose remain eligible.
 4. Right-click the tray icon and choose **Satellite grid** to see it immediately. **Hold layout** keeps the grid in place while the blue highlight advances every three seconds.
@@ -248,9 +258,9 @@ The display estimates positions above the horizon. Daylight, clouds, Earth's sha
 
 The launch tracker starts on and uses the shared location. The strip stays hidden when no launches match.
 
-1. Open **Settings → Launches** and enable **Show nearby launches**. Choose **Change location** to open the shared location settings.
+1. Open **Settings → Readings → Space** and enable **Rocket launches**. In **Launches**, choose **Change location** to open the shared location settings.
 2. Choose a **Search radius** from 100 to 2,000 miles. The default covers all providers within **500 miles**. Turn on **SpaceX only** to narrow the results.
-3. Watch the horizontal history strip. It scrolls through nearby events in time order and shares that space with the history graph, hardware sensors, network adapter and music. In a 1×1 layout, turn off **History graph**, **PC temperatures**, **Fan speeds**, **Network adapter** and **Now playing** in Readings for a dedicated launch strip. Turn off **Hide strip when no launches match** to see an empty or offline message.
+3. Watch the horizontal history strip. It scrolls through nearby events in time order and shares that space with the history graph, hardware sensors, network adapter and music. In a 1×1 layout, turn off the additional strips in **Readings → Hardware** as well as **History graph**, **PC temperatures**, **Fan speeds**, **Network adapter** and **Now playing** in Readings for a dedicated launch strip. Turn off **Hide strip when no launches match** to see an empty or offline message.
 
 ![Launch settings with a 500-mile search and all providers enabled](docs/launches.png)
 
@@ -270,6 +280,8 @@ The two launch examples use **simulated schedules**. The strip shows the provide
 The feed refreshes hourly. A last-minute delay may reach the HUD after the countdown ends. Check the launch provider for live confirmation.
 
 ### Network and privacy
+
+The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). Audio spectrum, top processes, latency probes, local inference, APRS, UPS and battery health are opt-in.
 
 **Network adapter** and **Public IP** start on. The HUD requests a plain-text IP address from [ipify](https://www.ipify.org/) over HTTPS when a route is available. It refreshes every 30 minutes, retries after five minutes on failure and checks again when the adapter or local address changes. The request contains no adapter name, local IP or sensor data. Addresses stay in memory and the HUD never writes them to its settings file.
 
@@ -310,14 +322,14 @@ Preferences are saved in `EvangelionHUD.json` beside the executable after a chan
 
 ## Build from source
 
-Use PowerShell and a **64-bit MinGW-w64 GCC toolchain with POSIX threads**. The build was tested with GCC 12.2. Put the toolchain's `bin` folder on `PATH` so that `g++`, `windres` and `objdump` are available. Run these commands in the project root.
+Use PowerShell and a **64-bit MinGW-w64 GCC toolchain with POSIX threads**. The build was tested with GCC 12.2. Put the toolchain's `bin` folder on `PATH` so that `gcc`, `g++`, `windres` and `objdump` are available. Run these commands in the project root.
 
 ```powershell
 .\build.ps1 -Test
 .\dist\EvangelionHUD.exe
 ```
 
-The build script compiles the manifest, icon and credits with `windres`, compiles the C++17 sources with size optimization, then links a Windows GUI executable with the MinGW runtimes linked statically. It checks the imported libraries and places the portable executable in `dist`. Intermediate objects go in `build`. Both folders are ignored by Git. Quit any copy running from `build` or `dist` before rebuilding.
+The build script compiles the manifest, icon and credits with `windres`, compiles the Astronomy Engine C source and the C++17 sources with size optimization, then links a Windows GUI executable with the MinGW runtimes linked statically. It checks the imported libraries and places the portable executable in `dist`. Intermediate objects go in `build`. Both folders are ignored by Git. Quit any copy running from `build` or `dist` before rebuilding.
 
 | Command | Purpose |
 | --- | --- |
@@ -357,15 +369,17 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 - **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In Appearance, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
 - **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in Appearance.
-- **No weather** — Open **Settings → Location**. Check the switches, city and last update. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
+- **No weather** — Check the switches in **Readings → Environment**, then check the city and last update in **Location**. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
 - **No satellites** — Enable **Satellite grid** and choose it in the tray menu. If the catalog is unavailable, check your PC's date and time and internet connection. The [provider’s usage policy](https://celestrak.org/usage-policy.php) limits repeated requests, so restarting the widget preserves the retry time.
 - **No vessels** — Check **Settings → Marine**, switch off **Hide stationary vessels** and check the shared city. A location far inland or outside receiver coverage may have no recent reports.
-- **No aircraft** — Check the selected city and **Flight grid** switch in **Settings → Aircraft**. [Receiver coverage](https://www.adsb.lol/docs/open-data/coverage) varies. The HUD skips ground traffic and reports with positions over a minute old at download. If requests are rate limited, it waits for the provider’s retry interval.
+- **No aircraft** — Check the selected city in **Aircraft** and the **Flight grid** switch in **Readings → Traffic**. [Receiver coverage](https://www.adsb.lol/docs/open-data/coverage) varies. The HUD skips ground traffic and reports with positions over a minute old at download. If requests are rate limited, it waits for the provider’s retry interval.
 - **No song information** — Check **Settings → Readings → Now playing** and choose **Resume shuffle**. If Windows media controls don’t show the title either, the player may not share it. The HUD cannot identify a track from sound alone.
 - **No launch strip** — Open **Settings → Launches** and check the nearby count. Allow up to a minute for the first download. If the count is zero, confirm the launch city, widen the radius or turn off **SpaceX only**. With matches available, choose **Resume shuffle** if the layout is held. The graph shares the strip by default.
 - **Schedule unavailable** — The HUD retries in an hour. Local readings keep working. Turn off **Hide strip when no launches match** to see schedule messages on the desktop.
 
 ## Sources and credits
+
+See the [instrument source directory](INSTRUMENTS.md#where-the-readings-come-from) for additional feeds and the [station catalog notes](third_party/stations/README.md) for offline data and credits.
 
 ### Where the readings come from
 

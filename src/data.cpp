@@ -111,6 +111,17 @@ bool loadConfig(const wstring& path, Config& c){
     flag("satelliteMap",c.satelliteMap);
     flag("marineMap",c.marineMap);
     flag("hideStationary",c.hideStationary);
+    flag("eventPriority",c.priority);flag("instrumentTones",c.tones);
+    c.mode=Mode(integer("operationMode",0,0,4));
+    c.radioModes=integer("radioModes",15,1,15);
+    c.radioBands=integer("radioBands",7,1,7);
+    if(obj.get("instruments").is<picojson::object>()){
+        const auto& flags=obj.get("instruments");
+        for(auto& spec:channels){
+            const auto& v=flags.get(utf8(spec.name));
+            if(v.is<bool>())c.enabled[spec.id]=v.get<bool>();
+        }
+    }
     // The original top-level weather location is now shared by all four
     // readings. Fall back to an older tracker location if it was missing.
     auto p=location(obj);
@@ -148,6 +159,12 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["satelliteMap"]=Json(c.satelliteMap);
     obj["marineMap"]=Json(c.marineMap);
     obj["hideStationary"]=Json(c.hideStationary);
+    obj["eventPriority"]=Json(c.priority);obj["instrumentTones"]=Json(c.tones);
+    obj["operationMode"]=Json(double(c.mode));
+    obj["radioModes"]=Json(double(c.radioModes));obj["radioBands"]=Json(double(c.radioBands));
+    picojson::object readings;
+    for(auto& spec:channels)readings[utf8(spec.name)]=Json(bool(c.enabled[spec.id]));
+    obj["instruments"]=Json(readings);
     return saveObject(path,obj);
 }
 
@@ -264,23 +281,25 @@ bool WeatherCache::load(const wstring& path,const Place& place,Tick utc){
 
 // Fixed HTTPS endpoints only. Never block the tray thread or allow a redirect
 // to send a location to a different service.
-static string download(const wchar_t* host,const wstring& path,bool schedule=false,unsigned* retrySeconds=nullptr){
+static string download(const wchar_t* host,const wstring& path,bool schedule=false,unsigned* retrySeconds=nullptr,size_t cap=0){
     const bool orbit=!wcscmp(host,L"celestrak.org");
     const bool marine=!wcscmp(host,L"ais.openwaters.io");
-    const size_t limit=orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
+    const size_t limit=cap?cap:orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
-    Handle session(WinHttpOpen(L"EvangelionHUD/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+    Handle session(WinHttpOpen(L"EvangelionHUD/1.1 (https://github.com/ChrisToumanian/evangelion-hud)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
     // Assembling the 100-event global schedule can take tens of seconds.
     // This call runs on the dedicated launch worker, independent of weather.
-    WinHttpSetTimeouts(session.get(),4000,4000,5000,schedule?45000:6000);
+    const bool slow=cap && (!wcscmp(host,L"www.adsb.lol") || !wcscmp(host,L"ssd-api.jpl.nasa.gov") ||
+                              !wcscmp(host,L"api.ioda.inetintel.cc.gatech.edu"));
+    WinHttpSetTimeouts(session.get(),4000,4000,5000,schedule?45000:slow?35000:cap?10000:6000);
     Handle conn(WinHttpConnect(session.get(),host,INTERNET_DEFAULT_HTTPS_PORT,0),WinHttpCloseHandle);
     if(!conn)return {};
     Handle req(WinHttpOpenRequest(conn.get(),L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE),WinHttpCloseHandle);
     if(!req)return {};
     DWORD policy=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(req.get(),WINHTTP_OPTION_REDIRECT_POLICY,&policy,sizeof(policy));
-    if(schedule||retrySeconds||orbit){
+    if(schedule||retrySeconds||orbit||cap){
         DWORD compression=WINHTTP_DECOMPRESSION_FLAG_GZIP;
         WinHttpSetOption(req.get(),WINHTTP_OPTION_DECOMPRESSION,&compression,sizeof(compression));
     }
@@ -303,6 +322,11 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
         data.append(block,n);
     }
     return {};
+}
+string downloadFeed(const wchar_t* host,const wstring& path){
+    // Fixed provider allowlist at call sites. Never follow externally supplied URLs.
+    const bool fire=!wcscmp(host,L"firms.modaps.eosdis.nasa.gov");
+    return download(host,path,false,nullptr,(fire?16u:4u)*1024*1024);
 }
 wstring fetchAddress(bool ipv6){
     return parseAddress(download(ipv6?L"api6.ipify.org":L"api.ipify.org",L"/"),ipv6);

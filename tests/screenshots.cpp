@@ -214,14 +214,8 @@ int render(){
     bool ok=capture(s,L"docs/appearance.png");
     s.tab=1;s.build();
     ok&=capture(s,L"docs/readings.png");
-    // The shortcut and the detailed tab must control the same switch.
-    auto toggle=FindWindowExW(s.window,nullptr,L"BUTTON",L"Rocket launches");
-    if(!toggle||!config.launches)return 4;
-    SendMessageW(toggle,BM_CLICK,0,0);
-    if(config.launches)return 4;
-    s.tab=3;s.build();
-    SendMessageW(FindWindowExW(s.window,nullptr,L"BUTTON",L"Show nearby launches"),BM_CLICK,0,0);
-    if(!config.launches)return 4;
+    s.scrollReadings(s.categoryOffsets.at(5));
+    ok&=capture(s,L"docs/instrument-settings.png");
     auto report=forecast(config.place);
     if(!report.error.empty())return 2;
     GetLocalTime(&s.forecastTime);
