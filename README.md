@@ -14,7 +14,7 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.4.1](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.4.1)** · The [Planets map](#planets) shows all eight planets around the Sun. Follow Earth, Uranus or any other planet as the highlight moves through the solar system.
+**New in [v1.4.2](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.4.2)** · [Settings](#general) now has smoother buttons, switches and sliders. The orange track shows each slider’s value, and a focus ring marks the handle when you use the keyboard.
 
 ## Choose what rotates
 

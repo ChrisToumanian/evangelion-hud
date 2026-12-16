@@ -3,6 +3,8 @@
 #include <shellapi.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <objidl.h>
+#include <gdiplus.h>
 
 namespace hud {
 namespace {
@@ -24,11 +26,74 @@ void fill(HDC dc,RECT r,COLORREF color){
     SetDCBrushColor(dc,color);
     FillRect(dc,&r,HBRUSH(GetStockObject(DC_BRUSH)));
 }
-void roundBox(HDC dc,RECT r,int diameter,COLORREF color){
-    auto brush=SelectObject(dc,GetStockObject(DC_BRUSH)),pen=SelectObject(dc,GetStockObject(NULL_PEN));
-    SetDCBrushColor(dc,color);
-    RoundRect(dc,r.left,r.top,r.right,r.bottom,diameter,diameter);
-    SelectObject(dc,brush);SelectObject(dc,pen);
+// GDI+ paints just the control surfaces. Keep native text, focus and hit testing.
+struct ControlPaint {
+    Gdiplus::Graphics g;
+    explicit ControlPaint(HDC dc):g(dc){
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias8x8);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    }
+    static Gdiplus::Color tint(COLORREF rgb,int lift=0){
+        auto channel=[&](int c){return BYTE(std::clamp(c+lift,0,255));};
+        return {channel(GetRValue(rgb)),channel(GetGValue(rgb)),channel(GetBValue(rgb))};
+    }
+    void rounded(float x,float y,float w,float h,float radius,COLORREF rgb,bool highlight=false){
+        using namespace Gdiplus;
+        if(w<=0 || h<=0)return;
+        float d=std::min({radius*2,w,h});
+        GraphicsPath path;
+        if(w==h && d==h)path.AddEllipse(x,y,w,h);
+        else{
+            path.AddArc(x,y,d,d,180,90);
+            path.AddArc(x+w-d,y,d,d,270,90);
+            path.AddArc(x+w-d,y+h-d,d,d,0,90);
+            path.AddArc(x,y+h-d,d,d,90,90);
+            path.CloseFigure();
+        }
+        if(highlight){
+            LinearGradientBrush brush(PointF(x,y-1),PointF(x,y+h+1),tint(rgb,7),tint(rgb,-3));
+            g.FillPath(&brush,&path);
+        }else{
+            SolidBrush brush(tint(rgb));g.FillPath(&brush,&path);
+        }
+    }
+    void knob(float x,float y,float r,COLORREF rgb){
+        Gdiplus::SolidBrush shade(Gdiplus::Color(58,0,0,0));
+        g.FillEllipse(&shade,x-r,y-r+r*.17f,r*2,r*2);
+        rounded(x-r,y-r,2*r,2*r,r,rgb,true);
+    }
+};
+void paintSlider(const NMCUSTOMDRAW& draw,const Settings& settings){
+    HWND slider=draw.hdr.hwndFrom;
+    RECT area{},thumb{},channel{};
+    GetClientRect(slider,&area);
+    SendMessageW(slider,TBM_GETTHUMBRECT,0,LPARAM(&thumb));
+    SendMessageW(slider,TBM_GETCHANNELRECT,0,LPARAM(&channel));
+    fill(draw.hdc,area,bg);
+    float scale=settings.dpi/96.f,r=6.5f*scale;
+    float inset=r+2.5f*scale; // Keep the keyboard focus ring inside both endpoints.
+    float left=std::max(float(channel.left),inset),right=std::min(float(channel.right),area.right-inset);
+    if(right<=left)return;
+    float x=std::clamp((thumb.left+thumb.right)*.5f,left,right);
+    bool ticks=draw.hdr.idFrom!=Bright;
+    float y=std::max(inset,(thumb.top+thumb.bottom)*.5f),h=4*scale;
+    ControlPaint paint(draw.hdc);
+    paint.rounded(left,y-h/2,right-left,h,h/2,RGB(75,80,91));
+    paint.rounded(left,y-h/2,x-left,h,h/2,orange);
+    if(ticks){
+        int step=int(SendMessageW(slider,TBM_GETPOS,0,0));
+        for(int i=0;i<maxGrid;++i){
+            float tick=left+(right-left)*i/(maxGrid-1);
+            paint.rounded(tick-scale,area.bottom-4*scale,2*scale,2*scale,scale,
+                          i<step?orange:RGB(132,139,151));
+        }
+    }
+    if(GetFocus()==slider && !(SendMessageW(slider,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)){
+        Gdiplus::Pen focus(ControlPaint::tint(fg),scale);
+        float outer=r+2*scale;
+        paint.g.DrawEllipse(&focus,x-outer,y-outer,outer*2,outer*2);
+    }
+    paint.knob(x,y,r,orange);
 }
 wstring caption(HWND w){
     wchar_t s[256]{};
@@ -133,6 +198,17 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }
     case WM_DRAWITEM:
         s->paintItem(*reinterpret_cast<DRAWITEMSTRUCT*>(lp));return TRUE;
+    case WM_NOTIFY:{
+        const auto* h=reinterpret_cast<NMHDR*>(lp);
+        if(h->code==NM_CUSTOMDRAW && (h->idFrom==Bright || h->idFrom==GridWidth || h->idFrom==GridHeight)){
+            auto& draw=*reinterpret_cast<NMCUSTOMDRAW*>(lp);
+            if(draw.dwDrawStage==CDDS_PREPAINT){
+                paintSlider(draw,*s);
+                return CDRF_SKIPDEFAULT;
+            }
+        }
+        break;
+    }
     case WM_MOUSEWHEEL:
         if(scrollWheel(*s,wp))return 0;
         break;
@@ -144,6 +220,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             int pos=int(SendMessageW(HWND(lp),TBM_GETPOS,0,0));
             if(pos==*value)return 0;
             *value=pos;
+            InvalidateRect(HWND(lp),nullptr,FALSE); // Refresh the filled portion of the rail too.
             s->sync();SendMessageW(s->owner,changedMsg,0,0);
         }
         return 0;
@@ -743,7 +820,19 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     fill(dc,r,bg);
     auto color=solid?accent:headingRow || ((tabButton||category)&&!active)?bg:panel;
     if(item.itemState&ODS_SELECTED)color=RGB(88,75,63);
-    roundBox(dc,r,px(7),color);
+    const int switchX=r.right-px(48);
+    if(color!=bg){
+        ControlPaint paint(dc);
+        paint.rounded(r.left,r.top,r.right-r.left,r.bottom-r.top,px(5),color,!(item.itemState&ODS_SELECTED));
+        if(toggle){
+            bool on=checked(id);
+            float y=r.bottom*.5f,half=px(10);
+            paint.rounded(switchX,y-half,px(36),2*half,half,on?accent:RGB(91,96,107),true);
+            paint.knob(switchX+(on?px(36)-half:half),y,px(7),on?bg:fg);
+        }else if(id==ColorPick){
+            paint.rounded(px(10),px(7),px(28),r.bottom-2*px(7),px(3),cfg->color);
+        }
+    }
     auto old=SelectObject(dc,solid||active||headingRow?heading:ui);
     SetBkMode(dc,TRANSPARENT);
     SetTextColor(dc,(item.itemState&ODS_DISABLED)?muted:solid?bg:active||headingRow||id==ToggleReadings?accent:tabButton||category?muted:fg);
@@ -757,15 +846,9 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
             fill(dc,{extent.cx+px(12),r.bottom/2,r.right,r.bottom/2+px(1)},RGB(60,62,68));
         }
     }else if(toggle){
-        int mid=r.bottom/2,x=r.right-px(48);
-        bool on=checked(id);
-        roundBox(dc,{x,mid-px(10),x+px(36),mid+px(10)},px(20),on?accent:RGB(91,96,107));
-        int knob=x+(on?px(19):px(3));
-        roundBox(dc,{knob,mid-px(7),knob+px(14),mid+px(7)},px(14),on?bg:fg);
-        flags&=~DT_CENTER;r.left+=px(12);r.right=x-px(4);
+        flags&=~DT_CENTER;r.left+=px(12);r.right=switchX-px(4);
     }else if(id==ColorPick){
         auto c=cfg->color;
-        roundBox(dc,{px(10),px(7),px(38),r.bottom-px(7)},px(5),c);
         r.left=px(35);label=format(L"#%02X%02X%02X",GetRValue(c),GetGValue(c),GetBValue(c));
     }
     HFONT fitted=nullptr;

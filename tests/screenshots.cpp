@@ -261,6 +261,9 @@ int render(){
     ok&=capture(s,L"docs/readings.png");
     s.scrollReadings(s.categoryOffsets.at(5));
     ok&=capture(s,L"docs/instrument-settings.png");
+    config.mode=TrafficMode;s.build();s.scrollReadings(s.categoryOffsets.at(3));
+    ok&=capture(s,L"docs/traffic-mode.png");
+    config.mode=AllMode;
     auto report=forecast(config.place);
     if(!report.error.empty())return 2;
     GetLocalTime(&s.forecastTime);

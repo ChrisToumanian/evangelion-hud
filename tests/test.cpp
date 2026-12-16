@@ -24,6 +24,15 @@ static int testHiddenSettings(){
         CHECK(config.useUtc && dialog.checked(GetDlgCtrlID(utc)));
         SendMessageW(utc,BM_CLICK,0,0);
         CHECK(!config.useUtc);
+        auto brightness=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,nullptr);
+        CHECK(brightness && SendMessageW(brightness,TBM_GETRANGEMIN,0,0)==20);
+        auto key=[&](WPARAM vk){
+            SendMessageW(brightness,WM_KEYDOWN,vk,0);
+            SendMessageW(brightness,WM_KEYUP,vk,0);
+        };
+        key(VK_HOME);CHECK(config.brightness==20);
+        key(VK_RIGHT);CHECK(config.brightness==21);
+        key(VK_END);CHECK(config.brightness==100);
         auto width=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,L"Width");
         auto height=FindWindowExW(dialog.window,nullptr,TRACKBAR_CLASSW,L"Height");
         CHECK(width && height);
@@ -1459,6 +1468,8 @@ static int testGrid(){
     return 0;
 }
 int main(int argc,char** argv){
+    Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
+    CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     CHECK(testHiddenSettings()==0);
     std::cout<<"Settings creation and tab rebuilds stayed hidden until requested."<<std::endl;
     CHECK(testMusic()==0);
@@ -1708,8 +1719,6 @@ int main(int argc,char** argv){
     c.mask=bit(Clock);m.update(c,input,702000);
     CHECK(m.layout.focus==Count && m.layout.graph==Count && m.layout.meter==Count && m.layout.side.empty());
     c=Config{};
-    Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
-    CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     CHECK(testInstruments()==0);
     std::cout<<"All ten reading categories, Auto, DSN, Juno, local/UTC clocks, ephemerides, feeds and event history passed."<<std::endl;
     CHECK(testMaps()==0);
