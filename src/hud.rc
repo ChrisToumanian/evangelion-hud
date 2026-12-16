@@ -1,6 +1,7 @@
 1 24 "src/hud.manifest"
 1 ICON "src/hud.ico"
 2 RCDATA "third_party/picojson-LICENSE.txt"
+3 RCDATA "third_party/maps/world.bin"
 1 VERSIONINFO
 FILEVERSION 1,0,0,0
 PRODUCTVERSION 1,0,0,0

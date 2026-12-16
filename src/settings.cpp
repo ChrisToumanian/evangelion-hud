@@ -10,7 +10,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, PublicIp, MetricStart=400
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MetricStart=400
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -276,12 +276,15 @@ void Settings::build(){
         text(tr(L"Current location"),20,118,155);
         text(L"",178,118,262,22,Selected);
         button(ChangeLocation,tr(L"Change location"),20,148,420,34);
-        text(L"",20,250,420,42,Status);
+        text(L"",20,tab==5?306:246,420,38,Status);
         if(tab==5){
             button(HideStarlink,tr(L"Hide Starlink"),20,190,420,34);
-            text(tr(L"The 10 nearest satellites above the horizon. Positions are estimated locally every five seconds while visible."),20,304,420,66);
-            text(tr(L"CelesTrak supplies orbit data every six hours. Your coordinates stay on this PC for orbit calculations."),20,378,420,96);
+            button(HideNorad,tr(L"Hide NORAD-only satellites"),20,230,420,34);
+            button(SatelliteMap,tr(L"Ground map with cities"),20,270,420,34);
+            text(tr(L"The 10 nearest satellites above the horizon. Positions are estimated locally every five seconds while visible."),20,343,420,62);
+            text(tr(L"CelesTrak supplies orbit data every six hours. Your coordinates stay on this PC for orbit calculations."),20,405,420,78);
         }else{
+            button(AirMap,tr(L"City and coastline map"),20,190,420,34);
             text(tr(L"Up to 10 aircraft within 25 miles. Positions refresh every five minutes while the grid is visible."),20,304,420,66);
             text(tr(L"adsb.lol receives the selected coordinates. The time shown is local to your PC. For display only."),20,378,420,96);
         }
@@ -328,6 +331,9 @@ bool Settings::checked(int id)const{
     case UnitC:return !cfg->fahrenheit;
     case UnitF:return cfg->fahrenheit;
     case HideStarlink:return cfg->hideStarlink;
+    case HideNorad:return cfg->hideNorad;
+    case AirMap:return cfg->aircraftMap;
+    case SatelliteMap:return cfg->satelliteMap;
     case TrackLaunches:return cfg->launches;
     case SpaceXOnly:return cfg->spaceXOnly;
     case HideEmpty:return cfg->hideEmptyLaunches;
@@ -447,6 +453,9 @@ void Settings::action(int id,int code){
             cfg->fahrenheit=id==UnitF;
             break;
         case HideStarlink:cfg->hideStarlink=!cfg->hideStarlink;break;
+        case HideNorad:cfg->hideNorad=!cfg->hideNorad;break;
+        case AirMap:cfg->aircraftMap=!cfg->aircraftMap;break;
+        case SatelliteMap:cfg->satelliteMap=!cfg->satelliteMap;break;
         case TrackLaunches:cfg->launches=!cfg->launches;break;
         case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
         case HideEmpty:cfg->hideEmptyLaunches=!cfg->hideEmptyLaunches;break;
@@ -473,7 +482,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     int id=item.CtlID;
     bool tabButton=id>=Appearance&&id<=SatelliteTab,active=tabButton&&id==Appearance+tab;
     if(id==UnitC||id==UnitF)active=checked(id);
-    bool toggle=id==PublicIp||id==HideStarlink||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
+    bool toggle=(id>=HideStarlink&&id<=SatelliteMap)||id==NowPlaying||id==Startup||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

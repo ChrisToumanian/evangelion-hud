@@ -105,6 +105,9 @@ bool loadConfig(const wstring& path, Config& c){
     c.launchRadius=std::find(std::begin(launchRadii),std::end(launchRadii),radius)!=std::end(launchRadii)?int(radius):500;
     flag("graph",c.graph);flag("meter",c.meter);flag("fahrenheit",c.fahrenheit);
     flag("hideStarlink",c.hideStarlink);
+    flag("hideNorad",c.hideNorad);
+    flag("aircraftMap",c.aircraftMap);
+    flag("satelliteMap",c.satelliteMap);
     // The original top-level weather location is now shared by all four
     // readings. Fall back to an older tracker location if it was missing.
     auto p=location(obj);
@@ -137,6 +140,9 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["name"]=Json(utf8(c.place.name));obj["latitude"]=Json(c.place.lat);obj["longitude"]=Json(c.place.lon);
     obj["region"]=Json(utf8(c.place.region));
     obj["hideStarlink"]=Json(c.hideStarlink);
+    obj["hideNorad"]=Json(c.hideNorad);
+    obj["aircraftMap"]=Json(c.aircraftMap);
+    obj["satelliteMap"]=Json(c.satelliteMap);
     return saveObject(path,obj);
 }
 
@@ -323,7 +329,18 @@ AircraftFeed parseAircraft(const string& body){
         auto& planes=result.planes;
         auto pos=std::upper_bound(planes.begin(),planes.end(),miles,[](double d,const Flight& f){return d<f.miles;});
         if(pos==planes.end() && planes.size()==FlightGrid::limit)continue;
-        planes.insert(pos,{call.substr(0,8),miles,bearing,track});
+        auto reading=[&](const char* key,int low,int high)->std::optional<int>{
+            const auto n=num(row,key,low-1);
+            if(n<low || n>high)return std::nullopt;
+            return int(std::round(n));
+        };
+        Flight plane{call.substr(0,8),miles,bearing,track};
+        plane.altitudeFt=reading("alt_baro",-2000,120000);
+        if(!plane.altitudeFt)plane.altitudeFt=reading("alt_geom",-2000,120000);
+        plane.groundSpeedKt=reading("gs",0,2500);
+        plane.verticalFpm=reading("baro_rate",-30000,30000);
+        if(!plane.verticalFpm)plane.verticalFpm=reading("geom_rate",-30000,30000);
+        planes.insert(pos,std::move(plane));
         if(planes.size()>FlightGrid::limit)planes.pop_back();
     }
     return result;

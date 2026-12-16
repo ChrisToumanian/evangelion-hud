@@ -206,6 +206,56 @@ struct Painter {
             label(rain,144,y,35,12.3f,ice,true,mono);
         }
     }
+    bool backdrop(MapLayer& map,int miles,bool satellite){
+        if(!map.prepare(config.place,miles,surface.size,satellite))return false;
+        Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
+                     reinterpret_cast<BYTE*>(map.pixels.data()));
+        g.DrawImage(&patch,RectF(8,satellite?31.f:30.f,172,satellite?94.f:108.f));
+        return true;
+    }
+    void cityLabels(const MapLayer& map,bool satellite,const PointF* points=nullptr,size_t count=0){
+        // Reserve all marker halos, even when unselected, so labels stay
+        // put as the highlight rotates. Keep the compass and legends clear.
+        const float cx=94,cy=satellite?78.f:84.f,half=satellite?47.f:54.f;
+        vector<RectF> busy={{7,29,13,30},{130,29,51,18},{133,cy+half-15,48,16},{cx-8,cy-8,16,16}};
+        if(satellite && model.satellites.sky.cached)busy.emplace_back(7,109,45,16);
+        for(size_t i=0;i<count;++i)busy.emplace_back(points[i].X-10,points[i].Y-10,20,20);
+        auto clear=[&](const RectF& r){
+            if(r.X<9 || r.Y<cy-half+1 || r.GetRight()>179 || r.GetBottom()>cy+half-1)return false;
+            return std::none_of(busy.begin(),busy.end(),[&](const RectF& b){return b.IntersectsWith(r);});
+        };
+        Font font(L"Bahnschrift",8.6f,FontStyleRegular,UnitPixel);
+        StringFormat fmt(StringFormat::GenericTypographic());
+        fmt.SetFormatFlags(StringFormatFlagsNoWrap);
+        fmt.SetLineAlignment(StringAlignmentCenter);
+        SolidBrush ink(Color(205,151,208,224)),shadow(Color(214,4,14,22));
+        unsigned placed=0;
+        for(const auto& city:map.cities){
+            float x=cx+city.x,y=cy+city.y;
+            if(!clear(RectF(x-2,y-2,4,4)))continue;
+            RectF bounds;
+            auto str=city.name.c_str();
+            g.MeasureString(str,-1,&font,PointF(0,0),&fmt,&bounds);
+            float w=std::ceil(bounds.Width)+2;
+            if(w>68)continue;
+            float outer=x<cx?x-w-3:x+3,inner=x<cx?x+3:x-w-3;
+            for(auto pos:{PointF(outer,y),PointF(inner,y),PointF(x-w/2,y-9),PointF(x-w/2,y+9)}){
+                RectF labelArea(pos.X,pos.Y-5.5f,w,11);
+                if(!clear(labelArea))continue;
+                RectF text(pos.X+1,pos.Y-5,w,12);
+                g.DrawString(str,-1,&font,text,&fmt,&shadow);
+                text.Y-=1;
+                g.DrawString(str,-1,&font,text,&fmt,&ink);
+                box(x-1.2f,y-1.2f,2.4f,2.4f,Color(207,120,204,231));
+                labelArea.Inflate(3,3);
+                busy.push_back(labelArea);
+                busy.emplace_back(x-9,y-8,18,16);
+                ++placed;
+                break;
+            }
+            if(placed==4)break;
+        }
+    }
     void flightGrid(){
         const auto& grid=model.air;
         const auto& planes=grid.feed.planes;
@@ -215,8 +265,15 @@ struct Painter {
         label(config.tr(L"AIR TRAFFIC"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
         label(config.place.name,91,16,89,12.6f,ice,true,L"Segoe UI",true);
         constexpr float cx=94,cy=84,extent=48;
+        auto status=grid.status(GetTickCount64());
+        int range=FlightGrid::radius;
+        // Fit busy areas to the smallest range that still includes every marker.
+        if(!status && !planes.empty()){
+            for(int r:{2,5,10,15,20})if(planes.back().miles<=r){range=r;break;}
+        }
+        bool mapped=config.aircraftMap && backdrop(surface.airMap,range,false);
         for(int i=-4;i<=4;i++){
-            Color guide=faded(ice,i?55:129);
+            Color guide=faded(ice,mapped?(i?38:89):(i?55:129));
             float offset=i*19.2f;
             stroke(cx+offset,30,cx+offset,137,guide,.7f);
             if(std::abs(i)<=2)stroke(8,cy+offset,180,cy+offset,guide,.7f);
@@ -231,14 +288,9 @@ struct Painter {
         polygon({{cx,cy-4},{cx+4,cy},{cx,cy+4},{cx-4,cy}},mint);
         polygon({{cx,cy-2},{cx+2,cy},{cx,cy+2},{cx-2,cy}},Color(20,43,38));
         stroke(8,140,180,140,faded(line,185));
-        auto status=grid.status(GetTickCount64());
-        int range=FlightGrid::radius;
-        // Fit busy areas to the smallest range that still includes every marker.
-        if(!status && !planes.empty()){
-            for(int r:{2,5,10,15,20})if(planes.back().miles<=r){range=r;break;}
-        }
         label(format(L"%d %ls",range,config.tr(L"MI")),132,36,47,10,ice,true,mono,true);
         if(status||planes.empty()){
+            if(mapped)cityLabels(surface.airMap,false);
             label(config.tr(status?status:L"No aircraft reported"),10,152,168,11.7f,ice,false,L"Segoe UI",true);
             return;
         }
@@ -251,6 +303,7 @@ struct Painter {
             points[i]={cx+radius*float(std::sin(planes[i].bearing*radians)),
                        cy-radius*float(std::cos(planes[i].bearing*radians))};
         }
+        if(mapped)cityLabels(surface.airMap,false,points.data(),planes.size());
         auto marker=[&](size_t i,bool active){
             const auto& flight=planes[i];
             float nearest=1000;
@@ -304,18 +357,27 @@ struct Painter {
         label(config.tr(L"SATELLITES"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
         label(config.place.name,91,16,89,12.6f,ice,true,L"Segoe UI",true);
 
-        // North up, zenith at the center. The outer ring shows the minimum
-        // elevation in view. Zoom in when all ten objects are high overhead.
+        // The map shows ground positions. The optional sky view uses
+        // angular distance from the point directly overhead instead.
         constexpr float cx=94,cy=78,extent=43;
         auto status=grid.status(utcSeconds());
+        int range=500;
+        if(config.satelliteMap && !status){
+            double farthest=0;
+            for(const auto& sat:objects)farthest=std::max(farthest,sat.groundMiles());
+            for(int radius:{25,50,100,150,200,300,400,500,750,1000,1500,2000,3000,4000,5000,6250}){
+                if(farthest<=radius){range=radius;break;}
+            }
+        }
+        bool mapped=config.satelliteMap && backdrop(surface.satMap,range,true);
         int span=90;
-        if(!status){
+        if(!mapped && !status){
             double farthest=0;
             for(const auto& sat:objects)farthest=std::max(farthest,90-sat.elevation);
             for(int angle:{15,30,45,60,90})if(farthest<=angle){span=angle;break;}
         }
         for(int i=-4;i<=4;++i){
-            Color guide=faded(ice,i?46:110);
+            Color guide=faded(ice,mapped?(i?34:80):(i?46:110));
             float d=extent*i/2;
             stroke(cx+d,31,cx+d,125,guide,.7f);
             if(std::abs(i)<=2)stroke(8,cy+d,180,cy+d,guide,.7f);
@@ -330,19 +392,22 @@ struct Painter {
         polygon({{cx,cy-3},{cx+3,cy},{cx,cy+3},{cx-3,cy}},mint);
         stroke(8,129,180,129,faded(line,185));
         if(status){
+            if(mapped)cityLabels(surface.satMap,true);
             label(config.tr(status),10,146,168,11.7f,ice,false,L"Segoe UI",true);
             return;
         }
         const size_t active=grid.index%objects.size();
-        label(format(L"≥%d°",90-span),145,39,34,10.6f,ice,true,mono);
+        if(mapped)label(format(L"%d %ls",range,config.tr(L"MI")),130,39,49,10,ice,true,mono,true);
+        else label(format(L"≥%d°",90-span),145,39,34,10.6f,ice,true,mono);
         label(format(L"%02u/%02u",unsigned(active+1),unsigned(objects.size())),143,119,36,10.9f,mint,true,mono);
         if(grid.sky.cached)label(config.tr(L"CACHED"),9,119,40,9.5f,mint,false,mono,true);
         vector<PointF> points;
         for(const auto& sat:objects){
             double angle=sat.bearing*3.14159265358979323846/180;
-            float radius=float((90-sat.elevation)/span*extent);
+            float radius=float((mapped?sat.groundMiles()/range:(90-sat.elevation)/span)*extent);
             points.emplace_back(cx+radius*float(std::sin(angle)),cy-radius*float(std::cos(angle)));
         }
+        if(mapped)cityLabels(surface.satMap,true,points.data(),points.size());
         auto marker=[&](size_t i){
             auto saved=g.Save();
             g.TranslateTransform(points[i].X,points[i].Y);
@@ -726,22 +791,24 @@ struct Painter {
         SYSTEMTIME local{};
         GetLocalTime(&local);
         stroke(14,278,306+extra,278,hot,1.6f);
+        constexpr float baseline=291.5f;
         if(config.on(LocalDate)){
             auto date=format(L"%04d-%02d-%02d",local.wYear,local.wMonth,local.wDay);
-            label(date,14,296,70,11,mint,false,L"Segoe UI");
+            label(date,14,baseline,70,11,mint,false,L"Segoe UI");
         }
-        if(model.layout.held)label(config.tr(L"Ⅱ HOLD"),config.on(LocalDate)?85.f:14.f,296,51,10,mint,false,L"Segoe UI",true);
+        float left=config.on(LocalDate)?85.f:14.f;
+        if(model.layout.held){
+            label(config.tr(L"Ⅱ HOLD"),left,baseline,51,10,mint,false,L"Segoe UI",true);
+            left+=52;
+        }
         if(clock){
-            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond),211+extra,295,95,21,hot,true,L"Consolas");
+            label(format(L"%02d:%02d:%02d",local.wHour,local.wMinute,local.wSecond),211+extra,baseline-.5f,95,21,hot,true,L"Consolas");
         }
         if(up){
             auto mins=GetTickCount64()/60000;
             auto text=mins>=1440?format(config.tr(L"UP %llud %lluh"),mins/1440,mins/60%24):format(config.tr(L"UP %lluh %02llum"),mins/60,mins%60);
-            if(extra>0)label(text,extra/2+60,296,200,11,ice,false,L"Consolas",true,true);
-            else{
-                float x=model.layout.held?137.f:85.f;
-                label(text,x,296,(clock?200.f:306.f)-x,11,ice,true,L"Consolas",true);
-            }
+            float right=extra+(clock?201.f:306.f);
+            label(text,left,baseline,right-left,11,ice,true,L"Consolas",true);
         }
     }
 };
@@ -916,6 +983,12 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
                 if(index)delay=80+(delay+index*137)%720;
                 add(delay,{a,y(start),b,y(end)});
             };
+            // Never pair a newly highlighted flight with the previous one's readings.
+            if(p.focus==Aircraft){
+                part(115,left,53,right,229);
+                left=right;
+                continue;
+            }
             int split=origin.x+px(p.split());
             int sides=p.sideCount();
             part(115,!sides||p.flip?left:split,53,!sides||!p.flip?right:split,229);

@@ -447,12 +447,12 @@ struct App {
         }
         auto& sat=model.satellites;
         const auto utc=utcSeconds();
-        sat.select(config.place,config.hideStarlink);
+        sat.select(config.place,config.hideStarlink,config.hideNorad);
         if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
         if(config.on(Satellites)){
             const bool showing=!hidden && model.layout.shows(Satellites);
             if(showing && !satelliteTask.valid() && (utc>=sat.nextAt || utc<sat.sky.computed)){
-                satelliteTask=std::async(std::launch::async,&OrbitCatalog::poll,&orbitCatalog,config.place,orbitPath,config.hideStarlink);
+                satelliteTask=std::async(std::launch::async,&OrbitCatalog::poll,&orbitCatalog,config.place,orbitPath,config.hideStarlink,config.hideNorad);
             }
             auto status=sat.status(utc);
             wstring message=config.tr(!showing?L"Updates when the satellite grid is visible.":
@@ -490,7 +490,7 @@ struct App {
         dirty=true;SetTimer(host,SaveSoon,400,nullptr);
         if(config.on(Aircraft) && !(activeMask&bit(Aircraft)))model.showAircraft(GetTickCount64());
         if(config.on(Satellites) && (!(activeMask&bit(Satellites)) ||
-           model.satellites.sky.hideStarlink!=config.hideStarlink))
+           model.satellites.sky.hideStarlink!=config.hideStarlink || model.satellites.sky.hideNorad!=config.hideNorad))
             model.showSatellites(GetTickCount64());
         web(true);place();update();
         if(!hidden&&(activeMask!=config.mask || activeMusic!=config.nowPlaying))worker.request(config,displayId);
@@ -538,6 +538,9 @@ struct App {
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
+            credits+=L"  ·  geonames.org  ·  selected, ranked and tiled\n";
+            credits+=L"CC BY 4.0  ·  creativecommons.org/licenses/by/4.0/\n";
+            credits+=L"Coastlines  ·  Natural Earth  ·  naturalearthdata.com";
             credits+=L"\nLaunch Library 2  ·  The Space Devs  ·  thespacedevs.com\n";
             credits+=L"CelesTrak  ·  celestrak.org  ·  SGP4  ·  github.com/aholinch/sgp4\n";
             credits+=config.tr(L"Public IP");credits+=L"  ·  ipify.org\n";

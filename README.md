@@ -12,7 +12,7 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 **Track upcoming rocket launches** in **Settings → Launches**. Select a city or ZIP code in **Location** to see launches within 500 miles by default. A confirmed countdown turns red in the final ten minutes. The screenshot uses a simulated schedule.
 
-These captures use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
+[Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
 ## Start here
 
@@ -29,7 +29,7 @@ The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Wind
 
 The orange bracket marks the main reading. The four smaller readings can swap places, and the graph and meter can trade rows. Each section has its own label, so a graph marked **CPU / 30s** still shows processor history while the main reading shows the weather.
 
-The small green date at the lower left follows your PC's local calendar. It changes to **HOLD** when you pause the layout. The clock ticks once per second. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
+The green date at the lower left follows your PC's calendar. **HOLD** appears beside it when you pause the layout. Uptime sits just left of the clock at the lower right and moves to the right edge if you hide the clock. The clock ticks once per second. Between layout changes, the main reading, side values, meter and graph update at slightly different times over the next 0.8 seconds. The HUD samples the sensors once and skips sections that haven't changed.
 
 To watch one reading, right-click the tray icon and choose **Hold layout**. Use **Next reading** until the one you want appears. The numbers keep updating. Choose **Resume shuffle** to restart rotation.
 
@@ -63,7 +63,7 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 - The default **125%** size is **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
 - Set **Width** and **Height** independently from **1× to 10×**. For example, choose 2× width and 1× height for two instruments side by side, or 1× width and 2× height to stack them. Each block keeps its original text size. Both sliders start at 1× and save automatically.
 - The HUD grows inward from your chosen corner. Only whole blocks that fit on the selected monitor appear. A readout like **6× → 4× · 1600 px** means the HUD saved six columns and can currently fit four. Reduce **HUD size** to fit more.
-- Expanded grids group each large reading with related details, such as network peaks and averages, drive space or nearby call signs. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one footer across the bottom.
+- Expanded grids group each large reading with related details, such as network peaks and averages, drive space or aircraft telemetry. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one footer across the bottom.
 - Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. The height slider counts rows. At 400 px per block a 5×2 layout measures 2,000 × 569 px at 100% Windows scaling. Unused space stays transparent.
 - **Switching pace** ranges from 4 seconds to 5 minutes. At the default 20-second pace, an expanded grid swaps one pair of groups every 10–15 seconds, swaps two horizontal strips every 20–30 seconds, and cycles one large reading every 25–35 seconds if another reading is available. The meter and history graph change sources about every 40–60 and 45–65 seconds respectively. When timers coincide, the HUD spaces out the changes. Live readings keep updating on their own schedule.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
@@ -103,8 +103,8 @@ Use **Readings → Rocket launches** to show or hide the launch strip. **Launche
 | Network adapter | Active adapter, receive link speed, local IP and optional public IP |
 | Fan speeds | Measured RPM when available, or a labeled GPU fan setting in percent |
 | Now playing | Track title, artist, playback progress and recent output levels when available |
-| Flight grid | The nearest ten aircraft reported within 25 miles of your selected city, shown in the large block |
-| Satellite grid | Up to ten nearby satellites above the horizon, estimated distance, elevation and purpose when known |
+| Flight grid | Up to ten aircraft within 25 miles, with altitude, ground speed, vertical speed and track for the highlighted aircraft |
+| Satellite grid | Up to ten nearby satellites above the horizon, estimated distance, elevation and purpose, with optional Starlink and NORAD filters |
 | System info | A scrolling hardware and Windows summary in the large block |
 | Weather | Current conditions, daily low and high, and precipitation chance for your city |
 | Weekly forecast | Seven days of weather symbols, highs, lows and precipitation chances |
@@ -195,23 +195,36 @@ If an update fails, current conditions show their age and disappear after two ho
 
 | Flight grid with simulated traffic | Aircraft settings |
 | :---: | :---: |
-| ![Ten aircraft around Tokyo with a blue plane and its call sign and distance below](docs/flight-grid.png) | ![Aircraft switch and shortcut to the shared city search](docs/aircraft.png) |
+| ![Air traffic over Tokyo with altitude, ground speed, vertical speed and track for ANA242 in the side column](docs/flight-grid.png) | ![Aircraft switch and shortcut to the shared city search](docs/aircraft.png) |
 
-North is up. The green diamond marks the selected location. The HUD selects up to **ten airborne aircraft within 25 miles**, nearest first. The scale at the top right adjusts to fit them. A blue ring highlights a different aircraft about every three seconds. The lower line shows its rank, broadcast call sign or registration when available, and horizontal distance in miles. Dots represent crowded positions or missing directions.
+North is up. The green diamond marks the selected location. The HUD plots the **ten nearest airborne aircraft within 25 miles** where coverage allows. The scale at the top right adjusts to fit them. Dots represent crowded positions or missing directions.
+
+**City and coastline map** starts on. A thin blue line traces the coast and a pale tint marks the water. The HUD chooses up to four nearby city labels that fit around the aircraft, compass and scale. Turn off the switch in **Settings → Aircraft** for the plain grid.
+
+Both maps use an [offline atlas](third_party/maps/README.md) embedded in the EXE. Its 34,294 place names and two coastline detail levels add about 1.48 MB. The HUD caches the view around your selected location. Maps make no network requests. City labels use the names in the source data and coastlines are approximate.
+
+The blue ring starts on the nearest aircraft and moves about every three seconds. It visits the rest in random order before starting another round. The line under the plot shows the selected aircraft’s distance rank, call sign or registration when available, and distance in miles.
+
+The side column follows the blue ring. It shows **altitude** in feet, **ground speed** in knots, **vertical speed** in feet per minute and **track** in degrees clockwise from true north. Positive vertical speed means climbing and negative means descending. The HUD skips missing fields. It uses barometric altitude and vertical speed when available, with geometric values as a fallback. See the [readsb field definitions](https://github.com/wiedehopf/readsb/blob/dev/README-json.md) for the units in the feed.
 
 The green time is the snapshot time on your PC. Positions refresh **every five minutes while the grid is showing**. Switching to another instrument pauses requests. Returning within five minutes reuses the snapshot. Highlighting a flight does not contact the provider. These snapshots can miss traffic or lag actual positions. Use them for display only.
 
 ### Satellite grid
 
 1. Open **Settings → Satellites** and turn on **Satellite grid**. Choose **Change location** to open the shared city search.
-2. If Starlink fills the view, enable **Hide Starlink**. The HUD excludes those satellites before selecting the nearest ten, so other satellites can take their places. The switch starts off and saves automatically.
-3. Right-click the tray icon and choose **Satellite grid** to see it immediately. **Hold layout** keeps the grid in place while the blue highlight advances every three seconds.
+2. Turn on **Hide Starlink** to make room for other satellite families.
+3. Turn on **Hide NORAD-only satellites** to skip satellites whose purpose line would show only a NORAD catalog number. Satellites with a recognized purpose remain eligible.
+4. Right-click the tray icon and choose **Satellite grid** to see it immediately. **Hold layout** keeps the grid in place while the blue highlight advances every three seconds.
 
-| Example sky with Starlink and the footer hidden | Satellite settings |
+Both filters start off and save independently. The HUD applies them locally before picking the nearest ten, so the next closest matches can fill the grid without a new download.
+
+| Example ground map with Starlink and the footer hidden | Satellite settings |
 | :---: | :---: |
-| ![Simulated sky over Tokyo with Flock 4H-24 highlighted and labeled Earth imaging](docs/satellites.png) | ![Satellite grid and Hide Starlink enabled with a shortcut to the shared location](docs/satellite-settings.png) |
+| ![Simulated sky over Tokyo with Flock 4H-24 highlighted and labeled Earth imaging](docs/satellites.png) | ![Satellite settings showing the separate Hide Starlink and Hide NORAD-only satellites switches](docs/satellite-settings.png) |
 
-North is up. The green diamond marks the point directly overhead. The plot zooms to fit, and the angle at upper right gives the elevation of the outer ring. The green number gives the highlighted satellite's rank by straight-line distance from the selected city. The two lines below the plot show the satellite name, distance in miles, purpose and elevation above the horizon. For an unfamiliar satellite, the HUD shows its NORAD catalog number in place of a purpose.
+**Ground map with cities** starts on. North is up and the green diamond marks your selected location. Each marker estimates the point on Earth below a satellite. The number at upper right gives the ground distance to the outer ring. Turn off this switch in **Settings → Satellites** to restore the sky view, where the center is directly overhead and the outer ring is labeled with its elevation angle.
+
+The green number gives the selected satellite's rank by straight-line distance from your location. The two lines below the plot show its name, straight-line distance in miles, purpose and elevation above the horizon. This distance includes altitude, so it can be much larger than the ground distance on the map. For an unfamiliar satellite, the HUD shows its NORAD catalog number in place of a purpose.
 
 The display estimates positions above the horizon. Daylight, clouds, Earth's shadow and satellite brightness can all affect what you can see outdoors. The HUD recalculates positions **locally every five seconds** while the grid is showing. Changing the filter or city reuses the same catalog.
 
@@ -310,7 +323,7 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 - [cooling.cpp](src/cooling.cpp) reads GPU and drive sensors and checks for optional hardware monitors on the sampling thread. Disabling both sensor switches stops these queries.
 - [data.cpp](src/data.cpp) handles preferences, city search, public IP lookup, weather, aircraft, orbit and launch downloads. WinHTTP requests run separately from rendering.
 - [aircraft.cpp](src/aircraft.cpp) manages snapshot expiry, rate limits and local flight highlighting.
-- [satellites.cpp](src/satellites.cpp) uses [SGP4](https://celestrak.org/software/tutorials/sgp4.php) to estimate positions on a background thread. A full scan once a minute finds nearby candidates. The five-second updates recalculate their directions and distances. Changing the location or the Starlink filter starts a new local scan.
+- [satellites.cpp](src/satellites.cpp) uses [SGP4](https://celestrak.org/software/tutorials/sgp4.php) to estimate positions on a background thread. A full scan once a minute finds nearby candidates. The five-second updates recalculate their directions and distances. Changing the location or either satellite filter starts a new local scan.
 - [media.cpp](src/media.cpp) reads Windows media metadata and timing on the sensor worker. It uses MinGW’s WinRT interfaces and the system runtime through `-lruntimeobject`.
 - [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local times and controls countdowns, rotation and warnings.
 - [layout.cpp](src/layout.cpp) shuffles compatible slots and keeps each reading's history. [render.cpp](src/render.cpp) draws the seven-segment digits, labels and graph using GDI+ and per-pixel alpha.
@@ -337,7 +350,8 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 | --- | --- | --- |
 | Current weather and seven-day forecast | [Open-Meteo](https://open-meteo.com/) · [Forecast API](https://open-meteo.com/en/docs) | The HUD rounds temperatures, converts units, draws symbols from weather codes and shows the highest hourly precipitation chance for each day. |
 | City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the shared weather, aircraft, satellite and launch location. |
-| Aircraft positions and flight IDs | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and plots up to ten nearby aircraft. |
+| Offline maps | [GeoNames cities15000](https://download.geonames.org/export/dump/readme.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Natural Earth land](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) | The [atlas generator](tools/build_atlas.py) ranks and uppercases city names, simplifies coastlines and packages both as geographic tiles. |
+| Aircraft positions, flight IDs and telemetry | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and reads the selected aircraft’s altitude, ground speed, vertical speed and track from the same snapshot. |
 | Satellite orbits and names | [CelesTrak](https://celestrak.org/) · [General Perturbations data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) | Active satellites in CSV format, including six-digit catalog numbers. All positions and distances are estimates calculated locally. |
 | Upcoming rocket launches | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) | Mission names, launch providers, pads, schedules and status. The HUD computes distances, countdowns and the ten-minute warning locally. |
 | Now playing | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) | The active player supplies the metadata. Windows provides the output level. |

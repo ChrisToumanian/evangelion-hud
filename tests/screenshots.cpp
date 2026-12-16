@@ -152,13 +152,14 @@ bool captureFlightGrid(Model& m,const Config& config){
     // Synthetic snapshot keeps aircraft identifiers and the layout reproducible.
     AircraftFeed sample;
     sample.ok=true;
-    sample.planes={{L"ANA242",6.4,51,58},{L"JAL516",9.4,238,325},{L"SKY108",11.7,340,252},
+    sample.planes={{L"ANA242",6.4,51,58,12475,318,1152},{L"JAL516",9.4,238,325,8900,282,-832},{L"SKY108",11.7,340,252},
         {L"JJP431",13.6,126,150},{L"ADO28",15.2,293,35},{L"ANA81",17,28,332},
         {L"JAL37",18.6,216,217},{L"SFJ21",20.2,81,72},{L"APJ315",21.6,167,112},{L"UAL875",23.4,290,107}};
     m.air.select(config.place);
     m.air.accept(std::move(sample),config.place,GetTickCount64());
     m.showAircraft(GetTickCount64());
     m.layout.flip=false;m.layout.bands=false;m.layout.meter=Cpu;
+    m.arrange(config);
     return captureHud(m,config,L"docs/flight-grid.png");
 }
 bool captureGrid(Model& m,Config config){
@@ -202,10 +203,12 @@ int render(){
     s.tab=4;s.build();
     ok&=capture(s,L"docs/aircraft.png");
     config.hideStarlink=true;
+    config.hideNorad=true;
     s.satelliteStatus=L"Updates when the satellite grid is visible.";
     s.tab=5;s.build();
     ok&=capture(s,L"docs/satellite-settings.png");
     config.hideStarlink=false;
+    config.hideNorad=false;
     ok&=captureSatellites();
     DestroyWindow(s.window);
     std::cout<<"Captured Settings. Collecting 30 live readings..."<<std::endl;

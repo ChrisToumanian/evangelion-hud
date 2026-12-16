@@ -23,6 +23,7 @@ using Field=std::string_view;
 struct Orbit {
     wstring name;
     unsigned id=0;
+    bool knownPurpose=false;
     double epoch=0,rev=0,ecc=0,inc=0,node=0,arg=0,mean=0,drag=0;
 };
 
@@ -60,6 +61,7 @@ bool fields(Field line,std::array<Field,17>& parts){
     }
     return false;
 }
+const wchar_t* purposeOf(unsigned id,const wstring& name);
 bool parse(const std::array<Field,17>& f,Orbit& o){
     if(!number(f[11],o.id) || !o.id || !number(f[3],o.rev) || o.rev<.1 || o.rev>18 ||
        !number(f[4],o.ecc) || o.ecc<0 || o.ecc>=1 || !number(f[5],o.inc) || o.inc<0 || o.inc>180 ||
@@ -77,6 +79,7 @@ bool parse(const std::array<Field,17>& f,Orbit& o){
         for(size_t i=20;i+1<stamp.size();++i,weight*=.1)o.epoch+=weight*(stamp[i]-L'0');
     }
     o.name=decode(f[0]);
+    o.knownPurpose=purposeOf(o.id,o.name)!=nullptr;
     return !o.name.empty();
 }
 
@@ -150,7 +153,7 @@ struct OrbitCatalog::Impl {
     vector<size_t> nearby;
     Place observer;
     Tick scanned=0,fetched=0,retry=0;
-    bool loaded=false,filtered=false;
+    bool loaded=false,hideStarlink=false,hideNorad=false;
     std::string (*fetch)()=nullptr;
 };
 OrbitCatalog::OrbitCatalog(std::string (*fetch)()):impl(new Impl){impl->fetch=fetch;}
@@ -181,16 +184,16 @@ size_t OrbitCatalog::load(const std::string& csv){
     return impl->catalog.size();
 }
 
-SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink){
+SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink,bool hideNorad){
     auto& a=*impl;
-    SatelliteSky sky{place,{},0,false,hideStarlink};
+    SatelliteSky sky{place,{},0,false,hideStarlink,hideNorad};
     if(!place.valid() || a.catalog.empty())return sky;
     Observer viewer(place,utc);
-    bool scan=!a.scanned || a.filtered!=hideStarlink || utc<a.scanned || utc-a.scanned>=60 ||
+    bool scan=!a.scanned || a.hideStarlink!=hideStarlink || a.hideNorad!=hideNorad || utc<a.scanned || utc-a.scanned>=60 ||
               a.observer.lat!=place.lat || a.observer.lon!=place.lon;
     auto consider=[&](size_t index){
         const auto& orbit=a.catalog[index];
-        if(hideStarlink && orbit.name.rfind(L"STARLINK",0)==0){
+        if((hideStarlink && orbit.name.rfind(L"STARLINK",0)==0) || (hideNorad && !orbit.knownPurpose)){
             if(std::abs(double(utc)-orbit.epoch)<=7*86400)sky.computed=utc;
             return;
         }
@@ -215,17 +218,18 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
         a.nearby.clear();
         for(size_t i=0;i<a.catalog.size();++i)consider(i);
         a.observer=place;
-        a.filtered=hideStarlink;
+        a.hideStarlink=hideStarlink;
+        a.hideNorad=hideNorad;
         a.scanned=utc;
     }else for(auto i:a.nearby)consider(i);
     if(sky.objects.size()<10 || sky.objects.back().miles>1000){
         a.scanned=0;
-        if(!scan)return predict(place,utc,hideStarlink);
+        if(!scan)return predict(place,utc,hideStarlink,hideNorad);
     }
     return sky;
 }
 
-SatelliteSky OrbitCatalog::poll(const Place& place,const wstring& path,bool hideStarlink){
+SatelliteSky OrbitCatalog::poll(const Place& place,const wstring& path,bool hideStarlink,bool hideNorad){
     auto& a=*impl;
     auto utc=utcSeconds();
     const auto retryPath=path+L".retry";
@@ -258,13 +262,14 @@ SatelliteSky OrbitCatalog::poll(const Place& place,const wstring& path,bool hide
             }
         }
     }
-    if(!a.fetched || utc>a.fetched+expiry)return {place,{},0,false,hideStarlink};
-    auto sky=predict(place,utc,hideStarlink);
+    if(!a.fetched || utc>a.fetched+expiry)return {place,{},0,false,hideStarlink,hideNorad};
+    auto sky=predict(place,utc,hideStarlink,hideNorad);
     sky.cached=utc>=a.fetched+interval;
     return sky;
 }
 
-const wchar_t* Satellite::purpose() const {
+namespace {
+const wchar_t* purposeOf(unsigned id,const wstring& name){
     if(id==25544)return L"RESEARCH LAB";
     if(id==20580)return L"TELESCOPE";
     if(name.rfind(L"STARLINK-",0)==0 && name.find(L" [DTC]")!=wstring::npos)return L"DIRECT TO CELL";
@@ -280,16 +285,21 @@ const wchar_t* Satellite::purpose() const {
     return nullptr;
 }
 
-void SatelliteGrid::select(const Place& p,bool hideStarlink){
-    if(sky.hideStarlink!=hideStarlink || p.lat!=sky.center.lat || p.lon!=sky.center.lon || p.valid()!=sky.center.valid()){
-        sky={p,{},0,false,hideStarlink};
+}
+const wchar_t* Satellite::purpose() const {return purposeOf(id,name);}
+
+void SatelliteGrid::select(const Place& p,bool hideStarlink,bool hideNorad){
+    if(sky.hideStarlink!=hideStarlink || sky.hideNorad!=hideNorad ||
+       p.lat!=sky.center.lat || p.lon!=sky.center.lon || p.valid()!=sky.center.valid()){
+        sky={p,{},0,false,hideStarlink,hideNorad};
         index=0;
         nextAt=rotateAt=0;
     }
 }
 
 void SatelliteGrid::accept(SatelliteSky result,Tick now){
-    if(result.hideStarlink!=sky.hideStarlink || result.center.lat!=sky.center.lat || result.center.lon!=sky.center.lon)return;
+    if(result.hideStarlink!=sky.hideStarlink || result.hideNorad!=sky.hideNorad ||
+       result.center.lat!=sky.center.lat || result.center.lon!=sky.center.lon)return;
     unsigned selected=index<sky.objects.size()?sky.objects[index].id:0;
     sky=std::move(result);
     if(index>=sky.objects.size())index=0;
@@ -308,7 +318,7 @@ void SatelliteGrid::advance(Tick now){
 const wchar_t* SatelliteGrid::status(Tick utc) const {
     if(!sky.computed && nextAt)return L"Orbits unavailable";
     if(!sky.computed || utc<sky.computed || utc-sky.computed>30)return L"Updating orbits…";
-    if(sky.objects.empty())return L"No satellites above horizon";
+    if(sky.objects.empty())return sky.hideNorad||sky.hideStarlink?L"No matching satellites":L"No satellites above horizon";
     return nullptr;
 }
 } // namespace hud

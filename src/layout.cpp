@@ -39,12 +39,6 @@ void Model::details(Panel& p,const Config& c) const {
         for(size_t i=0;i<objects.size() && p.details.size()<3;++i){
             if(i!=satellites.index)add(objects[i].name,format(L"%.0f",objects[i].miles),c.tr(L"MI"));
         }
-    }else if(id==Aircraft){
-        if(!air.feed.ok || air.status(GetTickCount64()))return;
-        for(size_t i=0;i<air.feed.planes.size() && p.details.size()<3;i++){
-            const auto& plane=air.feed.planes[i];
-            if(i!=air.index && !plane.call.empty())add(plane.call,format(L"%.1f",plane.miles),c.tr(L"MI"));
-        }
     }else if(id==SystemInfo){
         for(const auto& row:sample.info.rows)
             if(row.key==L"BLD" || row.key==L"THR" || row.key==L"RATE")add(row.key,row.value);
@@ -72,12 +66,30 @@ void Model::details(Panel& p,const Config& c) const {
     }
 }
 
-void Model::arrange(const Config& c){
+void Model::arrange(const Config& c,Tick now){
+    auto flightReadings=[&](Panel& p){
+        if(air.status(now) || air.index>=air.feed.planes.size())return;
+        const auto& plane=air.feed.planes[air.index];
+        // The highlighted marker, call sign and this column all describe one report.
+        auto row=[&](const wchar_t* title,wstring value,const wchar_t* unit){
+            p.details.push_back({c.tr(title),std::move(value),unit});
+        };
+        if(plane.altitudeFt)row(L"ALTITUDE",std::to_wstring(*plane.altitudeFt),L"FT");
+        if(plane.groundSpeedKt)row(L"GND SPEED",std::to_wstring(*plane.groundSpeedKt),L"KT");
+        if(plane.verticalFpm){
+            int rate=*plane.verticalFpm;
+            row(L"VERT SPEED",format(rate>0?L"+%d":L"%d",rate),L"FPM");
+        }
+        if(plane.track>=0)row(L"TRACK",format(L"%03d",int(std::round(plane.track))%360),L"°");
+        if(!p.details.empty())p.side.clear();
+    };
     auto& cells=layout.panels;
     auto& bars=layout.strips;
     const auto& grid=layout.grid;
     cells.clear();bars.clear();
+    layout.details.clear();
     if(grid.capacity()<=1){
+        if(layout.focus==Aircraft)flightReadings(layout);
         layout.grid.stacks.strips=0;
         layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
         layout.companions.clear();layout.cycleSlot=0;
@@ -181,20 +193,23 @@ void Model::arrange(const Config& c){
         bar.innerRight=col<grid.columns-1;
     }
     bars.swap(placedBars);
+    // Reserve the flight column before distributing unrelated system readings.
+    for(auto& p:cells)if(p.focus==Aircraft)flightReadings(p);
     // Refill only vacated side slots when a reading changes roles.
     auto& companions=layout.companions;
     companions.resize(cells.size());
     for(size_t i=0;i<cells.size();++i)for(auto id:companions[i]){
-        if(!available(id))continue;
+        if(!cells[i].details.empty() || !available(id))continue;
         cells[i].side.push_back(id);
         used|=bit(id);
     }
     auto add=[&](Metric id){
         if(!available(id))return;
         auto slot=std::min_element(cells.begin(),cells.end(),[](const Panel& a,const Panel& b){
+            if(a.details.empty()!=b.details.empty())return a.details.empty();
             return a.side.size()<b.side.size();
         });
-        if(slot->side.size()>=4)return;
+        if(!slot->details.empty() || slot->side.size()>=4)return;
         slot->side.push_back(id);
         used|=bit(id);
     };
@@ -205,7 +220,7 @@ void Model::arrange(const Config& c){
     for(size_t i=0;i<cells.size();++i){
         auto& p=cells[layout.order[i]];
         p.compact=true;
-        if(grid.capacity()>2)details(p,c);
+        if(grid.capacity()>2 && p.focus!=Aircraft)details(p,c);
         p.flip=layout.flip!=bool(i%2);
         if(c.shuffle && layout.reversed[i])p.flip=!p.flip;
         int x=int(i)%grid.columns;
@@ -447,7 +462,7 @@ void Model::showSatellites(Tick now){
 bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
     const bool wasAircraft=layout.shows(Aircraft);
     air.select(c.place);
-    satellites.select(c.place,c.hideStarlink);
+    satellites.select(c.place,c.hideStarlink,c.hideNorad);
     if(layout.shows(Satellites))satellites.advance(now);
     bool driveChanged=false;
     if(c.on(Disk) && !input.drives.empty()){
@@ -524,12 +539,9 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
         showSystemInfo(now);
         moved=true;
     }
-    arrange(c);
-    if(layout.shows(Aircraft)){
-        auto index=air.index;
-        air.advance(now,!wasAircraft);
-        if(index!=air.index && layout.grid.capacity()>2)arrange(c);
-    }
+    if(wasAircraft)air.advance(now,false);
+    arrange(c,now);
+    if(!wasAircraft && layout.shows(Aircraft))air.advance(now,true);
     if(!layout.shows(SystemInfo) || entering || sample.info.rows.size()<=SystemSummary::visible){
         firstRow=0;
         nextRowAt=now+4000;

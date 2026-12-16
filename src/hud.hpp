@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -78,7 +79,8 @@ struct Config {
     bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
-    bool hideStarlink=false;
+    bool hideStarlink=false,hideNorad=false;
+    bool aircraftMap=true,satelliteMap=true;
     bool publicIp=true;
     bool footerEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return (mask & bit(m))!=0; }
@@ -126,6 +128,7 @@ Report parseWeather(const std::string& body);
 struct Flight {
     wstring call;
     double miles=0,bearing=0,track=-1;
+    std::optional<int> altitudeFt{},groundSpeedKt{},verticalFpm{};
 };
 struct AircraftFeed {
     vector<Flight> planes;
@@ -143,6 +146,8 @@ struct FlightGrid {
     SYSTEMTIME stamp{};
     Tick refreshAt=0,blockedUntil=0,rotateAt=0;
     size_t index=0;
+    vector<size_t> upcoming;
+    std::minstd_rand rng{static_cast<unsigned>(GetTickCount64())};
     bool matches(const Place& p)const{return center.lat==p.lat && center.lon==p.lon;}
     void select(const Place& p);
     bool due(Tick now,bool visible) const;
@@ -156,18 +161,19 @@ struct Satellite {
     unsigned id=0;
     double miles=0,bearing=0,elevation=0;
     const wchar_t* purpose() const;
+    double groundMiles() const;
 };
 struct SatelliteSky {
     Place center;
     vector<Satellite> objects;
     Tick computed=0;
-    bool cached=false,hideStarlink=false;
+    bool cached=false,hideStarlink=false,hideNorad=false;
 };
 struct SatelliteGrid {
     SatelliteSky sky;
     Tick nextAt=0,rotateAt=0; // UTC seconds for positions, monotonic milliseconds for highlighting.
     size_t index=0;
-    void select(const Place& p,bool hideStarlink=false);
+    void select(const Place& p,bool hideStarlink=false,bool hideNorad=false);
     void accept(SatelliteSky result,Tick now);
     void advance(Tick now);
     const wchar_t* status(Tick utc) const;
@@ -181,8 +187,8 @@ public:
     explicit OrbitCatalog(std::string (*fetch)()=fetchOrbits);
     ~OrbitCatalog();
     size_t load(const std::string& csv);
-    SatelliteSky predict(const Place& place,Tick utc,bool hideStarlink=false);
-    SatelliteSky poll(const Place& place,const wstring& cachePath,bool hideStarlink=false);
+    SatelliteSky predict(const Place& place,Tick utc,bool hideStarlink=false,bool hideNorad=false);
+    SatelliteSky poll(const Place& place,const wstring& cachePath,bool hideStarlink=false,bool hideNorad=false);
 };
 
 // Absolute schedule times use UTC seconds since the Windows FILETIME epoch.
@@ -417,11 +423,22 @@ struct Model {
     void showWeekly(Tick now);
     void showAircraft(Tick now);
     void showSatellites(Tick now);
-    void arrange(const Config& c);
+    void arrange(const Config& c,Tick now=GetTickCount64());
     void details(Panel& panel,const Config& c) const;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };
+// Only two small projected patches are cached. The atlas itself stays in
+// the executable's read-only resource section, paged in by Windows.
+struct MapLayer {
+    struct City {float x,y;unsigned rank;wstring name;};
+    vector<City> cities;
+    vector<uint32_t> pixels;
+    int width=0,height=0,range=0;
+    double lat=0,lon=0;
+    bool prepare(const Place& place,int miles,int cell,bool satellite);
+};
 struct Surface {
+    MapLayer airMap,satMap;
     struct Part { unsigned delayMs; RECT area; bool moving=false; };
     // Keep lightweight identities, independent of live values and artwork.
     struct Slot {
