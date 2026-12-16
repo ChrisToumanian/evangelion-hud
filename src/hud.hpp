@@ -35,8 +35,9 @@ constexpr int defaultScale=125; // 400 logical pixels at the default size.
 constexpr int originalSwitchSeconds=4; // Average of the original 3–5 second grid timer.
 constexpr int switchIntervals[]{originalSwitchSeconds,5,10,15,20,30,45,60,120,300};
 constexpr int defaultSwitchSeconds=20;
+constexpr int launchRadii[]{100,250,500,750,1000,2000};
 constexpr const wchar_t* names[Count]{
-    L"CPU load", L"Memory", L"System drive", L"Download", L"Upload", L"GPU load",
+    L"CPU load", L"Memory", L"Local drives", L"Download", L"Upload", L"GPU load",
     L"Battery", L"Processes", L"Volume", L"Idle time", L"Local clock", L"Uptime", L"Weather"
 };
 constexpr const wchar_t* corners[]{L"Top left",L"Top right",L"Bottom left",L"Bottom right"};
@@ -56,9 +57,12 @@ struct Config {
     int switchSeconds=defaultSwitchSeconds;
     bool shuffle=true, animate=true, passthrough=true, graph=true, meter=true, fahrenheit=false;
     bool behindIcons=false;
+    bool launches=false, spaceXOnly=false, hideEmptyLaunches=true;
+    int launchRadius=500;
     bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
+    Place launchPlace=place;
     bool on(Metric m) const { return (mask & bit(m))!=0; }
 };
 wstring settingsPath(bool fallback);
@@ -81,14 +85,49 @@ Report forecast(Place place);
 Report parsePlaces(const std::string& body);
 Report parseWeather(const std::string& body);
 
+// Absolute schedule times use UTC seconds since the Windows FILETIME epoch.
+struct Launch {
+    Tick utc=0;
+    double lat=0,lon=0;
+    wstring provider,vehicle,mission,site,status,precision;
+};
+struct LaunchFeed {
+    vector<Launch> items;
+    bool ok=false;
+};
+struct LaunchStrip {
+    wstring key,provider,description,site,when,countdown,status;
+    bool urgent=false;
+    bool visible() const {return !key.empty();}
+};
+Tick utcSeconds();
+Tick parseLaunchTime(const wstring& s);
+double distanceMiles(double lat1,double lon1,double lat2,double lon2);
+LaunchFeed parseLaunches(const std::string& body);
+LaunchFeed fetchLaunches(bool development=false);
+struct LaunchTracker {
+    static constexpr Tick hour=3600000;
+    LaunchFeed feed;
+    Tick received=0,refreshAt=0,rotateAt=0;
+    bool failed=false,graphTurn=false;
+    size_t index=0,nearby=0;
+    void accept(LaunchFeed result,Tick now);
+    bool stale(Tick now) const {return failed || (feed.ok && now-received>=hour);}
+    LaunchStrip display(const Config& c,Tick now,Tick utc,bool graph,bool held);
+};
+
 struct Reading {
     wstring title, jp, shortName;
     double value=0; // History keeps native units even when display units change.
     wstring digits, unit, detail, note;
-    wstring sideTitle, sideValue, sideUnit;
+    wstring sideTitle, sideValue, sideUnit, volumeName;
     bool percent=false;
+    bool lowSpace() const {return !volumeName.empty() && value>95.0;}
 };
-using Sample=std::array<Reading,Count>;
+struct Sample : std::array<Reading,Count> {
+    vector<Reading> drives;
+};
+void traffic(Reading& r,double bytes,bool down);
 struct Sampler {
     struct Impl;
     std::unique_ptr<Impl> impl;
@@ -114,6 +153,10 @@ struct Layout {
 };
 struct Model {
     Sample sample;
+    LaunchStrip strip;
+    Tick driveAt=0;
+    static constexpr Tick driveInterval=5000;
+    wstring driveId;
     std::array<std::deque<double>,Count> history;
     Layout layout;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
@@ -140,13 +183,16 @@ struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
 vector<Screen> screens();
 
 constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21;
+struct PlaceSearch {
+    wstring query,notice;
+    vector<Place> results;
+    bool searching=false;
+};
 struct Settings {
     HWND owner=nullptr, window=nullptr;
     Config* cfg=nullptr;
-    wstring status;
-    vector<Place> results;
-    wstring query;
-    bool searching=false;
+    wstring status,launchStatus;
+    std::array<PlaceSearch,2> searches;
     int tab=0, dpi=96;
     HFONT ui=nullptr, heading=nullptr;
     HBRUSH background=nullptr, input=nullptr;
@@ -159,6 +205,6 @@ struct Settings {
     int px(int x) const {return MulDiv(x,dpi,96);}
     void open(HWND parent,Config& settings,bool show=true);
     void updateStatus(wstring text);
-    void found(Report result);
+    void found(Report result,bool forLaunches);
 };
 } // namespace hud

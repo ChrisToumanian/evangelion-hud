@@ -73,7 +73,11 @@ struct App {
     WeatherData weather;
     Place requested;
     Tick refreshAt=0,lastSample=0;
-    std::future<Report> forecastTask,cityTask;
+    std::future<Report> forecastTask;
+    std::array<std::future<Report>,2> cityTasks;
+    LaunchTracker tracker;
+    std::future<LaunchFeed> launchTask;
+    bool scrolling=false;
     vector<uint32_t> oldFrame,newFrame;
     vector<Surface::Part> pendingParts;
     Tick stagedAt=0;
@@ -186,17 +190,28 @@ struct App {
             KillTimer(host,Fade);transition=0;return;
         }
         Tick ms=GetTickCount64()-transition;
-        if(ms>=170){
+        unsigned duration=scrolling?360:170;
+        if(ms>=duration){
             KillTimer(host,Fade);transition=0;
             std::copy(newFrame.begin(),newFrame.end(),screen.pixels);
         }else{
-            unsigned a=unsigned(ms*256/170),b=256-a;
+            unsigned a=unsigned(ms*256/duration),b=256-a;
             for(size_t i=0;i<newFrame.size();++i){
                 uint32_t x=oldFrame[i],y=newFrame[i];
                 if(x==y){screen.pixels[i]=y;continue;}
                 constexpr uint32_t mask=0x00ff00ff;
                 screen.pixels[i]=((((x&mask)*b+(y&mask)*a)>>8)&mask)|
                     ((((x>>8)&mask)*b+((y>>8)&mask)*a)&0xff00ff00);
+            }
+            // Roll only the history strip. All other sections stay in place.
+            if(scrolling){
+                int width=screen.size;
+                int top=model.layout.bands?0:MulDiv(229,width,320);
+                int bottom=MulDiv(model.layout.bands?53:275,width,320);
+                double t=double(ms)/duration;
+                int shift=int(std::round((bottom-top)*t*t*(3-2*t)));
+                std::copy_n(oldFrame.data()+(top+shift)*width,(bottom-top-shift)*width,screen.pixels+top*width);
+                std::copy_n(newFrame.data()+top*width,shift*width,screen.pixels+(bottom-shift)*width);
             }
         }
         present();
@@ -225,8 +240,9 @@ struct App {
         if(nextPart==pendingParts.size())cancelReveal();
         if(changed)present();
     }
-    void draw(bool crossfade=false,bool stagger=false){
+    void draw(bool crossfade=false,bool stagger=false,bool scroll=false){
         KillTimer(host,Fade);transition=0;
+        scrolling=scroll;
         cancelReveal();
         if(hidden||!screen.pixels)return;
         const auto count=screen.size*screen.size;
@@ -257,10 +273,24 @@ struct App {
             lastSample=now;
         }
         applyWeather(current,weather,config,now);
+        bool bands=model.layout.bands;
         bool move=model.update(config,std::move(current),now,record,next);
-        draw(move,stagger);
+        auto strip=tracker.display(config,now,utcSeconds(),model.layout.graph!=Count,model.layout.held);
+        bool changed=strip.key!=model.strip.key || strip.urgent!=model.strip.urgent;
+        bool scroll=changed && bands==model.layout.bands && !strip.urgent && !model.strip.urgent;
+        model.strip=std::move(strip);
+        if(config.launches){
+            wstring message;
+            if(launchTask.valid())message=L"Checking the launch schedule…";
+            else if(!tracker.feed.ok||now-tracker.received>=2*LaunchTracker::hour)
+                message=L"Schedule unavailable. Retrying in an hour.";
+            else message=format(L"%u nearby  ·  %ls",
+                                unsigned(tracker.nearby),tracker.stale(now)?L"Cached schedule":L"Schedule up to date");
+            if(settings.launchStatus!=message){settings.launchStatus=message;settings.sync();}
+        }
+        draw(move||changed,stagger,scroll);
     }
-    static bool ready(std::future<Report>& task){
+    template<typename T> static bool ready(std::future<T>& task){
         return task.valid()&&task.wait_for(std::chrono::seconds(0))==std::future_status::ready;
     }
     bool samePlace() const {
@@ -268,7 +298,13 @@ struct App {
     }
     void web(){
         auto now=GetTickCount64();
-        if(ready(cityTask))settings.found(cityTask.get());
+        if(ready(launchTask))tracker.accept(launchTask.get(),now);
+        if(config.launches && !launchTask.valid() && now>=tracker.refreshAt && (!hidden||settings.window)){
+            tracker.refreshAt=now+LaunchTracker::hour;
+            launchTask=std::async(std::launch::async,fetchLaunches,false);
+        }
+        for(size_t i=0;i<cityTasks.size();++i)
+            if(ready(cityTasks[i]))settings.found(cityTasks[i].get(),i==1);
         if(ready(forecastTask)){
             auto report=forecastTask.get();
             if(samePlace()&&config.on(Weather)){
@@ -333,7 +369,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   Windshield   1.0\nWeather by Open-Meteo.com  ·  CC BY 4.0\nCity data by GeoNames\n\n";
+            wstring credits=L"Evangelion HUD   /   Windshield   1.0\nWeather by Open-Meteo.com  ·  CC BY 4.0\nCity data by GeoNames\nLaunch Library 2 by The Space Devs  ·  thespacedevs.com\n\n";
             if(res){
                 auto p=static_cast<const char*>(LockResource(LoadResource(module,res)));
                 if(p)for(DWORD i=0;i<SizeofResource(module,res);i++)credits.push_back(p[i]);
@@ -420,7 +456,8 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case openSettings:a.showHud();a.settings.open(hwnd,a.config);return 0;
     case changedMsg:a.change();return 0;
     case searchMsg:
-        if(!a.cityTask.valid())a.cityTask=std::async(std::launch::async,searchPlaces,a.settings.query);
+        if(wp<a.cityTasks.size()&&!a.cityTasks[wp].valid())
+            a.cityTasks[wp]=std::async(std::launch::async,searchPlaces,a.settings.searches[wp].query);
         return 0;
     case WM_ENDSESSION:if(wp)a.save();return 0;
     case WM_DESTROY:

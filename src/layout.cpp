@@ -94,6 +94,23 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     return false;
 }
 bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) {
+    bool driveChanged=false;
+    if(c.on(Disk) && !input.drives.empty()){
+        auto& drives=input.drives;
+        auto selected=std::find_if(drives.begin(),drives.end(),[&](auto& d){return d.shortName==driveId;});
+        bool visible=layout.focus==Disk||layout.meter==Disk||contains(layout.side,Disk);
+        if(selected==drives.end()){
+            selected=drives.begin();
+            driveAt=now+driveInterval;
+        }else if(visible && !layout.held && now>=driveAt){
+            if(++selected==drives.end())selected=drives.begin();
+            driveAt=now+driveInterval;
+        }
+        driveChanged=visible && !driveId.empty() && driveId!=selected->shortName;
+        if(driveId!=selected->shortName)history[Disk].clear();
+        driveId=selected->shortName;
+        input[Disk]=*selected;
+    }else driveId.clear();
     for(int i=0;i<Count;i++){
         auto id=Metric(i);
         if(!c.on(id))input[i]={};
@@ -105,7 +122,7 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     }
     if(!history[Cpu].empty())input[Cpu].note=format(L"%.0f%%",*std::max_element(history[Cpu].begin(),history[Cpu].end()));
     sample=std::move(input);
-    return layout.update(c,sample,now,next);
+    return layout.update(c,sample,now,next)||driveChanged;
 }
 
 RECT anchor(RECT work,int size,int corner,int margin){

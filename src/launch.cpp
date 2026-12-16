@@ -1,0 +1,138 @@
+#include "hud.hpp"
+
+namespace hud {
+namespace {
+constexpr Tick ticksPerSecond=10000000;
+Tick seconds(FILETIME ft){
+    return ((Tick(ft.dwHighDateTime)<<32)|ft.dwLowDateTime)/ticksPerSecond;
+}
+SYSTEMTIME calendar(Tick utc,bool local){
+    auto ticks=utc*ticksPerSecond;
+    FILETIME ft{DWORD(ticks),DWORD(ticks>>32)};
+    SYSTEMTIME t{},converted{};
+    FileTimeToSystemTime(&ft,&t);
+    if(local && SystemTimeToTzSpecificLocalTimeEx(nullptr,&t,&converted))return converted;
+    return t;
+}
+bool precise(const Launch& event){
+    return event.precision==L"MIN"||event.precision==L"SEC";
+}
+wstring countdown(Tick left){
+    if(left>=86400)return format(L"T−%llud %02llu:%02llu",left/86400,left/3600%24,left/60%60);
+    return format(L"T−%02llu:%02llu:%02llu",left/3600,left/60%60,left%60);
+}
+wstring launchDate(const Launch& event){
+    static constexpr const wchar_t* months[]{L"JAN",L"FEB",L"MAR",L"APR",L"MAY",L"JUN",
+                                            L"JUL",L"AUG",L"SEP",L"OCT",L"NOV",L"DEC"};
+    bool exact=precise(event);
+    auto t=calendar(event.utc,exact);
+    auto date=format(L"%ls %02u",months[t.wMonth-1],unsigned(t.wDay));
+    // Placeholder times for a day or part of a day must not shift the date.
+    return exact?date+format(L"  %02u:%02u",unsigned(t.wHour),unsigned(t.wMinute)):date+L" UTC";
+}
+}
+Tick utcSeconds(){
+    FILETIME ft{};
+    GetSystemTimeAsFileTime(&ft);
+    return seconds(ft);
+}
+Tick parseLaunchTime(const wstring& s){
+    // LL2 timestamps are ISO 8601 UTC with an optional fractional second.
+    if(s.size()<20 || s[4]!=L'-'||s[7]!=L'-'||s[10]!=L'T'||s[13]!=L':'||s[16]!=L':')return 0;
+    size_t zone=19;
+    if(s[zone]==L'.'){
+        ++zone;
+        while(zone<s.size()&&s[zone]>=L'0'&&s[zone]<=L'9')++zone;
+        if(zone==20)return 0;
+    }
+    if(s.substr(zone)!=L"Z" && s.substr(zone)!=L"+00:00")return 0;
+    auto digits=[&](int p,int n=2)->WORD{
+        WORD val=0;
+        for(int i=p;i<p+n;++i){
+            if(s[i]<L'0'||s[i]>L'9')return 0xffff;
+            val=WORD(10*val+s[i]-L'0');
+        }
+        return val;
+    };
+    SYSTEMTIME t{};
+    t.wYear=digits(0,4);t.wMonth=digits(5);t.wDay=digits(8);
+    t.wHour=digits(11);t.wMinute=digits(14);t.wSecond=digits(17);
+    FILETIME ft{};
+    return SystemTimeToFileTime(&t,&ft)?seconds(ft):0;
+}
+double distanceMiles(double lat1,double lon1,double lat2,double lon2){
+    constexpr double radians=3.14159265358979323846/180.;
+    auto x=std::sin((lat2-lat1)*radians/2),y=std::sin((lon2-lon1)*radians/2);
+    auto a=x*x+std::cos(lat1*radians)*std::cos(lat2*radians)*y*y;
+    return 2*3958.76*std::asin(std::sqrt(std::clamp(a,0.,1.)));
+}
+void LaunchTracker::accept(LaunchFeed result,Tick now){
+    refreshAt=now+hour;
+    failed=!result.ok;
+    if(failed)return;
+    feed=std::move(result);
+    received=now;
+    rotateAt=0;
+}
+LaunchStrip LaunchTracker::display(const Config& c,Tick now,Tick utc,bool graph,bool held){
+    LaunchStrip strip;
+    nearby=0;
+    if(!c.launches){rotateAt=0;return strip;}
+    const bool old=stale(now);
+    const bool usable=feed.ok && now-received<2*hour;
+    // Only retain indices into the cached schedule for this tick. A new city
+    // or radius can be applied immediately without a second web request.
+    vector<const Launch*> matches;
+    int urgent=-1;
+    if(usable)for(const auto& e:feed.items){
+        if(c.spaceXOnly && e.provider!=L"SpaceX")continue;
+        if(precise(e)?e.utc<=utc:e.utc/86400<utc/86400)continue;
+        if(distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon)>c.launchRadius)continue;
+        if(urgent<0 && !old && e.status==L"Go" && precise(e) && e.utc-utc<=600)
+            urgent=int(matches.size());
+        matches.push_back(&e);
+    }
+    nearby=matches.size();
+    if(!nearby&&c.hideEmptyLaunches){rotateAt=0;return strip;}
+    const Tick dwell=Tick(std::clamp(c.switchSeconds,8,30))*1000;
+    if(!rotateAt || (nearby && index>=nearby)){
+        index=0;graphTurn=false;rotateAt=now+dwell;
+    }
+    if(urgent>=0){
+        index=size_t(urgent);graphTurn=false;rotateAt=now+dwell;
+    }else if(!held&&now>=rotateAt){
+        rotateAt=now+dwell;
+        if(graphTurn)graphTurn=false;
+        else if(nearby && index+1<nearby){
+            ++index;
+            graphTurn=graph && index%2==0;
+        }else{
+            index=0;
+            graphTurn=graph;
+        }
+    }
+    if(graphTurn&&graph)return strip;
+    if(!nearby){
+        strip.key=L"empty";
+        strip.provider=L"LAUNCHES";
+        strip.description=!usable?(old?L"SCHEDULE OFFLINE":L"LOADING SCHEDULE"):L"NO UPCOMING MATCHES";
+        strip.site=c.launchPlace.name+format(L"  ·  %d MI",c.launchRadius);
+        return strip;
+    }
+    auto& e=*matches[index];
+    strip.key=std::to_wstring(e.utc)+e.provider+e.mission+e.vehicle;
+    strip.provider=e.provider;
+    strip.description=e.vehicle;
+    if(!e.mission.empty())strip.description+=L"  /  "+e.mission;
+    strip.site=e.site+format(L"  ·  %.0f MI",distanceMiles(c.launchPlace.lat,c.launchPlace.lon,e.lat,e.lon));
+    strip.when=launchDate(e);
+    strip.urgent=urgent>=0;
+    auto status=e.status==L"Go"?L"GO":e.status==L"Hold"?L"HOLD":e.status.c_str();
+    strip.status=format(L"%02u/%02u   %ls",unsigned(index+1),unsigned(nearby),status);
+    if(old)strip.countdown=L"CACHED";
+    else if(e.status==L"Hold")strip.countdown=L"ON HOLD";
+    else if(e.status==L"Go" && precise(e))strip.countdown=countdown(e.utc-utc);
+    else strip.countdown=e.status==L"TBC"?L"TENTATIVE":L"TIME TBD";
+    return strip;
+}
+}

@@ -7,8 +7,108 @@
 using namespace hud;
 #define CHECK(test) do{if(!(test)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#test<<std::endl;return 1;}}while(false)
 
-int main(int argc,char** argv){
+static int testLaunches(){
+    const Tick t=parseLaunchTime(L"2030-05-05T14:00:00Z");
+    CHECK(t!=0 && parseLaunchTime(L"2030-05-05T14:00:00.100+00:00")==t);
+    CHECK(!parseLaunchTime(L"2030-02-31T00:00:00Z")&&!parseLaunchTime(L"no date"));
+    CHECK(distanceMiles(0,0,0,7)<500 && distanceMiles(0,0,0,8)>500);
+    CHECK(distanceMiles(0,-179,0,179)<140);
+    CHECK(!parseLaunches("{}").ok && !parseLaunches("<html>").ok);
+    auto feed=parseLaunches(R"({"results":[
+        {"name":"Falcon 9 | Starlink","net":"2030-05-05T14:00:00Z","status":{"abbrev":"Go"},
+         "launch_service_provider":{"name":"SpaceX"},"net_precision":{"abbrev":"MIN"},
+         "pad":{"latitude":0,"longitude":7,"location":{"name":"Sample site, US"}}},
+        {"name":"Demo | Flight 1","net":"2030-05-05T13:59:00Z","status":{"abbrev":"TBC"},
+         "launch_service_provider":{"name":"Another"},"net_precision":{"abbrev":"MIN"},
+         "pad":{"latitude":1,"longitude":0,"name":"Another site"}},
+        {"net":"2030-05-05T13:59:00Z","status":{"abbrev":"Go"},"net_precision":{"abbrev":"MIN"},"pad":{}},
+        {"net":"2030-05-05T13:59:00Z","status":{"abbrev":"Success"},"net_precision":{"abbrev":"MIN"},
+         "pad":{"latitude":0,"longitude":0,"name":"Past"}}
+    ]})");
+    CHECK(feed.ok && feed.items.size()==2 && feed.items[0].provider==L"Another");
+    LaunchTracker tr;
+    tr.accept(feed,100);
+    CHECK(tr.refreshAt==3600100);
     Config c;
+    c.launchPlace={L"Example",0,0};
+    CHECK(!tr.display(c,100,t-601,true,false).visible());
+    c.launches=true;
+    auto first=tr.display(c,100,t-900,true,false);
+    CHECK(tr.nearby==2 && !first.urgent && first.countdown==L"TENTATIVE");
+    c.place={L"Other weather city",-45,120};
+    CHECK(tr.display(c,200,t-899,true,false).key==first.key && tr.nearby==2);
+    CHECK(tr.display(c,20100,t-880,true,false).provider==L"SpaceX");
+    CHECK(!tr.display(c,40100,t-860,true,false).visible());
+    auto warning=tr.display(c,50000,t-600,true,true);
+    CHECK(warning.urgent && warning.countdown==L"T−00:10:00" && warning.site.find(L"Sample site")==0);
+    CHECK(!tr.display(c,51000,t,true,false).visible());
+    c.spaceXOnly=true;
+    CHECK(tr.display(c,52000,t-601,false,false).provider==L"SpaceX" && tr.nearby==1);
+    c.launchRadius=250;
+    CHECK(!tr.display(c,53000,t-59,true,false).visible());
+    c.launchRadius=500;
+    tr.feed.items[1].status=L"Hold";
+    CHECK(tr.display(c,54000,t-30,true,false).countdown==L"ON HOLD");
+    tr.feed.items[1].status=L"Go";tr.feed.items[1].precision=L"DAY";
+    auto day=tr.display(c,55000,t-30,true,false);
+    CHECK(!day.urgent && day.countdown==L"TIME TBD" && day.when==L"MAY 05 UTC");
+    tr.feed.items[1].precision=L"MIN";
+    tr.accept({},LaunchTracker::hour+200);
+    auto cached=tr.display(c,LaunchTracker::hour+201,t-30,false,false);
+    CHECK(!cached.urgent && cached.countdown==L"CACHED");
+    CHECK(!tr.display(c,2*LaunchTracker::hour+200,t-30,false,false).visible());
+    c.hideEmptyLaunches=false;
+    CHECK(tr.display(c,2*LaunchTracker::hour+205,t-30,false,false).description==L"SCHEDULE OFFLINE");
+    return 0;
+}
+
+static int testDrivesAndRates(){
+    Reading full;full.value=99.9;
+    CHECK(!full.lowSpace());
+    full.volumeName=L"Backup";
+    CHECK(full.lowSpace());
+    full.value=95;CHECK(!full.lowSpace());
+    full.value=95.01;CHECK(full.lowSpace());
+    for(bool receive:{false,true}){
+        Reading r;
+        for(auto bytes:{0.,1.,999.,999.5,1000.,1234.,9995.,99950.,999500.,1e9,1e12}){
+            traffic(r,bytes,receive);
+            CHECK(std::count_if(r.digits.begin(),r.digits.end(),[](auto x){return x>=L'0'&&x<=L'9';})==3);
+            CHECK(r.sideValue==r.digits && r.sideUnit==r.unit);
+            if(bytes==1.)CHECK(r.digits==L"001");
+            if(bytes==1234.)CHECK(r.digits==L"1.23");
+            if(bytes==999500.)CHECK(r.digits==L"1.00" && r.unit==L"MB/s");
+        }
+    }
+    Config c;c.mask=bit(Disk);c.shuffle=false;
+    Sample sample{};
+    for(auto key:{L"C:",L"D:",L"Z:"}){
+        Reading r;r.shortName=key;r.volumeName=r.shortName+L" volume";r.digits=L"50";r.percent=true;
+        sample.drives.push_back(r);
+    }
+    Model model;
+    for(int i=0;i<7;i++){
+        model.update(c,sample,1000+i*5000);
+        CHECK(model.sample[Disk].volumeName==sample.drives[i%3].volumeName);
+        model.update(c,sample,5999+i*5000);
+        CHECK(model.sample[Disk].volumeName==sample.drives[i%3].volumeName);
+    }
+    model.layout.held=true;
+    model.update(c,sample,150000);
+    CHECK(model.sample[Disk].shortName==L"C:");
+    sample.drives.erase(sample.drives.begin());
+    model.update(c,sample,151000);
+    CHECK(model.sample[Disk].shortName==L"D:");
+    return 0;
+}
+
+int main(int argc,char** argv){
+    CHECK(testLaunches()==0 && testDrivesAndRates()==0);
+    std::cout<<"Launch filtering, countdowns, alerts, drive rotation and network digits passed."<<std::endl;
+    Config c;
+    CHECK(!c.launches && !c.spaceXOnly && c.launchRadius==500 && c.hideEmptyLaunches);
+    c.launches=true;c.spaceXOnly=true;c.launchRadius=750;c.hideEmptyLaunches=false;
+    c.launchPlace={L"Orlando",28.54,-81.38,L", Florida, US"};
     CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
     CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
@@ -18,10 +118,23 @@ int main(int argc,char** argv){
     CHECK(saveConfig(path,c));
     Config read;
     CHECK(loadConfig(path,read));
+    CHECK(read.launches && read.spaceXOnly && read.launchRadius==750 && !read.hideEmptyLaunches);
+    CHECK(read.launchPlace.name==L"Orlando" && read.launchPlace.region==L", Florida, US" &&
+          read.launchPlace.lat==28.54 && read.launchPlace.lon==-81.38);
     CHECK(read.scale==150 && read.on(Audio) && !read.shuffle && read.place.name==L"東京" && read.color==c.color);
     CHECK(read.switchSeconds==120 && read.useDesktopLayer());
     read.passthrough=false;
     CHECK(!read.useDesktopLayer());
+    {
+        auto f=_wfopen(path.c_str(),L"wb");
+        CHECK(f);
+        fputs(R"({"name":"Previous city","latitude":25.1,"longitude":-75.2})",f);
+        fclose(f);
+        CHECK(loadConfig(path,read) && read.launchPlace.name==L"Previous city");
+        read.place.name=L"New weather city";
+        CHECK(saveConfig(path,read) && loadConfig(path,read));
+        CHECK(read.launchPlace.name==L"Previous city" && read.place.name==L"New weather city");
+    }
     for(auto json:{"{}",R"({"scale":127})",R"({"scale":0})"}){
         auto f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
@@ -67,6 +180,8 @@ int main(int argc,char** argv){
         Sleep(1050);
         input=collector.poll(mask);
         CHECK(input[Cpu].percent&&input[Ram].percent&&input[Disk].percent);
+        for(auto& d:input.drives)CHECK(!d.volumeName.empty() && d.sideTitle.find(d.shortName)==0);
+        std::cout<<"Detected "<<input.drives.size()<<" readable local volumes."<<std::endl;
         CHECK(!input[Processes].digits.empty()&&input[Idle].value>=0);
         std::cout<<"Live CPU "<<input[Cpu].value<<"%, memory "<<input[Ram].value<<"%, drive "<<input[Disk].value<<"%"<<std::endl;
         auto onlyRam=collector.poll(bit(Ram));
@@ -125,6 +240,26 @@ int main(int argc,char** argv){
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     {
         Surface frame;
+        // A red frame must be local to a full volume or an imminent launch.
+        CHECK(frame.resize(400));
+        Model alert;
+        alert.layout.focus=Disk;alert.layout.meter=Disk;alert.layout.side={Disk};
+        auto& d=alert.sample[Disk];
+        d=input[Disk];d.volumeName=L"Example";d.value=95;d.digits=L"95";
+        auto redCount=[&](int first,int last){
+            return std::count_if(frame.pixels+first*400,frame.pixels+last*400,[](uint32_t px){
+                return (px&0xffffff)==0xff4127;
+            });
+        };
+        frame.render(alert,c);
+        CHECK(redCount(0,400)==0);
+        d.value=96;d.digits=L"96";
+        frame.render(alert,c);
+        CHECK(redCount(0,65)>0 && redCount(70,280)>0 && redCount(345,400)==0);
+        d.value=85;
+        alert.strip.key=L"demo";alert.strip.urgent=true;
+        frame.render(alert,c);
+        CHECK(redCount(0,280)==0 && redCount(290,342)>0 && redCount(345,400)==0);
         for(int width:{240,320,400,416,640,832}){
             CHECK(frame.resize(width));
             // Each layout must partition the entire surface without holes
@@ -165,6 +300,11 @@ int main(int argc,char** argv){
         }
     }
     Gdiplus::GdiplusShutdown(token);
+    if(argc>1 && std::string(argv[1])=="--launches"){
+        auto feed=fetchLaunches(true);
+        CHECK(feed.ok && !feed.items.empty());
+        std::cout<<"Development schedule parsed "<<feed.items.size()<<" dated launches."<<std::endl;
+    }
     if(argc>1 && std::string(argv[1])=="--weather"){
         auto cities=searchPlaces(L"Tokyo");
         CHECK(!cities.matches.empty()&&cities.matches.front().valid());

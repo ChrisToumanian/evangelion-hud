@@ -37,6 +37,11 @@ struct Painter {
     Painter(Graphics& graphics,const Model& m,const Config& c):g(graphics),
         hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)),
         line(c.color==orange?Color(255,116,26):hot),model(m),config(c),l(m.layout){}
+    Painter forReading(const Reading& r) const {
+        Painter p=*this;
+        if(r.lowSpace())p.hot=p.line=red;
+        return p;
+    }
     void stroke(float x,float y,float x2,float y2,Color color,float width=1){
         Pen pen(color,width);g.DrawLine(&pen,x,y,x2,y2);
     }
@@ -94,7 +99,8 @@ struct Painter {
         if(weather){
             label(r.jp,8,35,172,12.5f,ice,true,L"Segoe UI");
             label(L"WX",104,16,74,12,line,true,L"Consolas");
-        }else label(r.jp,100,16,79,11,line,true,L"Yu Gothic");
+        }else if(!r.volumeName.empty())label(r.volumeName,100,16,79,11,r.lowSpace()?red:ice,true,L"Segoe UI");
+        else label(r.jp,100,16,79,11,line,true,L"Yu Gothic");
         wstring data=r.digits;
         int digits=int(data.size())-int(data.find(L'.')!=wstring::npos);
         if(digits==1){data.insert(data.begin(),L' ');digits++;}
@@ -120,7 +126,8 @@ struct Painter {
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,221);
         label(L"SYSTEM STATUS",14,19,110,13,line);
-        label(L"システム監視",126,18,82,11,line,false,L"Yu Gothic");
+        if(!r.volumeName.empty())label(r.volumeName,126,18,78,11,r.lowSpace()?red:ice,false,L"Segoe UI");
+        else label(L"システム監視",126,18,82,11,line,false,L"Yu Gothic");
         for(float x:{208.f,215.f,222.f})polygon({{x,24},{x+6,13},{x+10,13},{x+4,24}},line);
         label(r.shortName+L" "+r.digits+L"%",233,19,73,13,hot,true);
         for(int k=0;k<36;k++)box(14+8.11f*k,32,6.65f,14,k<int(std::round(r.value*.36))?hot:faded(line,50));
@@ -151,10 +158,43 @@ struct Painter {
         }
         g.Restore(saved);
     }
+    void launches(){
+        const auto& launch=model.strip;
+        auto saved=g.Save();
+        if(l.bands)g.TranslateTransform(0,-221);
+        const auto accent=launch.urgent?red:hot;
+        const auto secondary=launch.urgent?red:ice;
+        if(launch.urgent){
+            // Striped rails and a word label keep the alert legible without flashing.
+            for(float x:{14.f,299.f}){
+                for(int i=0;i<5;++i){
+                    float y=231+8*i;
+                    polygon({{x,y+5},{x+7,y},{x+7,y+4},{x,y+9}},red);
+                }
+            }
+            for(float y:{231.f,273.f}){
+                stroke(14,y,104,y,red,1.4f);
+                stroke(216,y,306,y,red,1.4f);
+            }
+        }else{
+            for(float y:{231.f,273.f})stroke(14,y,306,y,faded(ice,100),.7f);
+            for(float y:{236.f,252.f,268.f})stroke(14,y,19,y,ice,1.2f);
+        }
+        polygon({{24,233},{83,233},{79,245},{24,245}},accent);
+        label(launch.urgent?L"CAUTION":L"LAUNCH",28,239,52,10.3f,Color(24,10,4));
+        label(launch.provider,88,239,103,12.2f,accent);
+        label(launch.countdown,192,239,104,13.4f,accent,true,L"Consolas");
+        label(launch.description,24,253,launch.when.empty()?270:172,11.6f,accent);
+        label(launch.when,198,253,98,11.5f,secondary,true,L"Consolas");
+        label(launch.site,24,266,183,10.8f,secondary);
+        label(launch.status,207,266,89,10.6f,launch.urgent?red:mint,true,L"Consolas");
+        g.Restore(saved);
+    }
     void draw(){
-        if(l.meter!=Count)meter();
-        if(l.graph!=Count)trace();
-        if(l.focus!=Count)mainReading(model.sample[l.focus],l.focus==Weather);
+        if(l.meter!=Count)forReading(model.sample[l.meter]).meter();
+        if(model.strip.visible())launches();
+        else if(l.graph!=Count)trace();
+        if(l.focus!=Count)forReading(model.sample[l.focus]).mainReading(model.sample[l.focus],l.focus==Weather);
         else if(config.mask&~(bit(Clock)|bit(Uptime))) {
             label(config.on(Weather)?config.place.name+L"  /  WEATHER PENDING":L"AWAITING DATA",14,152,292,13,line);
         }
@@ -162,20 +202,21 @@ struct Painter {
         float y=60+21*int(4-l.side.size());
         for(auto id:l.side){
             auto& r=model.sample[id];
-            label(r.sideTitle,x,y+2,92,11,line);
-            label(r.sideValue,x,y+22,62,21,hot);
-            label(r.sideUnit,x+60,y+26,31,11,hot,true,L"Consolas");
-            stroke(x,y+35,x+91,y+35,faded(line,110));
+            auto p=forReading(r);
+            label(r.sideTitle,x,y+2,92,11,p.line,false,r.volumeName.empty()?L"Bahnschrift":L"Segoe UI");
+            label(r.sideValue,x,y+22,62,21,p.hot);
+            label(r.sideUnit,x+60,y+26,31,11,p.hot,true,L"Consolas");
+            stroke(x,y+35,x+91,y+35,faded(p.line,110));
             y+=42;
         }
         bool clock=config.on(Clock),up=config.on(Uptime);
         if(clock||up){
-            stroke(14,278,306,278,red,1.6f);
+            stroke(14,278,306,278,hot,1.6f);
             label(l.held?L"Ⅱ HOLD":L"▶ AUTO",14,296,70,11,mint,false,L"Segoe UI");
         }
         if(clock){
             SYSTEMTIME t{};GetLocalTime(&t);
-            label(format(L"%02d:%02d:%02d",t.wHour,t.wMinute,t.wSecond),211,295,95,21,red,true,L"Consolas");
+            label(format(L"%02d:%02d:%02d",t.wHour,t.wMinute,t.wSecond),211,295,95,21,hot,true,L"Consolas");
         }
         if(up){
             auto mins=GetTickCount64()/60000;

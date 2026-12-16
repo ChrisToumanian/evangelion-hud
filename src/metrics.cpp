@@ -20,7 +20,7 @@ static void percent(Reading& r,double value,const wchar_t* name,const wchar_t* j
     r.digits=format(L"%.0f",r.value);
     r.detail=detail;r.note=note;r.sideTitle=name;r.sideValue=r.digits;r.sideUnit=L"%";
 }
-static void traffic(Reading& r,double bytes,bool down){
+void traffic(Reading& r,double bytes,bool down){
     double rate=bytes;
     wstring unit=L"B/s";
     for(auto u:{L"KB/s",L"MB/s",L"GB/s",L"TB/s"}){
@@ -28,7 +28,14 @@ static void traffic(Reading& r,double bytes,bool down){
         rate/=1000;unit=u;
     }
     r.title=down?L"RECEIVE":L"SEND";r.jp=down?L"受信速度":L"送信速度";r.shortName=down?L"RX":L"TX";
-    r.value=bytes;r.digits=decimal(rate);r.unit=unit;
+    // Three numeral slots at every scale. The decimal moves between slots
+    // and a rounded 1000 promotes the value to the next unit.
+    r.value=bytes;
+    if(unit==L"B/s")r.digits=format(L"%03d",int(std::round(rate)));
+    else if(std::round(rate*100)<1000)r.digits=format(L"%.2f",rate);
+    else if(std::round(rate*10)<1000)r.digits=format(L"%.1f",rate);
+    else r.digits=format(L"%.0f",rate);
+    r.unit=unit;
     r.sideTitle=down?L"RX / DOWN":L"TX / UP";r.sideValue=r.digits;r.sideUnit=unit;
     r.detail=L"ADAPTER";r.note=L"TOTAL";
 }
@@ -48,12 +55,41 @@ static void volume(Reading& r){
     if(device)device->Release();
     if(devices)devices->Release();
 }
+static vector<Reading> localDrives(){
+    vector<Reading> drives;
+    const DWORD letters=GetLogicalDrives();
+    DWORD oldMode=0;
+    BOOL changed=SetThreadErrorMode(SEM_FAILCRITICALERRORS,&oldMode);
+    for(int i=0;i<26;++i){
+        if(!(letters&(1u<<i)))continue;
+        wchar_t root[]{wchar_t(L'A'+i),L':',L'\\',0};
+        auto type=GetDriveTypeW(root);
+        if(type!=DRIVE_FIXED && type!=DRIVE_REMOVABLE && type!=DRIVE_RAMDISK && type!=DRIVE_CDROM)continue;
+        ULARGE_INTEGER total{},free{};
+        if(!GetDiskFreeSpaceExW(root,&free,&total,nullptr)||!total.QuadPart)continue;
+        wchar_t name[MAX_PATH+1]{};
+        if(!GetVolumeInformationW(root,name,MAX_PATH+1,nullptr,nullptr,nullptr,nullptr,0))name[0]=0;
+        auto letter=wstring(root,2);
+        auto left=free.QuadPart/1073741824.;
+        auto unit=left>=1024?L"TiB":L"GiB";
+        auto value=decimal(left>=1024?left/1024:left);
+        Reading r;
+        percent(r,100.*(1.-double(free.QuadPart)/total.QuadPart),L"DISK USED",L"",letter.c_str(),
+                letter+L" FREE",value+L" "+unit);
+        r.volumeName=name[0]?name:L"Local disk";
+        r.sideTitle=letter+L" "+r.volumeName;
+        r.sideValue=value;r.sideUnit=unit;
+        drives.push_back(std::move(r));
+    }
+    if(changed)SetThreadErrorMode(oldMode,nullptr);
+    return drives;
+}
 struct Sampler::Impl {
     Tick time=0,idle=0,kernel=0,user=0,diskDue=0,gpuRetry=0;
     std::map<Tick,std::pair<Tick,Tick>> counters;
     PDH_HQUERY query=nullptr;
     PDH_HCOUNTER engines=nullptr;
-    Reading disk;
+    vector<Reading> drives;
     Impl(){CoInitializeEx(nullptr,COINIT_MULTITHREADED);}
     ~Impl(){if(query)PdhCloseQuery(query);CoUninitialize();}
     void graphics(Reading& r,Tick now){
@@ -139,22 +175,10 @@ Sample Sampler::poll(unsigned mask){
     }
     if(mask&bit(Disk)){
         if(now>=a.diskDue){
-            a.disk={};a.diskDue=now+30000;
-            wchar_t location[MAX_PATH]{};
-            ULARGE_INTEGER total{},free{};
-            if(GetWindowsDirectoryW(location,MAX_PATH)>2){
-                location[3]=0;
-                if(GetDiskFreeSpaceExW(location,&free,&total,nullptr)&&total.QuadPart){
-                    double left=free.QuadPart/GiB;
-                    auto title=wstring(location,2)+L" FREE";
-                    auto unit=left>=1024?L"TiB":L"GiB";
-                    auto value=decimal(left>=1024?left/1024:left);
-                    percent(a.disk,100.*(1.-double(free.QuadPart)/total.QuadPart),L"DISK USED",L"使用率",L"DISK",title,value+L" "+unit);
-                    a.disk.sideTitle=title;a.disk.sideValue=value;a.disk.sideUnit=unit;
-                }
-            }
+            a.drives=localDrives();a.diskDue=now+30000;
         }
-        s[Disk]=a.disk;
+        s.drives=a.drives;
+        if(!s.drives.empty())s[Disk]=s.drives.front();
     }else a.diskDue=0;
     if(mask&(bit(Rx)|bit(Tx)))a.network(s,mask,elapsed);else a.counters.clear();
     if(mask&bit(Gpu))a.graphics(s[Gpu],now);

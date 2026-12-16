@@ -61,6 +61,11 @@ int render(){
     s.status=format(L"Forecast updated at %02d:%02d. Rain shows today's highest hourly chance.",time.wHour,time.wMinute);
     s.tab=2;s.build();
     ok&=capture(s,L"docs/weather.png");
+    config.launches=true;
+    config.launchPlace={L"Los Angeles",34.05,-118.24,L", California, US"};
+    s.launchStatus=L"Checking the launch schedule…";
+    s.tab=3;s.build();
+    ok&=capture(s,L"docs/launches.png");
     DestroyWindow(s.window);
     std::cout<<"Captured Settings. Collecting 30 live readings..."<<std::endl;
     Sampler sampler;
@@ -75,8 +80,20 @@ int render(){
         m.update(config,std::move(data),now);
     }
     m.layout.held=false;
+    // Keep local volume labels out of published examples.
+    auto& disk=m.sample[Disk];
+    disk.volumeName=L"System";disk.sideTitle=disk.shortName+L" System";
     m.layout.focus=Cpu;
     ok&=captureHud(m,config,L"docs/windshield.png");
+    // A simulated schedule keeps the two states reproducible without
+    // waiting for an imminent real-world launch.
+    m.strip={L"demo",L"SpaceX",L"Falcon 9  /  Starlink",L"Vandenberg  ·  126 MI",
+             L"MAY 05  19:42",L"T−03:14:12",L"01/03   GO",false};
+    ok&=captureHud(m,config,L"docs/launch-strip.png");
+    m.strip.urgent=true;m.strip.countdown=L"T−00:08:24";
+    m.layout.bands=true;
+    ok&=captureHud(m,config,L"docs/launch-caution.png");
+    m.strip={};
     m.layout.focus=Weather;m.layout.flip=true;m.layout.bands=true;
     m.layout.meter=Ram;
     ok&=captureHud(m,config,L"docs/tokyo.png");

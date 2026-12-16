@@ -7,9 +7,9 @@ namespace hud {
 namespace {
 constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),muted=RGB(176,182,191);
 enum Control {
-    Appearance=100, Readings, Forecast, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
+    Appearance=100, Readings, Forecast, LaunchTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, Imperial, City, Search, Matches, Selected, Status, DefaultColor,
-    Warning, SwitchInterval, MetricStart=400
+    Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, MetricStart=400
 };
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
 void fill(HDC dc,RECT r,COLORREF color){
@@ -73,7 +73,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_COMMAND:
         if(LOWORD(wp)==IDCANCEL||LOWORD(wp)==Done){DestroyWindow(hwnd);return 0;}
         if(LOWORD(wp)==IDOK){
-            if(s->tab==2&&GetFocus()==GetDlgItem(hwnd,City))s->action(Search,BN_CLICKED);
+            if(s->tab>=2&&GetFocus()==GetDlgItem(hwnd,City))s->action(Search,BN_CLICKED);
             else if(GetFocus()&&GetParent(GetFocus())==hwnd)SendMessageW(GetFocus(),BM_CLICK,0,0);
             return 0;
         }
@@ -113,7 +113,6 @@ void Settings::open(HWND parent,Config& settings,bool show){
 }
 void Settings::build(){
     SendMessageW(window,WM_SETREDRAW,FALSE,0);
-    if(HWND edit=GetDlgItem(window,City))query=caption(edit);
     while(HWND child=GetWindow(window,GW_CHILD))DestroyWindow(child);
     DeleteObject(ui);DeleteObject(heading);
     dpi=GetDpiForWindow(window);
@@ -133,9 +132,20 @@ void Settings::build(){
     auto combo=[&](int id,int x,int y,int width){
         return child(L"COMBOBOX",id,L"",x,y,width,210,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST|CBS_HASSTRINGS);
     };
-    button(Appearance,L"Appearance",20,16,140);
-    button(Readings,L"Readings",160,16,140);
-    button(Forecast,L"Weather",300,16,140);
+    auto locationSearch=[&](int y){
+        auto& lookup=searches[tab==3];
+        auto input=child(L"EDIT",City,lookup.query,20,y,301,34,ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);
+        SendMessageW(input,EM_SETLIMITTEXT,100,0);
+        button(Search,L"Search",331,y-1,109,36);
+        auto cities=combo(Matches,20,y+45,420);
+        populate(cities,lookup.results.empty()?L"Search to choose a new location":L"Choose a location");
+        for(const auto& p:lookup.results)populate(cities,p.name+p.region);
+        choose(cities,0);
+    };
+    button(Appearance,L"Appearance",20,16,120);
+    button(Readings,L"Readings",140,16,100);
+    button(Forecast,L"Weather",240,16,96);
+    button(LaunchTab,L"Launches",336,16,104);
     if(tab==0){
         text(L"Primary color",20,68,155);
         button(ColorPick,L"Choose color",20,91,134,36);
@@ -186,21 +196,30 @@ void Settings::build(){
         button(Meter,L"Segment meter",20,376,205);
         button(Graph,L"History graph",235,376,205);
         text(L"",20,420,426,22,Warning);
-    }else{
+    }else if(tab==2){
         button(MetricStart+Weather,L"Show local weather",20,71,420);
         text(L"Current location",20,126,125);
         text(L"",150,126,290,22,Selected);
         text(L"Find a city or postal code",20,168,414);
-        auto input=child(L"EDIT",City,query,20,193,301,34,ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);
-        SendMessageW(input,EM_SETLIMITTEXT,100,0);
-        button(Search,L"Search",331,192,109,36);
-        auto cities=combo(Matches,20,242,420);
-        populate(cities,results.empty()?L"Search to choose a new location":L"Choose a location");
-        for(const auto& p:results)populate(cities,p.name+p.region);
-        choose(cities,0);
+        locationSearch(193);
         button(Imperial,L"Use Fahrenheit (°F)",20,288,420);
         text(L"",20,343,420,46,Status);
         text(L"Weather data by Open-Meteo. Search sends your query, and forecasts use the selected city's coordinates.",20,388,420,53);
+    }else{
+        button(TrackLaunches,L"Show nearby launches",20,65,420);
+        text(L"City or ZIP code",20,113,132);
+        text(L"",155,113,285,22,Selected);
+        locationSearch(139);
+        text(L"Search radius",20,227,155);
+        auto radius=combo(Radius,178,222,262);
+        for(int i=0;i<int(std::size(launchRadii));++i){
+            populate(radius,format(L"%d miles",launchRadii[i]));
+            if(cfg->launchRadius==launchRadii[i])choose(radius,i);
+        }
+        button(SpaceXOnly,L"SpaceX only",20,261,420);
+        button(HideEmpty,L"Hide strip when no launches match",20,306,420);
+        text(L"",20,353,420,39,LaunchStatus);
+        text(L"Hourly updates from The Space Devs. Times follow your PC clock. Red marks the final 10 minutes of a confirmed countdown.",20,394,420,50);
     }
     button(Done,L"Done",334,448,106,32);
     text(L"Changes apply immediately",20,455,300);
@@ -216,21 +235,29 @@ bool Settings::checked(int id)const{
     case Meter:return cfg->meter;
     case Graph:return cfg->graph;
     case Imperial:return cfg->fahrenheit;
+    case TrackLaunches:return cfg->launches;
+    case SpaceXOnly:return cfg->spaceXOnly;
+    case HideEmpty:return cfg->hideEmptyLaunches;
     default:return id>=MetricStart&&id<MetricStart+Count&&cfg->on(Metric(id-MetricStart));
     }
 }
 void Settings::sync(){
     if(!window)return;
     title(window,Level,format(L"%d%%",cfg->brightness));
-    title(window,Selected,cfg->place.name);
-    title(window,Status,searching?L"Looking up cities…":status);
-    if(auto button=GetDlgItem(window,Search))EnableWindow(button,!searching);
+    auto& lookup=searches[tab==3];
+    title(window,Selected,tab==3?cfg->launchPlace.name+cfg->launchPlace.region:cfg->place.name);
+    auto message=tab==3?(cfg->launches?launchStatus:L"Tracker off. Search for a city or ZIP code to enable it."):status;
+    if(!lookup.notice.empty())message=lookup.notice;
+    title(window,tab==3?LaunchStatus:Status,lookup.searching?L"Looking up cities…":message);
+    if(auto button=GetDlgItem(window,Search))EnableWindow(button,!lookup.searching);
 }
 void Settings::updateStatus(wstring text){status=std::move(text);sync();}
-void Settings::found(Report reply){
-    searching=false;results=std::move(reply.matches);
-    status=results.empty()?reply.error:L"Choose a matching city from the list.";
-    if(window&&tab==2){
+void Settings::found(Report reply,bool forLaunches){
+    auto& lookup=searches[forLaunches];
+    auto& results=lookup.results;
+    lookup.searching=false;results=std::move(reply.matches);
+    lookup.notice=results.empty()?reply.error:L"Choose a matching city from the list.";
+    if(window&&tab==(forLaunches?3:2)){
         auto list=GetDlgItem(window,Matches);
         SendMessageW(list,CB_RESETCONTENT,0,0);
         populate(list,results.empty()?L"No results":L"Choose a location");
@@ -242,7 +269,11 @@ void Settings::found(Report reply){
     }
 }
 void Settings::action(int id,int code){
-    if(id>=Appearance&&id<=Forecast&&code==BN_CLICKED){
+    auto& lookup=searches[tab==3];
+    if(id==City&&code==EN_CHANGE){
+        lookup.query=caption(GetDlgItem(window,City));return;
+    }
+    if(id>=Appearance&&id<=LaunchTab&&code==BN_CLICKED){
         tab=id-Appearance;build();SetFocus(GetDlgItem(window,id));return;
     }
     if(code==CBN_SELCHANGE){
@@ -252,12 +283,19 @@ void Settings::action(int id,int code){
         case Corner:cfg->corner=selected;break;
         case Scale:cfg->scale=scales[selected];break;
         case SwitchInterval:cfg->switchSeconds=switchIntervals[selected];break;
+        case Radius:cfg->launchRadius=launchRadii[selected];break;
         case Margin:cfg->margin=selected*5;break;
         case Monitor:cfg->monitor=selected?displays.at(selected-1).id:L"";break;
         case Matches:
-            if(!selected||selected>int(results.size()))return;
-            cfg->place=results[selected-1];cfg->mask|=bit(Weather);
-            status=L"Updating forecast…";break;
+            if(!selected||selected>int(lookup.results.size()))return;
+            lookup.notice.clear();
+            if(tab==3){
+                cfg->launchPlace=lookup.results[selected-1];cfg->launches=true;
+            }else{
+                cfg->place=lookup.results[selected-1];cfg->mask|=bit(Weather);
+                status=L"Updating forecast…";
+            }
+            break;
         default:return;
         }
     }else if(code==BN_CLICKED){
@@ -276,11 +314,14 @@ void Settings::action(int id,int code){
         case Meter:cfg->meter=!cfg->meter;break;
         case Graph:cfg->graph=!cfg->graph;break;
         case Imperial:cfg->fahrenheit=!cfg->fahrenheit;break;
+        case TrackLaunches:lookup.notice.clear();cfg->launches=!cfg->launches;break;
+        case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
+        case HideEmpty:cfg->hideEmptyLaunches=!cfg->hideEmptyLaunches;break;
         case Search:
-            if(searching)return;
-            query=caption(GetDlgItem(window,City));
-            if(query.size()<2){updateStatus(L"Enter at least two characters.");return;}
-            searching=true;sync();PostMessageW(owner,searchMsg,0,0);return;
+            if(lookup.searching)return;
+            lookup.query=caption(GetDlgItem(window,City));
+            if(lookup.query.size()<2){lookup.notice=L"Enter at least two characters.";sync();return;}
+            lookup.searching=true;sync();PostMessageW(owner,searchMsg,tab==3,0);return;
         default:
             if(id<MetricStart||id>=MetricStart+Count)return;
             if(cfg->mask==bit(Metric(id-MetricStart))){
@@ -297,8 +338,8 @@ void Settings::action(int id,int code){
 void Settings::paintItem(const DRAWITEMSTRUCT& item){
     auto dc=item.hDC;auto r=item.rcItem;
     int id=item.CtlID;
-    bool tabButton=id>=Appearance&&id<=Forecast,active=tabButton&&id==Appearance+tab;
-    bool toggle=(id>=Shuffle&&id<=Imperial)||id>=MetricStart;
+    bool tabButton=id>=Appearance&&id<=LaunchTab,active=tabButton&&id==Appearance+tab;
+    bool toggle=(id>=Shuffle&&id<=Imperial)||(id>=TrackLaunches&&id<=HideEmpty)||id>=MetricStart;
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);

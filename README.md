@@ -1,6 +1,8 @@
 # Evangelion HUD
 
-Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It sits behind your windows, lets the wallpaper show through and rearranges individual readings at a pace you choose. The clock stays put.
+Evangelion HUD is a portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, local drive space, weather and optional rocket launch countdowns on a transparent grid. The HUD stays behind your windows. Individual readings move at a pace you choose while the clock stays put.
+
+[Quick start](#start-here) · [Readings](#readings) · [Weather](#weather) · [Nearby launches](#nearby-launches) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting)
 
 | Processor and network activity | Weather in Tokyo |
 | :---: | :---: |
@@ -13,8 +15,9 @@ These captures use a dark backdrop for readability. On the desktop, the spaces a
 1. On **64-bit Windows 10 or 11**, put `EvangelionHUD.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
 3. Find the **orange bars** in the Windows notification area near the clock. If the icon is hidden, open the up-arrow menu. Right-click the icon and choose **Settings**. You can also left-click the icon or launch the executable again.
-4. Pick your layout, readings and weather location. Changes take effect immediately. **Done** closes Settings and leaves the HUD running.
-5. To exit, right-click the tray icon and choose **Quit**.
+4. Choose your monitor and corner in **Appearance** and switch individual readings on or off in **Readings**. **Weather** and **Launches** each have their own location search.
+5. Changes take effect immediately and save automatically. **Done** closes Settings and leaves the HUD running.
+6. To exit, right-click the tray icon and choose **Quit**.
 
 ## Reading the display
 
@@ -28,7 +31,7 @@ To watch one reading, right-click the tray icon and choose **Hold layout**. Use 
 
 ### Appearance
 
-Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The blue guides, green status indicator and red clock keep their own colors. Brightness only affects the overlay.
+Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock and lower divider follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
 
 ![Appearance settings with the orange color picker, brightness, monitor, corner, 400 px size, edge margin and a 20-second switching pace](docs/appearance.png)
 
@@ -47,8 +50,8 @@ Turn switches on to include readings in the rotation. An orange switch is on. Ke
 | Reading | What it shows |
 | --- | --- |
 | CPU load and memory | Processor busy time with a 30-second peak, physical RAM used and total RAM |
-| System drive | Space used as a percentage and free space on the Windows drive |
-| Download and upload | Transfer rates across active physical adapters, in bytes per second |
+| Local drives | Drive letter, volume label, percent used and free space. Each visible drive gets five seconds. Usage above 95% turns that drive's section red |
+| Download and upload | Rates across active physical adapters. Three digit positions keep values steady as units change, for example `001 B/s`, `1.23 KB/s`, `12.3 MB/s` and `123 MB/s` |
 | GPU load | Busiest GPU engine reported by Windows performance counters |
 | Battery | Charge percentage and power source when Windows reports a battery |
 | Processes and idle time | Process and thread counts, time since the last user input |
@@ -56,6 +59,8 @@ Turn switches on to include readings in the rotation. An orange switch is on. Ke
 | Local clock and uptime | The PC's local time and elapsed time since Windows started |
 
 The **segment meter** shows a percentage. The **history graph** shows up to 30 recent samples. Both can change sources independently of the large digits. A source with no available data is skipped. CPU and network rates need a second sample before they appear.
+
+With **Local drives** enabled, the HUD cycles through readable drive letters in alphabetical order. The side column shows free space. The main instrument and meter show percent used. Empty media readers, disconnected devices and network shares are skipped. Drive labels and capacity refresh every 30 seconds. **Hold layout** pauses drive rotation.
 
 ### Weather
 
@@ -69,15 +74,42 @@ Weather starts in **Tokyo, Japan** in **°C**. The selected city's name appears 
 
 The HUD refreshes the forecast about every 20 minutes. If a refresh fails, it retries with increasing delays. Cached data gets an age label after 30 minutes and disappears after two hours. The local instruments keep working offline.
 
+### Nearby launches
+
+The launch tracker is off by default. You can track launches near Los Angeles while keeping the weather set to Tokyo.
+
+1. Open **Settings → Launches**, enter a city or ZIP code, click **Search** and select a match. This turns on **Show nearby launches**. If you're upgrading, the launch location starts with your saved weather city. The two locations save independently.
+2. Choose a **Search radius** from 100 to 2,000 miles. The default covers all providers within **500 miles**. Turn on **SpaceX only** to narrow the results.
+3. Watch the horizontal history strip. It scrolls through nearby events in time order and shares that space with the history graph. Turn off **History graph** in Readings for a dedicated launch strip. Turn off **Hide strip when no launches match** to see an empty or offline message.
+
+![Launch settings with a 500-mile search and all providers enabled](docs/launches.png)
+
+| Upcoming launch | Final ten minutes |
+| :---: | :---: |
+| ![Launch strip with a countdown and local time](docs/launch-strip.png) | ![Red CAUTION strip and diagonal rails around a countdown](docs/launch-caution.png) |
+
+The two launch examples use **simulated schedules**. The strip shows the provider, vehicle, mission, site and approximate straight-line distance from your selected city. **01/03** means the first of three nearby launches. Precise times use your PC's time zone. Day-only estimates show the UTC date.
+
+| Indicator | Meaning |
+| --- | --- |
+| **GO** and a countdown | The schedule includes a launch time precise to the minute or second. The countdown runs locally. |
+| **CAUTION** | An upcoming **GO** launch is within ten minutes. The red striped alert takes priority over the graph and other launches, even while the layout is held. |
+| **TENTATIVE**, **TIME TBD** or **ON HOLD** | The time is uncertain or the launch is paused. The HUD suppresses the countdown. |
+| **CACHED** | The last refresh failed or the schedule is over an hour old. Countdown and caution alerts stop until fresh data arrives. |
+
+The feed refreshes hourly. A last-minute delay may reach the HUD after the countdown ends. Check the launch provider for live confirmation.
+
 ### Network and privacy
 
 Weather is enabled on first run. [Open-Meteo](https://open-meteo.com/) receives the selected city's coordinates for forecasts and the text you explicitly search for. The app does not look up your physical location or send system readings. Turn off **Show local weather** to stop automatic forecast requests.
+
+When enabled, the tracker requests one page of up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) each hour. Both location searches use Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
 
 ## Tray shortcuts
 
 | Command | Effect |
 | --- | --- |
-| **Settings** | Open the three settings tabs |
+| **Settings** | Open Appearance, Readings, Weather and Launches |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Click through** | Change whether lit areas accept clicks |
 | **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |
@@ -98,14 +130,15 @@ Use PowerShell and a **64-bit MinGW-w64 GCC toolchain with POSIX threads**. The 
 .\dist\EvangelionHUD.exe
 ```
 
-The build script compiles the manifest, icon and credits with `windres`, compiles the C++17 sources with size optimization, then links a Windows GUI executable with the MinGW runtimes linked statically. It checks the imported libraries and places the portable executable in `dist`. Intermediate objects go in `build`. Both folders are ignored by Git. Quit a running copy in `dist` before rebuilding.
+The build script compiles the manifest, icon and credits with `windres`, compiles the C++17 sources with size optimization, then links a Windows GUI executable with the MinGW runtimes linked statically. It checks the imported libraries and places the portable executable in `dist`. Intermediate objects go in `build`. Both folders are ignored by Git. Quit any copy running from `build` or `dist` before rebuilding.
 
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Test ` | Check settings persistence, placement, sampling, layout changes, forecast parsing and transparent rendering offline |
+| ` .\build.ps1 -Test ` | Check settings, placement, drive rotation, network formatting, launch filtering, alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
-| ` .\build.ps1 -Screenshots ` | Regenerate the five README images in `docs` using live system readings and the Tokyo forecast. Allow about 30 seconds for history |
+| ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
+| ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated launch examples. Allow about 30 seconds for history |
 | ` .\dist\EvangelionHUD.exe --settings ` | Launch directly into Settings |
 
 After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the same Windows session. It checks placement and whether Windows accepts new frames. Visually check the desktop as well, especially with experimental icon placement enabled.
@@ -115,7 +148,8 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 - [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay at the bottom of the application window stack. Optional placement behind icons uses [desktop.cpp](src/desktop.cpp) to detect Explorer's [desktop layers](https://github.com/lively-community/lively/issues/2074) and request a separate wallpaper layer through an undocumented Explorer message.
 - [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds.
-- [data.cpp](src/data.cpp) handles preferences, city search and weather. WinHTTP requests run separately from rendering.
+- [data.cpp](src/data.cpp) handles preferences, city search, weather and launch downloads. WinHTTP requests run separately from rendering.
+- [launch.cpp](src/launch.cpp) filters the schedule by distance, formats local times and controls countdowns, rotation and warnings.
 - [layout.cpp](src/layout.cpp) shuffles compatible slots and keeps each reading's history. [render.cpp](src/render.cpp) draws the seven-segment digits, labels and graph using GDI+ and per-pixel alpha.
 
 The [design notes](HUD-PLAN.md) include three early concepts and ideas for future readings.
@@ -126,8 +160,12 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
 - **Missing Japanese characters** — Install Japanese supplemental fonts through Windows language settings. Numeric readings and English labels remain available.
 - **No weather** — Check the Weather tab for status, confirm a city is selected and verify access to Open-Meteo. An offline build test does not require a network connection.
+- **No launch strip** — Open **Settings → Launches** and check the nearby count. Allow up to a minute for the first download. If the count is zero, confirm the launch city, widen the radius or turn off **SpaceX only**. With matches available, choose **Resume shuffle** if the layout is held. The graph shares the strip by default.
+- **Schedule unavailable** — The HUD retries in an hour. Local readings keep working. Turn off **Hide strip when no launches match** to see schedule messages on the desktop.
 
 ## Credits
+
+Launch schedules and status data by [The Space Devs, Launch Library 2](https://thespacedevs.com/llapi).
 
 Weather data by [Open-Meteo](https://open-meteo.com/en/docs) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The HUD rounds values, converts units and summarizes weather codes. City search uses [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) with data from [GeoNames](https://www.geonames.org/). Review [service terms](https://open-meteo.com/en/pricing) before commercial use.
 
