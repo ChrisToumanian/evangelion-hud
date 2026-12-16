@@ -75,6 +75,8 @@ struct App {
     wstring path;
     DesktopLayer layer;
     POINT position{};
+    RECT workArea{};
+    int edgeMargin=0;
     bool layerFailed=false;
     Tick probeAt=0;
     Model model;
@@ -193,7 +195,9 @@ struct App {
                 grid.stacks=model.layout.grid.stacks;
             model.layout.grid=grid;
             model.arrange(config.active());
-            auto dest=anchor(a,grid.width(),grid.height(),config.corner,MulDiv(config.margin,target.dpi,96));
+            workArea=a;
+            edgeMargin=MulDiv(config.margin,target.dpi,96);
+            auto dest=anchor(workArea,grid.width(),grid.height(),config.corner,edgeMargin);
             position={dest.left,dest.top};
             POINT origin=position;
             if(layer.parent)MapWindowPoints(nullptr,layer.parent,&origin,1);
@@ -210,7 +214,17 @@ struct App {
     void present(){
         if(hidden||!hud||!screen.dc)return;
         POINT start{};
-        SIZE size{screen.grid.width(),screen.grid.height()};
+        SIZE size{screen.grid.width(),screen.grid.visibleHeight()};
+        // Crop the reusable backing bitmap, keeping the chosen screen edge fixed.
+        auto dest=anchor(workArea,size.cx,size.cy,config.corner,edgeMargin);
+        if(position.x!=dest.left || position.y!=dest.top){
+            position={dest.left,dest.top};
+            if(layer.parent){
+                POINT local=position;
+                MapWindowPoints(nullptr,layer.parent,&local,1);
+                SetWindowPos(hud,nullptr,local.x,local.y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
+            }
+        }
         BLENDFUNCTION alpha{AC_SRC_OVER,0,BYTE(config.brightness*255/100),AC_SRC_ALPHA};
         if(!UpdateLayeredWindow(hud,nullptr,layer.parent?nullptr:&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA)){
             RemovePropW(hud,frameProperty);
@@ -247,10 +261,11 @@ struct App {
         }else{
             blend(0,newFrame.size(),unsigned(ms*256/duration));
             // Roll only the history strip. All other sections stay in place.
-            if(scrolling){
+            if(scrolling && screen.grid.stripRows()){
                 int width=screen.size;
-                int top=model.layout.bands?0:MulDiv(229,width,320);
-                int bottom=MulDiv(model.layout.bands?53:275,width,320);
+                int lane=model.layout.bands || screen.grid.stripRows()==1?0:1;
+                int top=screen.grid.px(screen.grid.laneTop(lane));
+                int bottom=screen.grid.px(screen.grid.laneBottom(lane));
                 double t=double(ms)/duration;
                 int shift=int(std::round((bottom-top)*t*t*(3-2*t)));
                 std::copy_n(oldFrame.data()+(top+shift)*width,(bottom-top-shift)*width,screen.pixels+top*width);
@@ -321,8 +336,16 @@ struct App {
         scrolling=scroll;
         cancelReveal();
         if(hidden||!screen.pixels)return;
+        const auto active=config.active();
+        Grid next=screen.grid;
+        next.pack(model,active);
+        // A changed footprint needs one complete frame before the per-reading
+        // timers resume. Old strip positions may now belong to an instrument.
+        if(next.visibleHeight()!=screen.grid.visibleHeight() || next.lowerOnly!=screen.grid.lowerOnly){
+            stagger=crossfade=scrolling=false;
+        }
         auto render=[&](uint32_t* dest){
-            screen.render(model,config.active(),dest);
+            screen.render(model,active,dest);
             if(screen.titles.empty())KillTimer(host,Marquee);
             else SetTimer(host,Marquee,40,nullptr);
         };
@@ -594,7 +617,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.2.0\n";
+            wstring credits=L"Evangelion HUD   /   1.3.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");

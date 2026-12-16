@@ -782,6 +782,7 @@ struct Painter {
             else if(extra(model.auxiliary))dataStrip(model.auxiliary);
             else if(l.graph!=Count)trace(l.graph);
         }
+        if(!surface.grid.bodyRows())return;
         if(extra(l.focus)){
             if(auto it=model.instruments.find(l.focus);it!=model.instruments.end() && it->second.warning)line=hot=red;
             mainReading({},false);
@@ -851,9 +852,7 @@ struct Painter {
 void Surface::render(const Model& m,const Config& c,uint32_t* output){
     if(!output)output=pixels;
     if(!output)return;
-    const auto& arranged=m.layout.grid;
-    if(arranged.columns==grid.columns && arranged.rows==grid.rows)grid.stacks=arranged.stacks;
-    else grid.stacks.strips=0;
+    grid.pack(m,c);
     {
         Bitmap buffer(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
         Graphics g(&buffer);
@@ -867,6 +866,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
         instruments.resize(panels.size());
         bands.resize(m.layout.strips.size());
         for(int i=0;i<grid.capacity() && i<(panels.empty()?1:int(panels.size()));++i){
+            if(!grid.bodyRows() && !panels.empty())break;
             auto origin=grid.origin(i);
             const Panel& panel=panels.empty()?static_cast<const Panel&>(m.layout):panels[i];
             if(!panels.empty())instruments[i].record(panel.focus,panel.mainLeft(),origin.y);
@@ -926,15 +926,15 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             }
         }
     };
-    if(grid.capacity()==1)shade(0,0,size,grid.height());
+    if(grid.capacity()==1)shade(0,0,size,grid.visibleHeight());
     else{
         // Process adjacent rows together without a screen-sized blur buffer.
         int columns=grid.stacks.strips?grid.columns:1;
         int width=pitch/columns;
         for(int col=0;col<columns;++col){
-            for(int i=0;i<grid.rows;++i){
+            for(int i=0;i<grid.bodyRows();++i){
                 int logical=grid.bodyTop(i,col);
-                if((grid.corner&2?grid.rows-1-i:i)*grid.columns>=int(m.layout.panels.size()))continue;
+                if((grid.corner&2?grid.bodyRows()-1-i:i)*grid.columns>=int(m.layout.panels.size()))continue;
                 shade(col*width,grid.px(logical),width,grid.px(logical+176)-grid.px(logical));
             }
             for(int i=0;i<grid.lanes() && i*grid.columns+col<int(m.layout.strips.size());++i){
@@ -942,7 +942,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
                 shade(col*width,top,width,end-top);
             }
         }
-        if(grid.showFooter && c.footerEnabled())shade(0,grid.px(grid.footer()),pitch,grid.height()-grid.px(grid.footer()));
+        if(grid.showFooter && c.footerEnabled())shade(0,grid.px(grid.footer()),pitch,grid.visibleHeight()-grid.px(grid.footer()));
     }
     scrollTitles(GetTickCount64(),output);
 }
@@ -983,19 +983,27 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
             }
         }
     };
-    if(grid.showFooter)add(0,{0,grid.px(grid.footer()),grid.width(),grid.height()});
-    for(int lane=0;lane<grid.lanes();++lane){
+    // Include the space vacated by a disappearing row so a later growth or
+    // staggered update cannot bring back pixels from an older layout.
+    int end=grid.px(grid.footer());
+    if(grid.showFooter || grid.visibleHeight()<grid.height())add(0,{0,end,grid.width(),grid.height()});
+    if(!grid.bodyRows() && !grid.stripRows())add(0,{0,0,grid.width(),end});
+    for(int lane=0;lane<grid.stripRows();++lane){
         for(int col=0;col<grid.columns;++col){
+            if(lane>=grid.stripRows(col)){
+                add(0,{col*size,grid.px(grid.footer()-50),(col+1)*size,end});
+                continue;
+            }
             int top=grid.laneTop(lane,col),bottom=grid.laneBottom(lane,col);
-            unsigned delay=grid.capacity()==1?((layout.bands!=bool(lane))?535:305):
+            unsigned delay=grid.capacity()==1?((layout.bands!=(lane!=0||grid.lowerOnly))?535:305):
                            90+(lane*197+col*113+200)%690;
             int i=lane*grid.columns+col;
             add(delay,{col*size,top<=8?0:grid.px(top),(col+1)*size,grid.px(bottom)},
                 i<int(bands.size()) && bands[i].moving);
         }
     }
-    for(int row=0;row<grid.rows;++row){
-        int first=(grid.corner&2?grid.rows-1-row:row)*grid.columns;
+    for(int row=0;row<grid.bodyRows();++row){
+        int first=(grid.corner&2?grid.bodyRows()-1-row:row)*grid.columns;
         int count=std::clamp(std::max(1,int(layout.panels.size()))-first,0,grid.columns);
         int top=grid.bodyTop(row);
         auto y=[&](int logical){return logical==53 && top<=8?0:grid.px(top+logical-53);};

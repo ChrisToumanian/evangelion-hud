@@ -598,7 +598,7 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     vector<Metric> compactViews;
     for(auto id:sample.extraViews)if(channel(id).group==HardwareGroup && id!=layout.focus &&
         !instruments.at(id).offline)compactViews.push_back(id);
-    if(!compactViews.empty() && (layout.grid.capacity()>1 || (now/8000)%2))
+    if(!compactViews.empty() && (layout.grid.capacity()>1 || layout.graph==Count || (now/8000)%2))
         auxiliary=compactViews[(now/16000)%compactViews.size()];
     arrange(c,now);
     if(!wasAircraft && layout.shows(Aircraft))air.advance(now,true);
@@ -611,6 +611,32 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
         nextRowAt=now+3000;
     }
     return moved||driveChanged;
+}
+
+void Grid::pack(const Model& m,const Config& c){
+    const auto& layout=m.layout;
+    const auto& arranged=layout.grid;
+    const bool single=layout.panels.empty();
+    const auto& first=single?static_cast<const Panel&>(layout):layout.panels.front();
+    // Keep a row while an enabled gauge is waiting for its first sample.
+    const unsigned gauges=c.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)|bit(Temperatures)|bit(Fans)|bit(Adapter));
+    bool waiting=gauges || ((c.on(Temperatures)||c.on(Fans)) && !m.sample.cooling.available()) ||
+                 (c.on(Adapter) && !m.sample.adapter.available());
+    usedRows=first.focus==Count && !waiting?0:single?1:std::min(rows,(int(layout.panels.size())+columns-1)/columns);
+    lowerOnly=false;
+    stacks.strips=0;
+    if(single){
+        bool meter=layout.meter!=Count;
+        bool strip=m.strip.visible() || (m.showSong && m.sample.song.available()) ||
+                   (m.showCooling && m.sample.cooling.available()) || (m.showNetwork && m.sample.adapter.available()) ||
+                   extra(m.auxiliary) || layout.graph!=Count;
+        usedBars=int(meter)+int(strip);
+        lowerOnly=usedBars==1 && (layout.bands?meter:strip);
+    }else{
+        usedBars=std::min(columns*lanes(),int(layout.strips.size()));
+        if(arranged.columns==columns && arranged.rows==rows && usedRows==rows &&
+           arranged.stacks.strips==usedBars)stacks=arranged.stacks;
+    }
 }
 
 Grid fitGrid(const Screen& screen,const Config& c){

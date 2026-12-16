@@ -481,6 +481,7 @@ struct Sampler {
 void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc);
 
 struct Screen {wstring id; RECT work; UINT dpi; bool primary;};
+struct Model;
 struct Grid {
     int cell=0,columns=1,rows=1,corner=0;
     bool showFooter=true;
@@ -491,26 +492,52 @@ struct Grid {
         int strips=0;
         std::array<std::array<uint8_t,maxGrid>,maxGrid> before{};
     } stacks{};
+    // Rows and lanes describe the configured capacity. Pack just the live content
+    // into the top of a reusable bitmap and present that portion of it.
+    int usedRows=-1,usedBars=-1;
+    bool lowerOnly=false;
+    void pack(const Model& model,const Config& active);
     int lanes() const {return rows==1?2:std::max(rows-1,(4+columns-1)/columns);}
-    int beforeLane(int lane,int col) const {
-        return stacks.strips?stacks.before[col][lane]:((lane+1)*rows+(lanes()+1)/2)/(lanes()+1);
+    int bodyRows() const {return usedRows<0?rows:usedRows;}
+    int stripRows(int col=0) const {
+        if(usedBars<0)return lanes();
+        return (usedBars+columns-1-(stacks.strips?col:0))/columns;
     }
-    int laneTop(int lane,int col=0) const {return rows==1?(lane?229:0):8+176*beforeLane(lane,col)+50*lane;}
-    int laneBottom(int lane,int col=0) const {return rows==1?(lane?275:53):laneTop(lane,col)+50;}
+    int beforeLane(int lane,int col) const {
+        if(stacks.strips)return stacks.before[col][lane];
+        // A partially filled lane belongs at the edge, never between two
+        // rows that must stay aligned across column boundaries.
+        int full=usedBars<0?lanes():usedBars/columns;
+        return lane>=full?bodyRows():((lane+1)*bodyRows()+(full+1)/2)/(full+1);
+    }
+    int laneTop(int lane,int col=0) const {
+        if(rows==1)return lane||lowerOnly?bodyTop(0)+bodyRows()*176:0;
+        return 8+176*beforeLane(lane,col)+50*lane;
+    }
+    int laneBottom(int lane,int col=0) const {
+        return laneTop(lane,col)+(rows==1?(lane||lowerOnly?46:53):50);
+    }
     int bodyTop(int row,int col=0) const {
-        if(rows==1)return 53;
+        if(rows==1)return stripRows() && !lowerOnly?53:8;
         int y=8+row*176;
-        for(int i=0;i<lanes() && beforeLane(i,col)<=row;++i)y+=50;
+        for(int i=0;i<stripRows(col) && beforeLane(i,col)<=row;++i)y+=50;
         return y;
     }
-    int footer() const {return rows==1?275:8+176*rows+50*lanes();}
+    int footer() const {
+        if(rows==1)return bodyTop(0)+176*bodyRows()+(stripRows()==2||lowerOnly?46:0);
+        return 8+176*bodyRows()+50*stripRows();
+    }
     int px(int logical) const {return MulDiv(logical,cell,320);}
-    int height() const {return px(footer()+(showFooter?45:0));}
+    int visibleHeight() const {return px(footer()+(showFooter?45:0));}
+    int height() const {return px((rows==1?275:8+176*rows+50*lanes())+(showFooter?45:0));}
     int capacity() const {return columns*rows;}
     POINT origin(int index) const {
         int x=index%columns,y=index/columns;
         if(corner&1)x=columns-1-x;
-        return {cell*x,px(bodyTop((corner&2)?rows-1-y:y,x)-53)};
+        int top=bodyTop((corner&2)?bodyRows()-1-y:y,x);
+        // The lone lower strip is drawn relative to the original body origin.
+        if(lowerOnly && !bodyRows())top-=176;
+        return {cell*x,px(top-53)};
     }
 };
 Grid fitGrid(const Screen& screen,const Config& config);

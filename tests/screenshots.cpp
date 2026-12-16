@@ -1,5 +1,6 @@
 // Render only the HUD's own surfaces. No desktop pixels or user settings are read.
 #include "hud.hpp"
+#include "instruments.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commctrl.h>
@@ -46,7 +47,7 @@ bool captureHud(const Model& model,const Config& c,const wchar_t* file){
     Surface hud;
     if(!hud.resize(Grid{320*c.scale/100,c.columns,c.rows,c.corner,c.footerEnabled()}))return false;
     hud.render(model,c);
-    int w=hud.grid.width(),h=hud.grid.height();
+    int w=hud.grid.width(),h=hud.grid.visibleHeight();
     Gdiplus::Bitmap overlay(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(hud.pixels));
     Gdiplus::Bitmap image(w,h,PixelFormat32bppRGB);
     {
@@ -148,7 +149,7 @@ bool captureMusic(Model& m,const Config& config){
     m.showSong=false;m.sample.song={};m.levels.clear();
     return ok;
 }
-bool captureFlightGrid(Model& m,const Config& config){
+void sampleAircraft(Model& m,const Config& config){
     // Synthetic snapshot keeps aircraft identifiers and the layout reproducible.
     AircraftFeed sample;
     sample.ok=true;
@@ -157,6 +158,9 @@ bool captureFlightGrid(Model& m,const Config& config){
         {L"JAL37",18.6,216,217},{L"SFJ21",20.2,81,72},{L"APJ315",21.6,167,112},{L"UAL875",23.4,290,107}};
     m.air.select(config.place);
     m.air.accept(std::move(sample),config.place,GetTickCount64());
+}
+bool captureFlightGrid(Model& m,const Config& config){
+    sampleAircraft(m,config);
     m.showAircraft(GetTickCount64());
     m.layout.flip=false;m.layout.bands=false;m.layout.meter=Cpu;
     m.arrange(config);
@@ -191,7 +195,38 @@ bool captureMarine(){
     m.marine.index=3;
     m.showMarine(now);
     m.arrange(c,now);
-    return captureHud(m,c,L"docs/marine.png");
+    if(!captureHud(m,c,L"docs/marine.png"))return false;
+
+    // Two maps, no horizontal strips and no second row of instruments.
+    c.mode=TrafficMode;
+    c=c.active();
+    c.columns=c.rows=2;
+    sampleAircraft(m,c);
+    m.layout.rng.seed(43);
+    m.layout.grid=Grid{400,2,2};
+    m.layout.meter=m.layout.graph=Count;
+    m.layout.flip=true;
+    m.arrange(c,now);
+    return captureHud(m,c,L"docs/compact-traffic.png");
+}
+bool captureCompactSky(){
+    Config c;
+    c.place={L"Tokyo",35.6895,139.6917};
+    c.mode=AstronomyMode;
+    c=c.active();
+    c.columns=c.rows=2;
+    Model m;
+    m.viewUtc=parseLaunchTime(L"2026-12-16T15:14:00Z");
+    m.layout.grid=Grid{400,2,2};
+    ephemeris(m.instruments,c.place,m.viewUtc);
+    m.layout.focus=Moon;
+    m.layout.sources={Moon,Sun,Planets,Daylight};
+    for(auto& [id,view]:m.instruments)if(!view.empty()){
+        if(!view.stamp)view.stamp=m.viewUtc;
+        m.sample.extraViews.push_back(id);
+    }
+    m.arrange(c,GetTickCount64());
+    return captureHud(m,c,L"docs/compact-sky.png");
 }
 bool captureGrid(Model& m,Config config){
     config.columns=2;
@@ -236,6 +271,7 @@ int render(){
     s.tab=6;s.build();
     ok&=capture(s,L"docs/marine-settings.png");
     ok&=captureMarine();
+    ok&=captureCompactSky();
     config.hideStarlink=false;
     config.hideNorad=false;
     ok&=captureSatellites();

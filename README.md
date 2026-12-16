@@ -16,13 +16,23 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 ## Choose what rotates
 
-Version 1.2.0 adds ten [operating modes](INSTRUMENTS.md#operating-modes), bringing the total to 15. Pick **Traffic** to follow ships, aircraft, trains and roads together, or **Marine** for vessels, tides and coastal weather. To build a custom rotation, open **Settings → Readings**, choose **Auto**, click **Clear all** and enable the readings you want.
+Choose from 15 [operating modes](INSTRUMENTS.md#operating-modes). Pick **Traffic** to follow ships, aircraft, trains and roads together, or **Marine** for vessels, tides and coastal weather. To build a custom rotation, open **Settings → Readings**, choose **Auto**, click **Clear all** and enable the readings you want.
 
 The [instrument guide](INSTRUMENTS.md) covers 67 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
 Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu. **Operating mode** narrows the rotation without clearing your choices.
 
 ![Moon phase, local earthquakes, amateur repeaters, day and night, solar activity and airports](docs/instrument-preview.png)
+
+## Adaptive layout
+
+**New in 1.3.0** · The HUD closes up empty rows automatically. If a mode has no horizontal strips, the footer sits directly below the instruments. When a strip becomes available, the grid makes room for it. Your chosen corner, text size and saved grid settings stay the same.
+
+Both examples use **2×2** in **Settings → Appearance**. Traffic fits two maps into one row. Astronomy uses both rows for four instruments. The previews use sample data.
+
+![Traffic mode with ship and aircraft maps sharing one row above the footer](docs/compact-traffic.png)
+
+![Astronomy mode with the Moon, Sun, planets and daylight map in two rows above the footer](docs/compact-sky.png)
 
 ## Start here
 
@@ -70,11 +80,11 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 ![Appearance settings with separate width and height sliders, 400 px size, the color picker and a 20-second switching pace](docs/appearance.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
-- The default **125%** size is **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
+- At the default **125%** size, a full 1×1 grid measures **400 × 400** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.
 - Set **Width** and **Height** independently from **1× to 10×**. For example, choose 2× width and 1× height for two instruments side by side, or 1× width and 2× height to stack them. Each block keeps its original text size. Both sliders start at 1× and save automatically.
 - The HUD grows inward from your chosen corner. Only whole blocks that fit on the selected monitor appear. A readout like **6× → 4× · 1600 px** means the HUD saved six columns and can currently fit four. Reduce **HUD size** to fit more.
 - Expanded grids group each large reading with related details, such as network peaks and averages, drive space or aircraft telemetry. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one footer across the bottom.
-- Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. The height slider counts rows. At 400 px per block a 5×2 layout measures 2,000 × 569 px at 100% Windows scaling. Unused space stays transparent.
+- Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. **Height** sets the maximum number of instrument rows. At 400 px per block and 100% Windows scaling, a full 5×2 layout with the footer measures 2,000 × 569 px. Empty rows collapse. Any unused cells in a partial row stay transparent.
 - **Switching pace** ranges from 4 seconds to 5 minutes. At the default 20-second pace, an expanded grid swaps one pair of groups every 10–15 seconds, swaps two horizontal strips every 20–30 seconds, and cycles one large reading every 25–35 seconds if another reading is available. The meter and history graph change sources about every 40–60 and 45–65 seconds respectively. When timers coincide, the HUD spaces out the changes. Live readings keep updating on their own schedule.
 - Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
 - **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.

@@ -944,8 +944,9 @@ static int testCooling(){
         Config only;only.mask=bit(Temperatures)|bit(Fans);
         Surface surface;CHECK(surface.resize(Grid{400,1,1,0,false}));
         surface.render(m,only);
-        auto start=surface.pixels+(top?0:surface.grid.px(229))*400;
-        auto end=surface.pixels+surface.grid.px(top?53:275)*400;
+        CHECK(!surface.grid.bodyRows() && surface.grid.stripRows()==1);
+        auto start=surface.pixels+surface.grid.px(surface.grid.laneTop(0))*400;
+        auto end=surface.pixels+surface.grid.px(surface.grid.laneBottom(0))*400;
         CHECK(std::any_of(start,end,[](auto p){return p!=0;}));
         m.sample.cooling=hotDrive;
         only.fahrenheit=top;
@@ -1030,6 +1031,7 @@ static int testFooter(){
             model.layout.grid=grid;
             model.update(config,{},1000);
             frame.render(model,config);
+            grid=frame.grid;
             int y=grid.px(grid.footer());
             auto ink=[&](int x1,int x2,int top,int bottom){
                 for(int j=grid.px(grid.footer()+top);j<grid.px(grid.footer()+bottom);++j)
@@ -1046,7 +1048,7 @@ static int testFooter(){
                 CHECK(!ink(0,right,30,42));
             }
             if(mask)CHECK(frame.pixels[grid.px(grid.footer()+3)*grid.width()+grid.width()/2]);
-            else CHECK(frame.pixelCount()==size_t(y)*grid.width());
+            else CHECK(grid.visibleHeight()==y);
             vector<uint32_t> blank(frame.pixelCount());
             for(auto& part:frame.changes(model.layout,blank)){
                 CHECK(part.area.bottom<=grid.height());
@@ -1054,6 +1056,84 @@ static int testFooter(){
                 frame.reveal(part,blank);
             }
             CHECK(std::equal(blank.begin(),blank.end(),frame.pixels));
+        }
+    }
+    return 0;
+}
+
+static int testCompactLayout(){
+    // The selected grid is a ceiling. Every displayed row must meet the next
+    // row, including after a bar is removed from an independently moving stack.
+    for(int cols=1;cols<=maxGrid;++cols)for(int rows=1;rows<=maxGrid;++rows){
+        if(cols*rows==1)continue;
+        Config cfg;cfg.mode=TrafficMode;
+        Model m;
+        auto& layout=m.layout;
+        layout.grid=Grid{321,cols,rows};
+        for(int count:{1,cols*rows}){
+            layout.panels.resize(count);
+            layout.panels.front().focus=Marine;
+            for(int bars=0;bars<=std::min(6,cols*layout.grid.lanes());++bars){
+                layout.strips.resize(bars);
+                for(bool shuffle:{false,true}){
+                    layout.arrangeStacks(shuffle);
+                    Grid g=layout.grid;
+                    g.pack(m,cfg.active());
+                    CHECK(g.bodyRows()==(count+cols-1)/cols);
+                    CHECK(g.stripRows()==(bars+cols-1)/cols);
+                    CHECK(g.visibleHeight()<=g.height());
+                    int deepest=0;
+                    for(int x=0;x<cols;x++){
+                        vector<std::pair<int,int>> spans;
+                        for(int y=0;y<g.bodyRows();++y)
+                            spans.emplace_back(g.bodyTop(y,x),g.bodyTop(y,x)+176);
+                        for(int i=0;i<g.stripRows(x);++i)
+                            spans.emplace_back(g.laneTop(i,x),g.laneBottom(i,x));
+                        std::sort(spans.begin(),spans.end());
+                        CHECK(spans.front().first<=8);
+                        for(size_t k=1;k<spans.size();++k)CHECK(spans[k-1].second==spans[k].first);
+                        deepest=std::max(deepest,spans.back().second);
+                    }
+                    CHECK(deepest==g.footer());
+                }
+            }
+        }
+    }
+    // Simulate the same music strip coming and going on both sides of the
+    // main panel, using the real renderer and staggered frame updates.
+    for(int corner=0;corner<4;corner++)for(bool footer:{false,true}){
+        Config c;c.mask=bit(Marine)|(footer?bit(Clock):0);
+        Model m;
+        auto& l=m.layout;
+        l.grid=Grid{321,1,1,corner,footer};l.focus=Marine;
+        Surface screen;CHECK(screen.resize(l.grid));
+        m.sample.song={L"Example song title long enough for a scrolling marquee",L"Artist",27,148,.5f};
+        m.sample[Cpu].digits=L"28";m.sample[Cpu].percent=true;
+        vector<uint32_t> next(screen.pixelCount());
+        const auto original=screen.pixels;
+        for(bool swapped:{false,true})for(int flags:{0,1,3,2,0}){
+            l.bands=swapped;
+            l.meter=(flags&1)?Cpu:Count;
+            m.showSong=flags&2;
+            screen.render(m,c,next.data());
+            const auto& g=screen.grid;
+            CHECK(screen.pixels==original && g.bodyRows()==1);
+            CHECK(g.stripRows()==int(l.meter!=Count)+int(m.showSong));
+            CHECK(g.bodyTop(0)==((swapped?m.showSong:l.meter!=Count)?53:8));
+            CHECK(g.footer()==g.bodyTop(0)+176+((swapped?l.meter!=Count:m.showSong)?46:0));
+            CHECK(g.visibleHeight()==g.px(g.footer()+(footer?45:0)));
+            if(m.showSong){
+                CHECK(!screen.titles.empty());
+                for(auto& title:screen.titles){
+                    int lane=swapped?0:g.stripRows()-1;
+                    CHECK(title.area.top>=g.px(g.laneTop(lane)) && title.area.bottom<=g.px(g.laneBottom(lane)));
+                }
+            }
+            auto box=anchor({0,0,1200,900},g.width(),g.visibleHeight(),corner,20);
+            CHECK((corner&2)?box.bottom==880:box.top==20);
+            for(auto& part:screen.changes(l,next))screen.reveal(part,next);
+            CHECK(std::equal(next.begin(),next.end(),screen.pixels));
+            CHECK(std::all_of(next.begin()+g.width()*g.visibleHeight(),next.end(),[](auto px){return !px;}));
         }
     }
     return 0;
@@ -1314,7 +1394,7 @@ static int testGrid(){
             frame.render(m,c);
             CHECK(frame.titles.size()==1);
             int slot=int(std::find_if(l.strips.begin(),l.strips.end(),[](const Panel& p){return p.music;})-l.strips.begin());
-            POINT pos{(slot%dimensions.columns)*240,dimensions.px(l.grid.laneTop(slot/dimensions.columns,slot%dimensions.columns))};
+            POINT pos{(slot%dimensions.columns)*240,dimensions.px(frame.grid.laneTop(slot/dimensions.columns,slot%dimensions.columns))};
             auto r=frame.titles.front().area;
             CHECK(r.left>=pos.x && r.top>=pos.y && r.right<=pos.x+240 && r.bottom<=pos.y+43);
             CHECK(frame.scrollTitles(m.songSince+7000));
@@ -1349,16 +1429,18 @@ static int testGrid(){
             CHECK(l.panels.size()==1 && l.panels[0].focus==Cpu && l.panels[0].side.empty());
             CHECK(l.panels[0].meter==Count && l.panels[0].graph==Count);
             frame.render(m,sparse);
-            int pitch=dimensions.width(),footer=dimensions.px(dimensions.footer());
-            auto origin=dimensions.origin(0);
+            int pitch=dimensions.width(),footer=dimensions.px(frame.grid.footer());
+            auto origin=frame.grid.origin(0);
             for(int y=0;y<footer;++y)for(int x=0;x<pitch;++x){
                 if(x/240!=origin.x/240 || y<origin.y+38 || y>origin.y+175)CHECK(!frame.pixels[y*pitch+x]);
             }
-            int line=dimensions.px(dimensions.footer()+3);
+            int line=dimensions.px(frame.grid.footer()+3);
             for(int x=13;x<pitch-13;++x)CHECK(frame.pixels[line*pitch+x]);
             sparse.mask=bit(Clock);
             m.update(sparse,{},102000);
             frame.render(m,sparse);
+            footer=frame.grid.px(frame.grid.footer());
+            CHECK(frame.grid.footer()==8);
             CHECK(std::all_of(frame.pixels,frame.pixels+footer*pitch,[](auto px){return px==0;}));
         }
     }
@@ -1620,6 +1702,8 @@ int main(int argc,char** argv){
     CHECK(testFooter()==0);
     std::cout<<"Individual footer controls, compact height and corner anchoring passed."<<std::endl;
     CHECK(testStacks()==0);
+    CHECK(testCompactLayout()==0);
+    std::cout<<"Compact rows, moving strips, music transitions and all four anchors passed."<<std::endl;
     std::cout<<"Independent side swaps, both movement axes and footer alignment passed."<<std::endl;
     CHECK(testGrid()==0);
     {
@@ -1639,7 +1723,8 @@ int main(int argc,char** argv){
             for(int y=0;y<width;y++)for(int x=0;x<width;x++)if(before[y*width+x]!=frame.pixels[y*width+x]){
                 ++changed;
                 CHECK(x>=MulDiv(77,width,320)&&x<MulDiv(238,width,320));
-                CHECK(y>=MulDiv(top?12:233,width,320)&&y<MulDiv(top?44:265,width,320));
+                int offset=frame.grid.origin(0).y;
+                CHECK(y>=offset+MulDiv(top?12:233,width,320)&&y<offset+MulDiv(top?44:265,width,320));
             }
             CHECK(changed>0);
             player.showSong=false;frame.render(player,c);
