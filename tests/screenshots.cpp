@@ -226,7 +226,17 @@ bool captureCompactSky(){
         m.sample.extraViews.push_back(id);
     }
     m.arrange(c,GetTickCount64());
-    return captureHud(m,c,L"docs/compact-sky.png");
+    if(!captureHud(m,c,L"docs/compact-sky.png"))return false;
+    // Same sample eight seconds later, with Earth highlighted.
+    Model single;
+    single.layout.grid=Grid{400,1,1,0,false};
+    single.layout.focus=Planets;
+    single.viewUtc=m.viewUtc+8;
+    single.instruments.emplace(Planets,m.instruments.at(Planets));
+    single.sample.extraViews={Planets};
+    c.columns=c.rows=1;
+    single.arrange(c,GetTickCount64());
+    return captureHud(single,c,L"docs/planets.png");
 }
 bool captureGrid(Model& m,Config config){
     config.columns=2;

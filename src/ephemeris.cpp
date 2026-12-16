@@ -140,18 +140,27 @@ void ephemeris(Series& out,const Place& p,Tick utc){
     earth.caption=p.name;earth.legend=sun.altitude>0?L"DAY":sun.altitude>-6?L"TWILIGHT":L"NIGHT";
     earth.add(L"SUN LAT",format(L"%+.1f°",eq.dec));earth.add(L"SUN LON",format(L"%+.1f°",std::remainder(earth.angle,360.)));
     earth.add(L"ELEVATION",solar.legend.substr(3));
-    auto& sky=out[Planets];sky.kind=Instrument::Sky;
+    // Geometric positions at one instant, independent of the observer's horizon.
+    // Keep the planets in orbital order so each has a fixed ring in the diagram.
+    Instrument orbits;orbits.kind=Instrument::Planetary;orbits.stamp=utc;
     const wchar_t* planets[]={L"Mercury",L"Venus",L"Earth",L"Mars",L"Jupiter",L"Saturn",L"Uranus",L"Neptune"};
-    for(int id=BODY_MERCURY;id<=BODY_NEPTUNE;++id)if(id!=BODY_EARTH){
-        auto coord=hz(astro_body_t(id));
-        if(coord.altitude<=0)continue;
-        Contact pt;pt.name=planets[id];pt.bearing=coord.azimuth;pt.strength=coord.altitude;
-        pt.fields={{L"AZIMUTH",format(L"%.1f°",coord.azimuth),L""},{L"ELEVATION",format(L"%.1f°",coord.altitude),L""},
-            {L"MAGNITUDE",format(L"%+.1f",Astronomy_Illumination(astro_body_t(id),t).mag),L""}};
-        sky.points.push_back(pt);
+    for(int id=BODY_MERCURY;id<=BODY_NEPTUNE;++id){
+        auto s=Astronomy_HelioState(astro_body_t(id),t);
+        if(s.status!=ASTRO_SUCCESS)break;
+        astro_vector_t pos{s.status,s.x,s.y,s.z,s.t};
+        auto coord=Astronomy_Ecliptic(pos);
+        if(coord.status!=ASTRO_SUCCESS)break;
+        double au=Astronomy_VectorLength(pos);
+        double speed=std::hypot(s.vx,s.vy,s.vz)*KM_PER_AU/86400.;
+        Contact pt;pt.name=planets[id];pt.lon=coord.elon;pt.lat=coord.elat;
+        pt.subtitle=format(L"%.3f AU",au);
+        pt.fields={{L"ORBIT SPEED",format(L"%.2f",speed),L"km/s"},
+                   {L"ECLIPTIC LON",format(L"%.2f°",pt.lon),L""},
+                   {L"ECLIPTIC LAT",std::abs(pt.lat)<.005?L"0.00°":format(L"%+.2f°",pt.lat),L""},
+                   {L"LIGHT TIME",format(L"%.2f",au*1440/C_AUDAY),L"min"}};
+        orbits.points.push_back(std::move(pt));
     }
-    sky.legend=earth.legend;
-    if(sky.points.empty())sky.headline=L"BELOW HORIZON";
+    if(orbits.points.size()==std::size(planets))out[Planets]=std::move(orbits);
     struct Shower {const wchar_t* name;double longitude,ra,dec;int before,after;};
     static const Shower showers[]={{L"Quadrantids",283.15,230,49,6,9},{L"Lyrids",32.32,271,34,8,8},
         {L"Eta Aquariids",45.5,338,-1,16,22},{L"Delta Aquariids",127,340,-16,18,22},

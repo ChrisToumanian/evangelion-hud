@@ -110,8 +110,68 @@
         }
         g.Restore(state);
     }
+    void planetPanel(const Instrument& v,size_t focus){
+        constexpr float cx=94,cy=81;
+        constexpr float sizes[]={1.85f,2.3f,2.5f,2.f,3.3f,2.9f,2.4f,2.4f};
+        if(v.points.size()!=std::size(sizes))return;
+        const Color gold(255,209,100);
+        auto disk=[&](float x,float y,float r,Color color){
+            SolidBrush fill(color);g.FillEllipse(&fill,x-r,y-r,2*r,2*r);
+        };
+        // Look down from ecliptic north. Only the radius is schematic.
+        std::array<PointF,8> dots;
+        for(size_t i=0;i<dots.size();++i){
+            double angle=v.points[i].lon*deg;
+            float r=9.5f+5.2f*i;
+            ring(cx,cy,r,i==focus?faded(hot,195):faded(ice,85),i==focus?1.f:.65f);
+            dots[i]={cx+r*float(cos(angle)),cy-r*float(sin(angle))};
+        }
+        // Keep labels in the same vertical order as their planets. Reserve a
+        // separate row even if all eight planets line up on one side of the Sun.
+        for(bool right:{false,true}){
+            vector<size_t> order;
+            for(size_t i=0;i<dots.size();++i)if((dots[i].X>=cx)==right)order.push_back(i);
+            if(order.empty())continue;
+            std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return dots[a].Y<dots[b].Y;});
+            float gap=std::min(17.f,87.f/std::max(1.f,float(order.size()-1)));
+            float x=right?142:46;
+            // Start near the marker, spreading out the innermost callouts.
+            std::array<float,8> rows;
+            for(size_t j=0;j<order.size();++j){
+                auto p=dots[order[j]];
+                float y=p.Y+(p.Y-cy)*std::abs(x-p.X)/58.f;
+                rows[j]=std::clamp(y,37+gap*j,124.f);
+            }
+            for(size_t j=order.size()-1;j>0;--j)rows[j-1]=std::min(rows[j-1],rows[j]-gap);
+            for(size_t j=0;j<order.size();++j){
+                auto i=order[j];auto p=dots[i];
+                float y=rows[j];
+                auto ink=i==focus?mint:ice;
+                stroke(x,y,p.X,p.Y,faded(ink,i==focus?235:128),i==focus?1.f:.7f);
+                label(config.tr(v.points[i].name),right?145:8,y,35,10.3f,ink,!right,L"Bahnschrift",true);
+            }
+        }
+        disk(cx,cy,5.3f,hot);disk(cx,cy,3.6f,gold);
+        for(int k=0;k<12;k++){
+            auto a=k*30*deg;
+            stroke(cx+6*cos(a),cy+6*sin(a),cx+7.3*cos(a),cy+7.3*sin(a),hot,.9f);
+        }
+        for(size_t i=0;i<dots.size();++i){
+            auto x=dots[i].X,y=dots[i].Y,r=sizes[i];
+            auto ink=i==2?ice:i>=6?Color(121,186,240):i==1||i==5?gold:hot;
+            disk(x,y,r+.75f,Color(12,19,28));
+            disk(x,y,r,ink);
+            if(i==4)stroke(x-2.8f,y,x+2.8f,y,gold,1.f);
+            if(i==5)stroke(x-4.9f,y+1.9f,x+4.9f,y-1.9f,gold,1.1f);
+            if(i==focus)ring(x,y,r+1.85f,mint,1.f);
+        }
+        stroke(9,135,179,135,faded(line,165));
+        label(format(L"%02u",unsigned(focus+1)),9,149,16,11.5f,mint,false,L"Consolas");
+        label(config.tr(v.points[focus].name),29,149,78,13,hot,false,L"Bahnschrift",true);
+        label(v.points[focus].subtitle,107,149,72,12.5f,ice,true,L"Consolas",true);
+    }
     void region(const Instrument& v,size_t focus){
-        const bool sky=v.kind==Instrument::Sky || v.kind==Instrument::Solar;
+        const bool sky=v.kind==Instrument::Solar;
         const bool rain=v.kind==Instrument::Precipitation;
         float radius=43,span=v.range;
         for(auto& row:v.points)span=std::max(span,float(row.miles));
@@ -175,7 +235,6 @@
                 SolidBrush dot(tint);g.FillEllipse(&dot,x-2,y-2,4.f,4.f);
             }
             if(active){ring(x,y,7,tint,1.15f);stroke(x-10,y,x-5,y,tint);stroke(x+5,y,x+10,y,tint);}
-            if(sky && active)label(config.tr(pt.name).substr(0,2),x+6,y-7,24,10.2f,tint);
         }
         g.Restore(state);
     }
@@ -346,7 +405,7 @@
         auto& v=found->second;
         auto focus=v.pick(model.viewUtc);
         const auto* mono=L"Consolas";
-        bool local=v.kind==Instrument::Map || v.kind==Instrument::Precipitation || v.kind==Instrument::Sky ||
+        bool local=v.kind==Instrument::Map || v.kind==Instrument::Precipitation ||
                    v.kind==Instrument::Solar || v.kind==Instrument::Lunar;
         auto title=wstring(config.tr(channel(l.focus).name));
         for(auto& ch:title)ch=towupper(ch);
@@ -368,6 +427,7 @@
         };
         switch(v.kind){
         case Instrument::Jovian:junoPanel(v);return;
+        case Instrument::Planetary:planetPanel(v,focus);return;
         case Instrument::Dish:{
             const auto& link=v.links[focus];
             dish(link,focus,v.links.size());
@@ -380,8 +440,7 @@
             if(!v.times.empty())line2=config.timeLabel(v.times[(model.viewUtc-v.stamp)%v.times.size()]);
             break;
         case Instrument::Lunar:diskOfMoon(v.phase);break;
-        case Instrument::Solar:case Instrument::Sky:case Instrument::Map:
-            region(v,focus);if(l.focus==Planets && v.points.empty())line1=v.headline;break;
+        case Instrument::Solar:case Instrument::Map:region(v,focus);break;
         case Instrument::Table:{
             auto n=v.points.size();
             if(l.focus==EventLog){
@@ -433,17 +492,16 @@
         }
         }
         stroke(9,130,179,130,faded(line,165));
-        if(!v.points.empty() && (v.kind==Instrument::Map || v.kind==Instrument::World || v.kind==Instrument::Sky)){
+        if(!v.points.empty() && (v.kind==Instrument::Map || v.kind==Instrument::World)){
             auto& pt=v.points[focus];
             label(config.tr(pt.name),10,140,130,12.2f,hot,false,L"Bahnschrift",true);
             label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140,140,39,10.5f,mint,true,mono);
             auto dist=format(pt.miles<100?L"%.1f %ls":L"%.0f %ls",pt.miles,config.tr(L"MI"));
             auto desc=pt.description(config);
             if(l.focus==Cables)desc=v.caption;
-            if(l.focus==Planets)desc=v.legend;
             if(v.kind==Instrument::Map){
                 desc=format(L"%03d°  ",int(pt.bearing+.5)%360)+desc;
-            }else if(l.focus!=Cables)dist=v.kind==Instrument::Sky?format(L"%+.1f°",pt.strength):v.caption;
+            }else if(l.focus!=Cables)dist=v.caption;
             label(config.tr(desc),10,154,107,10.7f,ice,false,L"Bahnschrift",true);
             label(dist,117,154,62,11,ice,true,mono,true);
         }else{

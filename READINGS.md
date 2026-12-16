@@ -76,7 +76,7 @@
 | ISS visibility | Predicted passes of the sunlit International Space Station during local darkness. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Local orbit calculations](src/satellites.cpp) |
 | Moon | Lunar phase, illumination, distance, moonrise and moonset. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
 | Sun | Sun position, dawn, sunrise, sunset and dusk at the selected location. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
-| Planets | Positions and apparent brightness of planets above the local horizon. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
+| Planets | Sun-centered map of all eight planets, including Earth. The highlighted planet shows its distance from the Sun, orbital speed, ecliptic coordinates and sunlight travel time. | [Astronomy Engine](https://github.com/cosinekitty/astronomy) |
 | Asteroids | Upcoming close approaches to Earth with distance, speed and estimated size. | [NASA JPL Close Approach Data](https://ssd-api.jpl.nasa.gov/doc/cad.html) |
 | Meteor showers | Estimated peak times and sky positions for nine major meteor showers. | [IMO](https://www.imo.net/) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) · [HUD calculations](src/ephemeris.cpp) |
 | Starlink trains | Predicted groups of Starlink satellites from the same launch passing close together. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Local orbit calculations](src/satellites.cpp) |

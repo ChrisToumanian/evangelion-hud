@@ -614,7 +614,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.4.0\n";
+            wstring credits=L"Evangelion HUD   /   1.4.1\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");

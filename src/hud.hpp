@@ -461,7 +461,7 @@ struct Contact {
 };
 struct JovianView;
 struct Instrument {
-    enum Kind {Numeric,Chart,Map,Sky,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian} kind=Numeric;
+    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian} kind=Numeric;
     wstring headline,unit,caption,legend;
     vector<FieldValue> fields;
     vector<Contact> points;

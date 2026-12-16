@@ -4,7 +4,7 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -14,7 +14,7 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 26-second demo](docs/demo.gif) to see the offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.4.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.4.0)** · Follow Juno around Jupiter, see which spacecraft NASA’s antennas are tracking, or choose one of the ten [reading categories](READINGS.md) as your operating mode. Times now default to your PC’s local 24-hour clock. Switch to **UTC (Zulu)** in **Settings → General**.
+**New in [v1.4.1](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.4.1)** · The [Planets map](#planets) shows all eight planets around the Sun. Follow Earth, Uranus or any other planet as the highlight moves through the solar system.
 
 ## Choose what rotates
 
@@ -33,6 +33,14 @@ Select **Instruments → Space → Deep Space Network** from the tray menu to se
 ![A NASA DSN snapshot showing ACE and the DSS26 antenna at Goldstone](docs/dsn.png)
 
 The HUD checks [NASA DSN Now](https://eyes.nasa.gov/apps/dsn-now/) every five minutes while enabled in **Auto** or **Space**. The card cycles through contacts from that snapshot every four seconds. A history graph appears under the signal meter after the same link reports power twice.
+
+### Planets
+
+Choose **Instruments → Space → Planets** from the tray menu to see all eight planets around the Sun. Each planet sits at its current angle on an evenly spaced ring. The HUD calculates positions locally every five minutes, regardless of your city.
+
+![The Sun and eight planets, with Earth highlighted on the third ring](docs/planets.png)
+
+Every four seconds the highlight moves to the next planet. The bottom row shows its distance from the Sun in astronomical units (AU). The side column shows orbital speed, ecliptic longitude and latitude, and how many minutes sunlight takes to reach it.
 
 ### Juno dashboard
 
