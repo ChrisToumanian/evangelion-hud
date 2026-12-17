@@ -878,13 +878,16 @@
             break;
         }
         default:{
-            if(skin){summary(v);break;}
-            center(config.tr(v.headline),v.unit.empty()?76:64,v.offline?17:v.headline.size()<=6?39:27,hot);
+            wstring value=config.tr(v.headline),unit=v.unit;
+            // Keep the percentage together in the large panel, including 100.0%.
+            if(l.focus==GridCapacity && unit==L"%"){value+=unit;unit.clear();}
+            if(skin){summary(v,value,unit);break;}
+            center(value,unit.empty()?76:64,v.offline?17:v.headline.size()<=6?39:27,hot);
             if(v.aqi>=0){
-                center(v.unit,92,13,ice);
+                center(unit,92,13,ice);
                 auto status=v.warning?red:v.aqi<=50?mint:hot;
                 center(config.tr(v.airCategory()),114,12.5f,status);
-            }else if(!v.unit.empty())center(v.unit,102,16,ice);
+            }else if(!unit.empty())center(unit,102,16,ice);
             for(float x:{12.f,176.f})for(int k=0;k<5;++k)box(x-1,38+k*3,2,1.5f,v.aqi>=0?line:mint);
             break;
         }

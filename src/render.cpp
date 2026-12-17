@@ -709,9 +709,12 @@ struct Painter {
         }
         Pen outline(edge,1);
         g.DrawRectangle(&outline,.5f,.5f,width-1,height-1);
+        // A single mitered path covers the outer pixel at every corner.
+        Pen bracket(hot,3);
+        bracket.SetLineJoin(LineJoinMiter);
         for(float x:{0.f,width})for(float y:{0.f,height}){
-            stroke(x,y,x+(x?-14:14),y,hot,3);
-            stroke(x,y,x,y+(y?-14:14),hot,3);
+            PointF points[]={{x+(x?-14:14),y},{x,y},{x,y+(y?-14:14)}};
+            g.DrawLines(&bracket,points,3);
         }
         for(float x:{0.f,width})stroke(x-5,82+moreY/2,x+5,82+moreY/2,line,1.4);
         for(float y:{0.f,height})stroke(width/2,y-3,width/2,y+3,line,1.4);

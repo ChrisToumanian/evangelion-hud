@@ -10,7 +10,7 @@ This guide covers Auto, eleven category modes and 83 additional readings in NORA
 2. Jump to one of the eleven categories on the left or scroll through all the readings on the right. Click a reading’s name to bring it into view. An off reading turns on, unlocked. Clicking an enabled name toggles its orange lock. Use the separate switch to turn it off and remove the lock.
 3. Choose an [operating mode](#operating-modes) to start with a category. Turn on any additional readings you like. Selecting a preset or using **Clear all** clears the locks. Otherwise, locks save with your settings.
 
-Locked readings keep updating and stay visible while the other slots rotate. Each grid has separate limits for large panels and wide bars. Date, uptime and clock share one bar. Use the tray’s **Instruments** menu for a temporary preview without changing locks. An explicit preview can use a fully locked slot for about 30 seconds before the locked reading returns.
+Locked readings keep updating and stay visible while the other slots rotate. Each grid has separate limits for large panels and wide bars. Date, uptime and clock share one bar. An explicit preview can use a fully locked slot for about 30 seconds before the locked reading returns.
 4. Use **Location** to change the city shared by the location-based displays. The HUD uses your PC’s local time in 24-hour format. Enable **General → Use UTC (Zulu)** to switch to UTC. A **Z** suffix marks UTC. Times marked **PT** are Pacific time.
 5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
 

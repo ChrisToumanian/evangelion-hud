@@ -1,0 +1,38 @@
+NORAD@home  /  Windows 10 and 11, x64
+
+Extract all files into a permanent folder you can write to. Keep the two
+programs and Skins folder together. Running from inside the ZIP prevents
+Windows from finding the same files the next time you sign in.
+
+DESKTOP WIDGET
+Open norad-at-home.exe. Click the tray icon for Settings. Choose a skin
+under General, choose readings under Readings and set your city under
+Location. The widget always lets clicks through to the desktop.
+
+WINDOWS SCREEN SAVER
+1. Right-click NORAD@home.scr and select Install. On Windows 11 you may
+   need Show more options first. Windows might hide the .scr extension.
+2. In Screen Saver Settings, choose NORAD@home and use Preview to try it.
+3. Set Wait to a time shorter than your display sleep timeout. Choose
+   whether to require sign-in on resume. Click Apply, then OK.
+
+To change it later, go to Settings > Personalization > Lock screen >
+Screen saver. Choose (None) or another screen saver before moving or
+deleting this folder. Windows manages sign-in and the idle timer.
+
+The screen saver works with the widget open or closed. Both read the same
+norad-at-home.json in this folder, with a per-user fallback in LocalAppData.
+Use Settings in either program. The small Windows preview uses local sky
+calculations. The full screen uses your enabled readings, including live
+feeds. Turn off anything you don't want others to see while you're away.
+The selected monitor shows the wall. Other monitors go black. Move the
+mouse or press Esc to leave. You can also start it manually from the tray.
+
+SKINS
+Edit Skins\Evangelion.json and restart both programs. Select Evangelion in
+General. If the file is missing or invalid, the built-in version still works.
+Keep a backup of your changes before extracting a newer ZIP. See SKINS.md
+for how to make a separate skin.
+
+https://www.zipfx.net/norad-at-home.html
+https://github.com/ChrisToumanian/norad-at-home

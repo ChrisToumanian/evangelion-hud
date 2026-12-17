@@ -8,7 +8,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 **NORAD@home is an independent ZIPFX project.** It has no affiliation with or endorsement from the North American Aerospace Defense Command (NORAD).
 
-**[Download norad-at-home.exe for Windows x64](https://www.zipfx.net/downloads/norad-at-home.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/norad-at-home.html)
+**[Download the Windows x64 ZIP](https://www.zipfx.net/downloads/norad-at-home.zip)** · [Widget only (.exe)](https://www.zipfx.net/downloads/norad-at-home.exe) · [Preview the HUD and check the SHA-256](https://www.zipfx.net/norad-at-home.html)
 
 [Quick start](#start-here) · [Skins](#choose-a-skin) · [Screensaver](#screensaver) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.13.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.13.0)** adds an [air pollution map](INSTRUMENTS.md#environment) and smoother screensaver transitions. In **Settings → Readings → Environment**, enable **Air pollution map** to compare your local US AQI with the regional peak. [Upgrade from an earlier version](#upgrading).
+**[Version 1.14.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.14.0)** adds a [Windows screen saver](#screensaver) with the same settings as the desktop widget. The ZIP also includes an editable Evangelion skin. This update simplifies the tray, joins the corner brackets and keeps the Grid capacity percentage on one line.
 
 ## Choose what rotates
 
@@ -28,7 +28,7 @@ In **Settings → Readings**, each of the eleven named [operating modes](INSTRUM
 
 The [instrument guide](INSTRUMENTS.md) covers 83 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
-Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Click the name of a disabled reading to enable it and see it immediately. Click an enabled name to lock or unlock the reading. An orange padlock means it stays visible through shuffles. Use the switch on the right to turn a reading off. The tray’s **Instruments** menu still previews readings without changing locks.
+Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Click the name of a disabled reading to enable it and see it immediately. Click an enabled name to lock or unlock the reading. An orange padlock means it stays visible through shuffles. Use the switch on the right to turn a reading off.
 
 **Volume**, **CPU load**, **GPU load**, **Memory** and other simple PC readings use compact displays when a meter or history graph can show them. **Weather** keeps its large view. **Antipode**, **Coordinates**, **Grid locator**, **GPS week**, **Julian date** and **Sidereal time** use wide bars.
 
@@ -57,7 +57,7 @@ See the [Energy setup and source guide](INSTRUMENTS.md#energy) for supported sen
 
 ### Space stations and star chart
 
-Open **Settings → Readings → Space** and click **Space stations** or **Star chart**. You can also choose the reading from **Instruments → Space** on the tray menu.
+Open **Settings → Readings → Space** and click **Space stations** or **Star chart**.
 
 ![The ISS above the Pacific Northwest alongside the night sky over Tokyo](docs/stations-and-stars.png)
 
@@ -69,7 +69,7 @@ Open **Settings → Readings → Space** and click **Space stations** or **Star 
 
 ### Deep Space Network
 
-Select **Instruments → Space → Deep Space Network** from the tray menu to see which spacecraft NASA is communicating with. The dish tilts to the reported elevation. Green **RX** and **TX** indicators show which directions were active when NASA took the snapshot.
+Select **Settings → Readings → Space → Deep Space Network** to see which spacecraft NASA is communicating with. The dish tilts to the reported elevation. Green **RX** and **TX** indicators show which directions were active when NASA took the snapshot.
 
 ![A NASA DSN snapshot showing ACE and the DSS26 antenna at Goldstone](docs/dsn.png)
 
@@ -77,7 +77,7 @@ The HUD checks [NASA DSN Now](https://eyes.nasa.gov/apps/dsn-now/) every five mi
 
 ### Planets
 
-Choose **Instruments → Space → Planets** from the tray menu to see all eight planets around the Sun. Each planet sits at its current angle on an evenly spaced ring. The HUD calculates positions locally every five minutes, regardless of your city.
+Choose **Settings → Readings → Space → Planets** to see all eight planets around the Sun. Each planet sits at its current angle on an evenly spaced ring. The HUD calculates positions locally every five minutes, regardless of your city.
 
 ![The Sun and eight planets, with Earth highlighted on the third ring](docs/planets.png)
 
@@ -85,7 +85,7 @@ Every four seconds the highlight moves to the next planet. The bottom row shows 
 
 ### Juno dashboard
 
-Open **Instruments → Space → Juno dashboard** in the tray menu. This reading adapts [Juno Perijove Tools](https://github.com/ChrisToumanian/juno-perijove-tools) to the HUD. Jupiter stays centered and the zoom follows Io, Europa, Ganymede and Callisto. A gold **Y** marks Juno. When the spacecraft moves beyond the frame, a gold arrow points toward it.
+Open **Settings → Readings → Space → Juno dashboard**. This reading adapts [Juno Perijove Tools](https://github.com/ChrisToumanian/juno-perijove-tools) to the HUD. Jupiter stays centered and the zoom follows Io, Europa, Ganymede and Callisto. A gold **Y** marks Juno. When the spacecraft moves beyond the frame, a gold arrow points toward it.
 
 | Juno in view | Juno beyond the edge |
 | :---: | :---: |
@@ -111,7 +111,7 @@ The next two examples use **2×2** in **Settings → General**. This Traffic exa
 
 ## Upgrading
 
-Quit the previous version from its tray icon, then save [`norad-at-home.exe`](https://www.zipfx.net/downloads/norad-at-home.exe) in the same folder and run it. Keep the previous files until you’ve confirmed your settings.
+Quit the previous version from its tray icon. Back up any edits to `Skins\Evangelion.json`. Extract the new ZIP into the same folder or replace just the EXE if you only use the widget. Keep the previous files until you’ve confirmed your settings.
 
 - When no new profile exists, the widget imports the former `EvangelionHUD.json` settings. It also copies existing weather, satellite and energy files to their new names without replacing newer files.
 - If you used **Run at startup**, the app updates its own shortcut when it points to the previous executable in the same folder. Check **Settings → General** if you moved the app or changed the shortcut.
@@ -121,13 +121,14 @@ Quit the previous version from its tray icon, then save [`norad-at-home.exe`](ht
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The official [v1.13.0 release](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.13.0) and [ZIPFX download](https://www.zipfx.net/downloads/norad-at-home.exe) are digitally signed and timestamped. Right-click the EXE, choose **Properties → Digital Signatures**, select **Christopher Toumanian** and open **Details** to check the signature. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about a new download.
+**Verify your download.** The ZIP from [GitHub v1.14.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.14.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
-If you downloaded v1.13.0 before it was signed, [replace the EXE](#upgrading) to get the signature. The app version and features are unchanged. The signed v1.13.0 file has this SHA-256 checksum.
+| File | SHA-256 |
+| --- | --- |
+| `norad-at-home.zip` | `9736272db404217812f6dc36f464f8fd398e945632baec97f6e85dd6a5a8bef5` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `8008e196f65f4a69c21f7ec530fe3c89c3aa8ff389bad3fbbc1c784a9b453b76` |
 
-`784af0ba7d91ea2429ea873ce74650b4e541aa90115604b3a95edc523964c4b2`
-
-1. Put `norad-at-home.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
+1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
 3. Find the **orange bars** in the Windows notification area near the clock. If the icon is hidden, open the up-arrow menu. Right-click the icon and choose **Settings**. You can also left-click the icon or launch the executable again.
 4. Choose your monitor and corner in **General** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft, vessels and satellites.
@@ -148,7 +149,7 @@ To watch one reading, right-click the tray icon and choose **Hold layout**. Use 
 
 ### System info
 
-Right-click the tray icon and choose **System info** to bring a Neofetch-style summary into the large block. Turn it on or off in **Settings → Readings**. It joins the normal rotation and never takes over a side reading, graph or meter.
+Choose **Settings → Readings → System → System info** to bring a Neofetch-style summary into the large block. It joins the normal rotation and never takes over a side reading, graph or meter.
 
 ![System info with a fixed terminal header, five rows of sample hardware details and a strip of color swatches](docs/system-info.png)
 
@@ -198,7 +199,7 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 - Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. **Height** sets the maximum number of instrument rows. At 400 px per block and 100% Windows scaling, a full 5×2 layout measures 2,000 × 513 px. Empty rows collapse. Any unused cells in a partial row stay transparent.
 - **Switching pace** ranges from 4 seconds to 5 minutes. At the default 20-second pace, an expanded grid swaps one pair of groups every 10–15 seconds, swaps two horizontal strips every 20–30 seconds, and cycles one large reading every 25–35 seconds if another reading is available. The meter and history graph change sources about every 40–60 and 45–65 seconds respectively. When timers coincide, the HUD spaces out the changes. Live readings keep updating on their own schedule.
 - Click **Shuffle sections** to rearrange the visible sections once. Only the switch on the right changes automatic shuffling. With that switch off, the new arrangement stays in place as readings refresh. **Fade between readings** controls the short transition.
-- **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.
+- Clicks always pass through the HUD. It stays visible on the desktop below normal application windows. Choose a corner clear of desktop icons.
 
 A full **2×2** grid fits two large instruments and two horizontal strips in each column. The large instrument and its tall side column can trade sides independently. Whole groups swap mostly left to right and sometimes vertically. Individual strips can trade places with neighboring instruments. When a row packs several narrow instruments together, the columns stay aligned to avoid overlap. **Hold layout** pauses these moves.
 
@@ -220,7 +221,7 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 ### Readings
 
-**The original Readings switches start on except Battery**, including Now playing, the flight grid, marine traffic, satellite grid, current conditions, the weekly forecast and rocket launches. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
+**Battery is on by default** and appears when Windows reports a battery. **Sound effects** start off. The widget remembers your selection when you upgrade. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
 To add the time bar to any mode, open **Settings → Readings → Time and place** and enable **Date**, **Local clock** (or **UTC clock**) or **Uptime**. The fields divide the width evenly. Turn all three off to remove the bar.
 
@@ -313,7 +314,7 @@ Choose a city in **Settings → Location**. The same city centers the aircraft, 
 | :---: | :---: |
 | ![Tokyo temperature, conditions, low and high](docs/tokyo.png) | ![Seven days of weather symbols, high and low temperatures and precipitation chances in Tokyo](docs/weekly.png) |
 
-The weekly forecast rotates into the large block. To see it immediately once data arrives, right-click the tray icon and choose **Weekly forecast**. The first row is today in the selected city. Each row shows the day's high and low, then its highest hourly chance of precipitation in blue. A dash means the chance is unavailable.
+The weekly forecast rotates into the large block. Choose **Settings → Readings → Environment → Weekly forecast** to bring it into view once data arrives. The first row is today in the selected city. Each row shows the day's high and low, then its highest hourly chance of precipitation in blue. A dash means the chance is unavailable.
 
 ![Location settings showing Tokyo, the location search box, unit switch and last forecast update](docs/weather.png)
 
@@ -329,7 +330,7 @@ If an update fails, current conditions show their age and disappear after two ho
 
 1. Open **Settings → Readings → Traffic** and turn on **Flight grid**. The **Aircraft** tab has the map and location options.
 2. Choose **Change location** to open the shared location settings.
-3. Right-click the tray icon and choose **Flight grid** to show it now. Choose **Hold layout** to keep it on screen while the highlighted flight cycles.
+3. Click the enabled **Flight grid** name in **Readings** to lock it in place while the highlighted flight cycles.
 
 | Flight grid with simulated traffic | Aircraft settings |
 | :---: | :---: |
@@ -366,7 +367,7 @@ The map can use [APRS World](https://aprs.world/) without a callsign. It expands
 
 ### Marine traffic
 
-Enable **Marine traffic** under **Readings → Traffic**, then right-click the tray icon and choose **Marine traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
+Click **Marine traffic** under **Settings → Readings → Traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
 
 | Simulated traffic off Long Beach | Marine settings |
 | :---: | :---: |
@@ -384,7 +385,7 @@ Data: [AISHub contributors](https://www.aishub.net/) via [Open Waters AIS](https
 1. Open **Settings → Readings → Space** and turn on **Satellite grid**. In **Satellites**, choose **Change location** to open the shared city search.
 2. Turn on **Hide Starlink** to make room for other satellite families.
 3. Turn on **Hide NORAD-only satellites** to skip satellites whose purpose line would show only a NORAD catalog number. Satellites with a recognized purpose remain eligible.
-4. Right-click the tray icon and choose **Satellite grid** to see it immediately. **Hold layout** keeps the grid in place while the blue highlight advances every three seconds.
+4. Click the enabled **Satellite grid** name in **Readings** to keep it in place while the blue highlight advances every three seconds.
 
 Both filters start off and save independently. The HUD applies them locally before picking the nearest ten, so the next closest matches can fill the grid without a new download.
 
@@ -455,7 +456,14 @@ One enabled map, chart, history graph or astronomy view takes the center of the 
 
 A 16:9 screen fits two smaller panels per side. Ultrawide screens (2:1 or wider) fit four per side. Extra readings rotate through those positions, with room for additional locked readings if needed. Only wide bars can cross above or below the feature. When no eligible plot is available, the regular layout fills the space.
 
-The screensaver shares the widget’s live feeds and update intervals. It starts manually from the tray. It leaves Windows lock, idle and sleep settings unchanged. Anyone looking at the screen can see enabled readings, including addresses or media titles.
+The tray command starts the wall immediately. To have Windows start it after idle time, use the ZIP build. The EXE-only download supports the tray command.
+
+1. Extract the ZIP to a permanent, writable folder. Keep `norad-at-home.exe`, `NORAD@home.scr` and `Skins` together.
+2. Right-click `NORAD@home.scr` and choose **Install**. On Windows 11, open **Show more options** if needed.
+3. In **Screen Saver Settings**, select **NORAD@home**, try **Preview**, set **Wait** and choose whether Windows should require sign-in when you return. Select **Apply** and **OK**. Set the wait time shorter than your display sleep timer.
+4. To change or remove the selection, go to [**Settings → Personalization → Lock screen → Screen saver**](https://support.microsoft.com/en-us/windows/experience/configure-a-screen-saver-in-windows). Select **(None)** or another saver before moving the folder.
+
+The desktop and screen saver share the same saved settings and editable skins. When the widget is running on the same Windows desktop from the same folder, it supplies the live readings. Otherwise the screen saver can run on its own. The small Windows preview shows a local sky sample without contacting data providers. **Preview** opens the full wall with your readings. Anyone looking at the screen can see enabled readings, including addresses or media titles.
 
 ## Tray shortcuts
 
@@ -463,16 +471,11 @@ The screensaver shares the widget’s live feeds and update intervals. It starts
 | --- | --- |
 | **Settings** | Open General, Readings, Location, Launches, Aircraft, Satellites and Marine |
 | **Screensaver** | Open the full-screen view. Move the mouse or press a key to exit |
+| **Operating mode** | Apply a reading preset |
 | **Corner** | Move the HUD to another corner of the selected display |
-| **Click through** | Change whether lit areas accept clicks |
-| **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |
 | **Hold layout** / **Resume shuffle** | Freeze or resume placement and instrument selection. Measurements continue updating |
-| **System info** | Show the hardware summary immediately when enabled in Readings |
-| **Weekly forecast** | Show all seven days immediately when enabled and available |
-| **Flight grid** | Display nearby aircraft immediately when enabled |
-| **Marine traffic** | Display nearby vessels immediately when enabled |
-| **Satellite grid** | Show estimated satellite positions immediately when enabled |
 | **Next reading** | Advance the main instrument, including while held |
+| **APRS packets** | Read or copy full station reports when APRS has stations available |
 | **Hide HUD** / **Show HUD** | Hide or restore the overlay without exiting |
 | **About & credits** | View data sources and third-party notices |
 | **Quit** | Remove the overlay and tray icon and close the process |
@@ -493,6 +496,7 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
+| ` .\build.ps1 -Package ` | Build the desktop EXE, Windows screen saver and portable ZIP with the editable skin. To package a signed EXE afterward, run `.\tools\package.ps1` against the signed file in `dist`. Both programs in the archive use the same bytes. |
 | ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, vessel filtering and telemetry, satellite positions and filtering, cache backoff, time bar controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --network ` | Check the active adapter and live public IP lookup without printing either address |
@@ -508,7 +512,7 @@ After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the sa
 
 ### How it works
 
-- [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay at the bottom of the application window stack. Optional placement behind icons uses [desktop.cpp](src/desktop.cpp) to detect Explorer's [desktop layers](https://github.com/lively-community/lively/issues/2074) and request a separate wallpaper layer through an undocumented Explorer message.
+- [main.cpp](src/main.cpp) runs the Win32 tray menu, single-instance host and non-activating layered overlay at the bottom of the application window stack. [desktop.cpp](src/desktop.cpp) creates a top-level, click-through window. [windows-saver.cpp](src/windows-saver.cpp) handles Windows screen saver options and the embedded preview.
 - [settings.cpp](src/settings.cpp) implements the native settings window, switches and color picker. [startup.cpp](src/startup.cpp) manages the optional per-user sign-in shortcut.
 - [language.cpp](src/language.cpp) embeds the translations and checks their formatting arguments at compile time. Switching languages works offline.
 - [metrics.cpp](src/metrics.cpp) collects enabled local readings on a worker thread. Most refresh once a second. Drive capacity refreshes every 30 seconds. [system.cpp](src/system.cpp) queries Windows and display details locally. The worker caches those details for a minute and refreshes them when you change monitors or display mode.
@@ -527,11 +531,11 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 
 ## Troubleshooting
 
-- **No visible HUD** — Launch the executable again to restore the HUD and open Settings. Right-click the tray icon and uncheck **Behind desktop icons (experimental)** if enabled. In General, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
+- **No visible HUD** — Launch the executable again to restore the HUD and open Settings. In General, choose **Primary display** and **Top left**. Enable CPU and memory in Readings. Move any windows covering that corner.
 - **Missing GPU or battery** — These fields depend on Windows hardware and driver support. Try another reading if the machine has no battery or compatible GPU counters.
 - **Missing characters** — Install the matching Japanese, Korean or Simplified Chinese fonts in Windows language settings. To hide just the extra captions, turn off **Decorative Japanese text** in General.
 - **No weather** — Check the switches in **Readings → Environment**, then check the city and last update in **Location**. If Open-Meteo is unreachable, the HUD waits until the next hourly check.
-- **No satellites** — Enable **Satellite grid** and choose it in the tray menu. If the catalog is unavailable, check your PC's date and time and internet connection. The [provider’s usage policy](https://celestrak.org/usage-policy.php) limits repeated requests, so restarting the widget preserves the retry time.
+- **No satellites** — Select **Settings → Readings → Space → Satellite grid**. If the catalog is unavailable, check your PC's date and time and internet connection. The [provider’s usage policy](https://celestrak.org/usage-policy.php) limits repeated requests, so restarting the widget preserves the retry time.
 - **No vessels** — Check **Settings → Marine**, switch off **Hide stationary vessels** and check the shared city. A location far inland or outside receiver coverage may have no recent reports.
 - **No aircraft** — Check the selected city in **Aircraft** and the **Flight grid** switch in **Readings → Traffic**. [Receiver coverage](https://www.adsb.lol/docs/open-data/coverage) varies. The HUD skips ground traffic and reports with positions over a minute old at download. If requests are rate limited, it waits for the provider’s retry interval.
 - **No song information** — Check **Settings → Readings → Now playing** and choose **Resume shuffle**. If Windows media controls don’t show the title either, the player may not share it. The HUD cannot identify a track from sound alone.
@@ -573,7 +577,6 @@ The HUD assigns purpose labels locally from recognized catalog names or IDs. Exa
 - The visual design draws on the instruments in [*Neon Genesis Evangelion*](https://www.evangelion.jp/). [Walabe8](https://www.youtube.com/@walabe8)'s [HUD/GUI 2 video](https://www.youtube.com/watch?v=Y2hiCw8EnnE&t=3s) was a reference for the graph and its guide marks.
 - [Winamp](https://winamp.com/) inspired the segmented timer, level bars and scrolling track display.
 - [Neofetch](https://github.com/dylanaraps/neofetch) by Dylan Araps inspired the terminal-style **System info** block.
-- The [Lively Wallpaper community](https://github.com/lively-community/lively/issues/2074) documented Explorer desktop-layer changes relevant to **Behind desktop icons**.
 - The C++ [SGP4 implementation by aholinch](https://github.com/aholinch/sgp4/tree/master/src/cpp) is bundled with its [public domain license](third_party/sgp4/LICENSE).
 - [picojson 1.3.0](https://github.com/kazuho/picojson/tree/v1.3.0) by Cybozu Labs and Kazuho Oku parses JSON. Its [license and copyright notice](third_party/picojson-LICENSE.txt) ship in the executable under **About & credits**.
 - The Windows build uses [MinGW-w64](https://www.mingw-w64.org/), [GCC](https://gcc.gnu.org/) and [GNU Binutils](https://sourceware.org/binutils/).

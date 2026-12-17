@@ -1,5 +1,6 @@
 #include "instruments.hpp"
 #include "screensaver.hpp"
+#include "windows-saver.hpp"
 #include <objidl.h>
 #include <shlobj.h>
 #include <gdiplus.h>
@@ -132,6 +133,19 @@ static int testSkins(){
 }
 
 static int testSaver(){
+    using Cmd=SaverCommand;
+    CHECK(Cmd::parse(L"").mode==Cmd::Configure);
+    CHECK(Cmd::parse(L" /S ").mode==Cmd::Run && Cmd::parse(L"-s").mode==Cmd::Run);
+    CHECK(Cmd::parse(L"/c").mode==Cmd::Configure);
+    auto settings=Cmd::parse(L"/C:123");
+    CHECK(settings.mode==Cmd::Configure && UINT_PTR(settings.parent)==123);
+    for(auto option:{L"/p 12345",L"/p:12345",L"-P  12345 "}){
+        auto p=Cmd::parse(option);
+        CHECK(p.mode==Cmd::Preview && UINT_PTR(p.parent)==12345);
+    }
+    for(auto bad:{L"/",L"/p",L"/p 0",L"/p -2",L"/p:555x",L"/p 18446744073709551616",
+                  L"/s foo",L"/settings",L"--startup",L"/z"})
+        CHECK(Cmd::parse(bad).mode==Cmd::Invalid);
     // Use only synthetic local values, even on a machine with no display sensors.
     Config c;c.setAllReadings(false);c.setReading(Weather,true);c.setReading(Moon,true);
     c.locks.set(Weather);
@@ -368,6 +382,7 @@ static int testHiddenSettings(){
             dialog.action(GetDlgCtrlID(selector),CBN_SELCHANGE);
             CHECK(config.skin==size_t(i));
         }
+        CHECK(!FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Let clicks pass through the HUD"));
         auto shuffle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Shuffle sections");
         auto automatic=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Automatic shuffle");
         CHECK(shuffle && automatic && config.shuffle);
@@ -2135,10 +2150,11 @@ int main(int argc,char** argv){
     std::cout<<"Launch filtering, countdowns, alerts, drive rotation and network digits passed."<<std::endl;
     Config c;
     CHECK(c.launches && !c.spaceXOnly && c.launchRadius==500 && c.hideEmptyLaunches);
-    for(int i=0;i<Count;i++)CHECK(c.on(Metric(i))==(i!=Battery));
+    for(int i=0;i<Count;i++)CHECK(c.on(Metric(i)));
+    CHECK(!c.tones);
     c.launches=true;c.spaceXOnly=true;c.launchRadius=750;c.hideEmptyLaunches=false;
     CHECK(320*c.scale/100==400 && c.color==orange && c.place.name==L"Tokyo" && c.on(Weather));
-    CHECK(c.switchSeconds==20 && c.passthrough && !c.useDesktopLayer());
+    CHECK(c.switchSeconds==20);
     auto path=settingsPath(false)+format(L".test-%lu",GetCurrentProcessId());
     {
         constexpr Mode legacy[]{AllMode,SystemMode,SpaceMode,LocalMode,EnvironmentMode,TrafficMode,
@@ -2252,7 +2268,7 @@ int main(int argc,char** argv){
         CHECK(f);
         fputs(R"({"readings":8127})",f);
         fclose(f);
-        CHECK(loadConfig(path,restored) && restored.mask==defaults);
+        CHECK(loadConfig(path,restored) && restored.mask==(defaults & ~bit(Battery)));
         f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
         fputs(R"({"readings":1})",f);
@@ -2287,22 +2303,18 @@ int main(int argc,char** argv){
     }
     std::cout<<"Seven languages, independent captions and persisted preferences passed."<<std::endl;
     c.scale=150;c.mask|=bit(Audio);c.shuffle=false;c.place.name=L"東京";c.color=RGB(62,194,235);c.switchSeconds=120;
-    c.behindIcons=true;
     c.columns=10;c.rows=3;
-    CHECK(c.useDesktopLayer());
     CHECK(saveConfig(path,c));
     Config read;
     CHECK(loadConfig(path,read));
     CHECK(read.columns==10 && read.rows==3);
     CHECK(read.launches && read.spaceXOnly && read.launchRadius==750 && !read.hideEmptyLaunches);
     CHECK(read.scale==150 && read.on(Audio) && !read.shuffle && read.place.name==L"東京" && read.color==c.color);
-    CHECK(read.switchSeconds==120 && read.useDesktopLayer());
-    read.passthrough=false;
-    CHECK(!read.useDesktopLayer());
+    CHECK(read.switchSeconds==120);
     {
         auto f=_wfopen(path.c_str(),L"wb");
         CHECK(f);
-        fputs(R"({"readingCount":16,"readings":65471,"name":"Previous city","latitude":25.1,"longitude":-75.2,"aircraftLocation":{"name":"Other","latitude":3,"longitude":4}})",f);
+        fputs(R"({"clickThrough":false,"behindIcons":false,"readingCount":16,"readings":65471,"name":"Previous city","latitude":25.1,"longitude":-75.2,"aircraftLocation":{"name":"Other","latitude":3,"longitude":4}})",f);
         fclose(f);
         CHECK(loadConfig(path,read) && read.place.name==L"Previous city");
         CHECK(read.columns==1 && read.rows==1);
@@ -2310,6 +2322,13 @@ int main(int argc,char** argv){
         read.place.name=L"New weather city";
         CHECK(saveConfig(path,read) && loadConfig(path,read));
         CHECK(read.place.name==L"New weather city");
+        // Retire the two desktop toggles without losing other saved preferences.
+        f=_wfopen(path.c_str(),L"rb");CHECK(f);
+        std::string saved(65536,0);
+        auto bytes=fread(saved.data(),1,saved.size(),f);fclose(f);
+        CHECK(bytes>0 && bytes<saved.size());
+        saved.resize(bytes);
+        CHECK(saved.find("clickThrough")==std::string::npos && saved.find("behindIcons")==std::string::npos);
     }
     for(auto json:{"{}",R"({"scale":127})",R"({"scale":0})"}){
         auto f=_wfopen(path.c_str(),L"wb");
@@ -2324,7 +2343,7 @@ int main(int argc,char** argv){
         fputs(json,f);
         fclose(f);
         read=Config{};
-        CHECK(loadConfig(path,read) && read.scale==150 && read.switchSeconds==20 && !read.useDesktopLayer());
+        CHECK(loadConfig(path,read) && read.scale==150 && read.switchSeconds==20);
     }
     DeleteFileW(path.c_str());
     c=Config{};

@@ -150,7 +150,7 @@ constexpr Metric barGroup(Metric id){
 const wchar_t* readingName(Metric id);
 Channels defaultChannels();
 bool inMode(Mode mode,Metric id);
-constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
+constexpr unsigned defaults = (1u<<Count)-1;
 constexpr COLORREF orange = RGB(255,135,28);
 constexpr int scales[]{75,90,100,110,125,130,150,175,200};
 constexpr int defaultScale=125; // 400 logical pixels at the default size.
@@ -262,11 +262,9 @@ struct Config {
     int brightness=100, corner=0, scale=defaultScale, margin=20;
     int columns=1, rows=1;
     int switchSeconds=defaultSwitchSeconds;
-    bool shuffle=true, animate=true, passthrough=true, fahrenheit=false;
-    bool behindIcons=false;
+    bool shuffle=true, animate=true, fahrenheit=false;
     bool spaceXOnly=false, hideEmptyLaunches=true;
     int launchRadius=500;
-    bool useDesktopLayer() const { return passthrough && behindIcons; }
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
     bool hideStarlink=false,hideNorad=false;
@@ -900,7 +898,7 @@ struct Settings {
     bool checked(int id) const;
     void sync();
     int px(int x) const {return MulDiv(x,dpi,96);}
-    void open(HWND parent,Config& settings,bool show=true);
+    void open(HWND parent,Config& settings,bool show=true,HWND dialogOwner=nullptr);
     void updateStatus(wstring text);
     void found(Report result);
 };

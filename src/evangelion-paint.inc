@@ -640,13 +640,12 @@
             }
         }
     }
-    void summary(const Instrument& v){
-        auto content=config.tr(v.headline);
+    void summary(const Instrument& v,const wstring& content,const wstring& unit){
         auto color=v.warning&&l.focus!=AirQuality?red:ink(Skin::Paper);
         float w=170+moreX;
-        type(content,9,72,w,v.offline?18:content.size()<6?53:32,color,
+        type(content,9,72,w,v.offline?18:v.headline.size()<6?53:32,color,
              v.offline?Skin::Body:Skin::Display,1);
-        if(!v.unit.empty())type(v.unit,10,106,w-1,16,ice,Skin::Serif,2);
+        if(!unit.empty())type(unit,10,106,w-1,16,ice,Skin::Serif,2);
         if(v.aqi>=0){
             auto status=v.warning?red:v.aqi<=50?mint:hot;
             type(config.tr(v.airCategory()),9,106,w-53,14,status,Skin::Title);

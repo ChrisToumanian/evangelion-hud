@@ -190,6 +190,11 @@ const vector<Skin>& skins(){
             size_t n=fread(bytes.data(),1,bytes.size(),f);fclose(f);
             Skin custom;
             if(n!=bytes.size() || !parseSkin(bytes,custom))continue;
+            // The portable kit exposes the built-in example for editing. A bad
+            // or missing file leaves the embedded skin and its saved key intact.
+            if(!_wcsicmp(name.c_str(),L"Evangelion.json") && !_wcsicmp(custom.name.c_str(),L"Evangelion")){
+                custom.key=L"evangelion";items[Skin::Evangelion]=std::move(custom);continue;
+            }
             if(std::any_of(items.begin(),items.end(),[&](const Skin& s){return !_wcsicmp(s.name.c_str(),custom.name.c_str());}))continue;
             custom.key=name;
             items.push_back(std::move(custom));

@@ -6,6 +6,8 @@ Choose **Settings → General → Skin** in version 1.12.0 or later. Default and
 
 ![Evangelion desktop widget](../docs/skins.gif)
 
+In the ZIP, `Skins\Evangelion.json` overrides the built-in Evangelion design for both the widget and Windows screen saver. Restart both to reload changes. Remove the file to restore the built-in design.
+
 ## Start a new skin
 
 1. Save [Evangelion.json](Evangelion.json) under a new filename in a `Skins` folder next to your executable.

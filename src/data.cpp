@@ -152,7 +152,8 @@ bool loadConfig(const wstring& path, Config& c){
     c.mask=integer("readings",c.mask,0,(1<<Count)-1);
     // Upgrade the former default selection without expanding a custom selection.
     auto savedCount=num(obj,"readingCount",0);
-    if(savedCount<=SystemInfo && c.mask==(defaults & (bit(SystemInfo)-1)))c.mask|=bit(SystemInfo);
+    constexpr unsigned legacyDefaults=(bit(SystemInfo)-1) & ~bit(Battery);
+    if(savedCount<=SystemInfo && c.mask==legacyDefaults)c.mask|=bit(SystemInfo);
     if(savedCount<=Weekly && c.on(Weather))c.mask|=bit(Weekly);
     if(savedCount<=Aircraft)c.mask|=bit(Aircraft);
     if(savedCount<=Satellites && c.on(Aircraft))c.mask|=bit(Satellites);
@@ -173,8 +174,7 @@ bool loadConfig(const wstring& path, Config& c){
     auto match=std::find(std::begin(switchIntervals),std::end(switchIntervals),interval);
     c.switchSeconds=match==std::end(switchIntervals)?defaultSwitchSeconds:*match;
     c.monitor=str(obj,"monitor");
-    flag("shuffle",c.shuffle);flag("animate",c.animate);flag("clickThrough",c.passthrough);
-    flag("behindIcons",c.behindIcons);
+    flag("shuffle",c.shuffle);flag("animate",c.animate);
     flag("nowPlaying",c.nowPlaying);
     flag("launches",c.launches);flag("spaceXOnly",c.spaceXOnly);flag("hideEmptyLaunches",c.hideEmptyLaunches);
     auto radius=num(obj,"launchRadius",500);
@@ -269,8 +269,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["columns"]=Json(double(c.columns));obj["rows"]=Json(double(c.rows));
     obj["switchSeconds"]=Json(double(c.switchSeconds));
     obj["monitor"]=Json(utf8(c.monitor));obj["shuffle"]=Json(c.shuffle);
-    obj["animate"]=Json(c.animate);obj["clickThrough"]=Json(c.passthrough);
-    obj["behindIcons"]=Json(c.behindIcons);
+    obj["animate"]=Json(c.animate);
     obj["nowPlaying"]=Json(c.nowPlaying);
     obj["launches"]=Json(c.launches);obj["spaceXOnly"]=Json(c.spaceXOnly);
     obj["hideEmptyLaunches"]=Json(c.hideEmptyLaunches);obj["launchRadius"]=Json(double(c.launchRadius));

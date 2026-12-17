@@ -11,7 +11,7 @@ namespace {
 constexpr COLORREF bg=RGB(22,23,27),panel=RGB(39,41,47),fg=RGB(237,238,241),muted=RGB(176,182,191);
 enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
-    Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
+    Shuffle, Animate, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
     GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
 };
@@ -259,7 +259,7 @@ void presentSettings(HWND window){
     RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
 }
 }
-void Settings::open(HWND parent,Config& settings,bool show){
+void Settings::open(HWND parent,Config& settings,bool show,HWND dialogOwner){
     if(window){
         if(show)presentSettings(window);
         return;
@@ -268,7 +268,7 @@ void Settings::open(HWND parent,Config& settings,bool show){
     auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
     wc.hInstance=instance;wc.lpszClassName=settingsClass;wc.lpfnWndProc=procedure;
-    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));
+    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(100));
     RegisterClassW(&wc);
     wc.lpszClassName=readingClass;wc.lpfnWndProc=readingProcedure;
     RegisterClassW(&wc);
@@ -286,7 +286,7 @@ void Settings::open(HWND parent,Config& settings,bool show){
     int h=borderY+std::clamp<int>(a.bottom-a.top-borderY,px(layoutHeight),px(584));
     int x=a.left+std::max(0L,(a.right-a.left-w)/2);
     int y=a.top+std::max(0L,(a.bottom-a.top-h)/2);
-    CreateWindowExW(0,settingsClass,L"NORAD@home",style,x,y,w,h,nullptr,nullptr,instance,this);
+    CreateWindowExW(0,settingsClass,L"NORAD@home",style,x,y,w,h,dialogOwner,nullptr,instance,this);
     if(window&&show){
         presentSettings(window);
         SetFocus(GetDlgItem(window,Appearance));
@@ -543,14 +543,14 @@ void Settings::build(){
         button(ShuffleNow,tr(L"Shuffle sections"),20,300,420-switchWidth-3,32);
         button(Shuffle,tr(L"Automatic shuffle"),440-switchWidth,300,switchWidth,32);
         button(Animate,tr(L"Fade between readings"),20,338,420,32);
-        button(Pass,tr(L"Let clicks pass through the HUD"),20,376,420,32);
-        button(Decorative,tr(L"Decorative Japanese text"),20,414,207,32);
-        text(tr(L"Skin"),235,422,55);
-        auto skin=combo(SkinPick,290,417,150);
+        button(Decorative,tr(L"Decorative Japanese text"),20,376,420,32);
+        text(tr(L"Skin"),20,419,204);
+        auto skin=combo(SkinPick,245,414,195);
         for(const auto& option:skins())populate(skin,tr(option.name.c_str()));
         choose(skin,int(cfg->skin));
         runAtStartup=startup.enabled();
-        button(Startup,tr(L"Run at startup"),20,452,204,32);
+        auto startupButton=button(Startup,tr(L"Run at startup"),20,452,204,32);
+        if(startup.path.empty())EnableWindow(startupButton,FALSE);
         button(UseUtc,tr(L"Use UTC (Zulu)"),235,452,205,32);
     }else if(tab==1){
         text(tr(L"Operating mode"),14,69,105);
@@ -649,7 +649,6 @@ bool Settings::checked(int id)const{
     case Decorative:return cfg->decorativeJapanese;
     case Shuffle:return cfg->shuffle;
     case Animate:return cfg->animate;
-    case Pass:return cfg->passthrough;
     case Meter:return cfg->meter;
     case Graph:return cfg->graph;
     case UnitC:return !cfg->fahrenheit;
@@ -847,7 +846,6 @@ void Settings::action(int id,int code){
         case Decorative:cfg->decorativeJapanese=!cfg->decorativeJapanese;break;
         case Shuffle:cfg->shuffle=!cfg->shuffle;break;
         case Animate:cfg->animate=!cfg->animate;break;
-        case Pass:cfg->passthrough=!cfg->passthrough;break;
         case PublicIp:cfg->publicIp=!cfg->publicIp;break;
         case UnitC:case UnitF:
             if(checked(id))return;

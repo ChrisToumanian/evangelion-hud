@@ -1,6 +1,7 @@
 #include "instruments.hpp"
 #include "desktop.hpp"
 #include "screensaver.hpp"
+#include "windows-saver.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <shellapi.h>
@@ -14,9 +15,9 @@
 
 namespace hud {
 constexpr wchar_t hostName[]=L"norad-at-home.Tray.1";
-enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
+enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent, saverRequest };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,StartSaver,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,Quit,Notice,StartSaver,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -64,6 +65,7 @@ public:
 };
 
 struct App {
+    SaverCommand::Mode mode=SaverCommand::Tray;
     Config config;
     Settings settings;
     HWND host=nullptr,hud=nullptr;
@@ -74,12 +76,8 @@ struct App {
     Mode activeMode=AllMode;
     wstring displayId;
     wstring path;
-    DesktopLayer layer;
-    POINT position{};
     RECT workArea{};
     int edgeMargin=0;
-    bool layerFailed=false;
-    Tick probeAt=0;
     Model model;
     Instruments board;
     HWND packetWindow=nullptr;
@@ -135,53 +133,20 @@ struct App {
     void addIcon(){
         tray.cbSize=sizeof(tray);tray.uID=1;tray.hWnd=host;
         tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;tray.uCallbackMessage=trayEvent;
-        tray.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1));
+        tray.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(100));
         if(!tray.hIcon)tray.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
         tip();
         icon=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
         if(icon){tray.uVersion=NOTIFYICON_VERSION_4;modernTray=Shell_NotifyIconW(NIM_SETVERSION,&tray)!=FALSE;}
     }
-    void syncWindow(){
-        DesktopLayer target;
-        if(config.useDesktopLayer() && !layerFailed){
-            if(layer.available())target=layer;
-            else{
-                auto now=GetTickCount64();
-                target=desktopLayer(now>=probeAt);
-                probeAt=now+30000;
-            }
-        }
-        if(hud && GetParent(hud)==target.parent){
-            layer=target;
-            return;
-        }
-        // Explorer can reject direct child creation. Attach a hidden window
-        // before its first frame, keeping the tray host independent of Explorer.
-        auto create=[&](HWND parent){
-            DWORD ex=WS_EX_LAYERED|WS_EX_NOACTIVATE|(parent?WS_EX_NOPARENTNOTIFY:WS_EX_TOOLWINDOW);
-            if(config.passthrough)ex|=WS_EX_TRANSPARENT;
-            HWND w=CreateWindowExW(ex,hudName,L"NORAD@home",WS_POPUP,
-                                   0,0,0,0,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
-            if(w && parent){
-                SetWindowLongPtrW(w,GWL_STYLE,WS_CHILD|WS_CLIPSIBLINGS);
-                SetParent(w,parent);
-                if(GetParent(w)!=parent){DestroyWindow(w);w=nullptr;}
-            }
-            return w;
-        };
-        HWND replacement=create(target.parent);
-        if(!replacement && target.parent){target={};replacement=create(nullptr);}
-        if(!replacement)return;
-        if(hud)DestroyWindow(hud);
-        hud=replacement;
-        layer=target;
-        SetWindowLongPtrW(hud,GWLP_USERDATA,LONG_PTR(this));
-    }
     void place(){
-        if(placing || saver.window)return;
+        if(mode!=SaverCommand::Tray || placing || saver.window)return;
         placing=true;
         cancelReveal();
-        syncWindow();
+        if(!hud){
+            hud=createDesktopOverlay();
+            if(hud)SetWindowLongPtrW(hud,GWLP_USERDATA,LONG_PTR(this));
+        }
         auto list=screens();
         if(!hud||list.empty()){placing=false;return;}
         Screen target=list.front();
@@ -203,13 +168,7 @@ struct App {
             workArea=a;
             edgeMargin=MulDiv(config.margin,target.dpi,96);
             auto dest=anchor(workArea,grid.width(),grid.height(),config.corner,edgeMargin);
-            position={dest.left,dest.top};
-            POINT origin=position;
-            if(layer.parent)MapWindowPoints(nullptr,layer.parent,&origin,1);
-            auto style=GetWindowLongPtrW(hud,GWL_EXSTYLE);
-            if(config.passthrough)style|=WS_EX_TRANSPARENT;else style&=~LONG_PTR(WS_EX_TRANSPARENT);
-            SetWindowLongPtrW(hud,GWL_EXSTYLE,style);
-            SetWindowPos(hud,layer.insertAfter(),origin.x,origin.y,grid.width(),grid.height(),SWP_NOACTIVATE|SWP_FRAMECHANGED);
+            SetWindowPos(hud,HWND_BOTTOM,dest.left,dest.top,grid.width(),grid.height(),SWP_NOACTIVATE);
         }
         BOOL enabled=TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
@@ -222,26 +181,14 @@ struct App {
         SIZE size{screen.grid.width(),screen.grid.visibleHeight()};
         // Crop the reusable backing bitmap, keeping the chosen screen edge fixed.
         auto dest=anchor(workArea,size.cx,size.cy,config.corner,edgeMargin);
-        if(position.x!=dest.left || position.y!=dest.top){
-            position={dest.left,dest.top};
-            if(layer.parent){
-                POINT local=position;
-                MapWindowPoints(nullptr,layer.parent,&local,1);
-                SetWindowPos(hud,nullptr,local.x,local.y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
-            }
-        }
+        POINT position{dest.left,dest.top};
         BLENDFUNCTION alpha{AC_SRC_OVER,0,BYTE(config.brightness*255/100),AC_SRC_ALPHA};
         auto& lights=screen.motion;
         if(!lights.tracks.empty())lights.paint(screen.pixels,size.cx,size.cy,GetTickCount64());
-        BOOL shown=UpdateLayeredWindow(hud,nullptr,layer.parent?nullptr:&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA);
+        BOOL shown=UpdateLayeredWindow(hud,nullptr,&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA);
         if(!lights.tracks.empty())lights.restore(screen.pixels,size.cx);
         if(!shown){
             RemovePropW(hud,frameProperty);
-            if(layer.parent && !layerFailed){
-                layerFailed=true;
-                place();
-                if(!layer.parent)present();
-            }
             return;
         }
         // Only expose a window after Windows accepts its first frame.
@@ -555,8 +502,9 @@ struct App {
         if(completed)update();
     }
     void change(){
-        tip();
         dirty=true;SetTimer(host,SaveSoon,400,nullptr);
+        if(mode==SaverCommand::Configure)return;
+        tip();
         const auto active=config.active();
         const bool switched=activeMode!=active.mode;
         if(switched){board.requested=Count;model.layout.preview=Count;}
@@ -658,28 +606,10 @@ struct App {
         for(unsigned i=0;i<std::size(modes);++i)
             AppendMenuW(operating,MF_STRING|(config.mode==i?MF_CHECKED:0),ModeFirst+i,config.tr(modes[i]));
         AppendMenuW(m,MF_POPUP,UINT_PTR(operating),config.tr(L"Operating mode"));
-        auto extraMenu=CreatePopupMenu();
-        for(int i=0;i<GroupCount;i++){
-            auto section=CreatePopupMenu();
-            for(auto& ch:channels)if(ch.group==i)
-                AppendMenuW(section,MF_STRING|(config.on(ch.id)?0:MF_GRAYED)|(model.layout.shows(ch.id)?MF_CHECKED:0),100+ch.id,config.tr(ch.name));
-            AppendMenuW(extraMenu,MF_POPUP,UINT_PTR(section),config.tr(modes[groupModes[i]]));
-        }
-        AppendMenuW(m,MF_POPUP,UINT_PTR(extraMenu),config.tr(L"Instruments"));
         AppendMenuW(m,MF_POPUP,UINT_PTR(corner),config.tr(L"&Corner"));
-        AppendMenuW(m,MF_STRING|(config.passthrough?MF_CHECKED:0),ClickThrough,config.tr(L"Click t&hrough"));
-        AppendMenuW(m,MF_STRING|(config.useDesktopLayer() && !layerFailed?MF_CHECKED:0),
-                    BehindIcons,config.tr(L"Behind desktop &icons (experimental)"));
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,Hold,config.tr(model.layout.held?L"&Resume shuffle":L"&Hold layout"));
         AppendMenuW(m,MF_STRING,Next,config.tr(L"&Next reading"));
-        if(config.on(SystemInfo)&&!model.sample.info.rows.empty())
-            AppendMenuW(m,MF_STRING,ShowInfo,config.tr(names[SystemInfo]));
-        if(config.on(Weekly)&&!model.sample.week.empty())
-            AppendMenuW(m,MF_STRING,ShowWeek,config.tr(names[Weekly]));
-        if(config.on(Satellites))AppendMenuW(m,MF_STRING,ShowSat,config.tr(names[Satellites]));
-        if(config.on(Marine))AppendMenuW(m,MF_STRING,ShowMarine,config.tr(names[Marine]));
-        if(config.on(Aircraft))AppendMenuW(m,MF_STRING,ShowAir,config.tr(names[Aircraft]));
         // Snapshot the reports. The highlight and live feed can both change
         // while the user is choosing a callsign in TrackPopupMenu.
         vector<Contact> stations;
@@ -706,11 +636,10 @@ struct App {
         else if(cmd==Quit)DestroyWindow(host);
         else if(cmd>=AprsFirst && cmd-AprsFirst<stations.size())showPackets(stations[cmd-AprsFirst]);
         else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.selectMode(Mode(cmd-ModeFirst));change();if(settings.window)settings.build();}
-        else if(cmd>100+Count && cmd<100+EndMetric)preview(Metric(cmd-100));
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.13.0   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.14.0   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
@@ -743,29 +672,9 @@ struct App {
         }else if(cmd==Hold){
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
-        }else if(cmd==ShowInfo||cmd==ShowWeek||cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine){
-            auto target=cmd==ShowMarine?Marine:cmd==ShowSat?Satellites:cmd==ShowAir?Aircraft:cmd==ShowWeek?Weekly:SystemInfo;
-            if(!config.on(target))return;
-            board.requested=Count;
-            if(hidden)showHud();
-            if(cmd==ShowMarine)model.showMarine(GetTickCount64());
-            else if(cmd==ShowSat)model.showSatellites(GetTickCount64());
-            else if(cmd==ShowAir){
-                model.showAircraft(GetTickCount64());
-            }else if(cmd==ShowWeek)model.showWeekly(GetTickCount64());
-            else model.showSystemInfo(GetTickCount64());
-            model.arrange(config.active());
-            if(cmd==ShowAir||cmd==ShowSat||cmd==ShowMarine)web();
-            draw(true);
         }else if(cmd==Next)update(false,true);
-        else if(cmd){
-            if(cmd==ClickThrough)config.passthrough=!config.passthrough;
-            else if(cmd==BehindIcons){
-                config.behindIcons=!config.useDesktopLayer()||layerFailed;
-                if(config.behindIcons)config.passthrough=true;
-                layerFailed=false;probeAt=0;
-            }
-            else if(cmd>=CornerFirst&&cmd<CornerFirst+4)config.corner=cmd-CornerFirst;
+        else if(cmd>=CornerFirst&&cmd<CornerFirst+4){
+            config.corner=cmd-CornerFirst;
             change();if(settings.window)settings.build();
         }
     }
@@ -778,15 +687,12 @@ static LRESULT CALLBACK hudProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
     case WM_WINDOWPOSCHANGING:{
         auto pos=reinterpret_cast<WINDOWPOS*>(lp);
         pos->flags|=SWP_NOACTIVATE;
-        if(!(pos->flags&SWP_NOZORDER))pos->hwndInsertAfter=app->layer.insertAfter();
+        if(!(pos->flags&SWP_NOZORDER))pos->hwndInsertAfter=HWND_BOTTOM;
         break;
     }
     case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
-    case WM_LBUTTONUP:PostMessageW(host,menuEvent,Next,0);return 0;
-    case WM_RBUTTONUP:PostMessageW(host,menuEvent,0,0);return 0;
-    case WM_CLOSE:
-        if(!app->layer.parent){PostMessageW(host,WM_CLOSE,0,0);return 0;}
-        break;
+    case WM_NCHITTEST:return HTTRANSPARENT;
+    case WM_CLOSE:PostMessageW(host,WM_CLOSE,0,0);return 0;
     case WM_NCDESTROY:
         RemovePropW(w,frameProperty);
         if(app->hud==w)app->hud=nullptr;
@@ -803,15 +709,19 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }
     if(!app)return DefWindowProcW(hwnd,msg,wp,lp);
     auto& a=*app;
-    if(msg==taskbarCreated){a.addIcon();a.probeAt=0;a.place();a.draw();return 0;}
+    if(a.mode==SaverCommand::Tray && msg==taskbarCreated){a.addIcon();a.place();a.draw();return 0;}
     switch(msg){
     case WM_TIMER:
         if(wp==OneSecond){
-            a.pollPackets();
-            if(!a.icon)a.addIcon();
-            if(!a.hud || (a.layer.parent && !a.layer.available()) ||
-               (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
-                a.place();
+            if(a.mode==SaverCommand::Configure){
+                if(a.ready(a.cityTask))a.settings.found(a.cityTask.get());
+                return 0;
+            }
+            if(a.mode==SaverCommand::Tray){
+                a.pollPackets();
+                if(!a.icon)a.addIcon();
+                if(!a.hud)a.place();
+            }
             a.web();
             // The clock row keeps ticking even when the desktop has no readings.
             if(!a.hidden && a.config.anyReading())a.worker.request(a.config.active(),a.displayId);
@@ -838,16 +748,26 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         else if(LOWORD(lp)==NIN_SELECT||LOWORD(lp)==NIN_KEYSELECT||(!a.modernTray&&LOWORD(lp)==WM_LBUTTONUP))
             PostMessageW(hwnd,menuEvent,SettingsItem,0);
         return 0;
-    case exitSaverMsg:a.endSaver();return 0;
+    case saverRequest:
+        if(a.mode!=SaverCommand::Tray)return 0;
+        if(wp==SaverCommand::Run){
+            a.startSaver();return LRESULT(a.saver.window);
+        }
+        if(wp==SaverCommand::Configure){
+            a.settings.open(hwnd,a.config);return LRESULT(a.settings.window);
+        }
+        return 0;
+    case exitSaverMsg:
+        if(a.mode==SaverCommand::Run)DestroyWindow(hwnd);
+        else a.endSaver();
+        return 0;
     case menuEvent:
         if(wp==StartSaver)a.startSaver();
-        else if(wp==Next)a.update(false,true);
         else if(wp==SettingsItem)a.settings.open(hwnd,a.config);
-        else a.menu();
         return 0;
     case openSettings:a.endSaver();a.showHud();a.settings.open(hwnd,a.config);return 0;
     case changedMsg:a.change();if(a.config.tones)sound(0);return 0;
-    case previewMsg:a.preview(Metric(wp));return 0;
+    case previewMsg:if(a.mode==SaverCommand::Tray)a.preview(Metric(wp));return 0;
     case shuffleMsg:a.model.shuffleOnce(a.config.active());a.draw(true);return 0;
     case searchMsg:
         if(!a.cityTask.valid())
@@ -856,7 +776,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_ENDSESSION:if(wp)a.save();return 0;
     case WM_DESTROY:
         a.save();
-        Shell_NotifyIconW(NIM_DELETE,&a.tray);
+        if(a.icon)Shell_NotifyIconW(NIM_DELETE,&a.tray);
         if(a.settings.window)DestroyWindow(a.settings.window);
         a.saver.close(a.model);
         if(a.hud)DestroyWindow(a.hud);
@@ -865,9 +785,39 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
 
-static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarine){
+// Reuse the tray's live model on the same desktop only for this portable folder.
+// Windows can also run a saver on a separate desktop with no tray process.
+static bool useTray(const SaverCommand& command,const wstring& self){
+    auto tray=FindWindowW(hostName,L"NORAD@home tray");
+    DWORD pid=0;
+    if(!tray || !GetWindowThreadProcessId(tray,&pid))return false;
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,pid);
+    if(!process)return false;
+    wchar_t path[32768]{};DWORD size=DWORD(std::size(path));
+    bool matched=QueryFullProcessImageNameW(process,0,path,&size)!=0;
+    wstring folder=self.substr(0,self.find_last_of(L"\\/")+1);
+    if(!matched || _wcsnicmp(path,folder.c_str(),folder.size()) || wcspbrk(path+folder.size(),L"\\/")){
+        CloseHandle(process);return false;
+    }
+    AllowSetForegroundWindow(pid);
+    DWORD_PTR reply=0;
+    auto ok=SendMessageTimeoutW(tray,saverRequest,command.mode,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,3000,&reply);
+    auto window=reinterpret_cast<HWND>(reply);
+    // Control Panel waits for the .scr process, even when the widget hosts the view.
+    DWORD owner=0;
+    while(ok && window && GetWindowThreadProcessId(window,&owner) && owner==pid &&
+          WaitForSingleObject(process,120)==WAIT_TIMEOUT){}
+    CloseHandle(process);
+    return ok && window;
+}
+
+static int run(HINSTANCE module,const SaverCommand& command,const wchar_t* args){
+    if(command.mode==SaverCommand::Preview)return runPreview(module,command.parent);
     App a;
-    a.settings.startup=StartupShortcut::currentUser();
+    a.mode=command.mode;
+    const bool tray=a.mode==SaverCommand::Tray;
+    const bool configure=a.mode==SaverCommand::Configure;
+    if(tray)a.settings.startup=StartupShortcut::currentUser();
     auto local=settingsPath(true);
     a.path=restorePreferences(settingsPath(false),local,a.config);
     if(!local.empty()){
@@ -875,26 +825,46 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
         a.weatherPath=prefix+L".weather.json";
         a.orbitPath=prefix+L".satellites.csv";
     }
-    taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
+    if(tray)taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW wc{};wc.hInstance=module;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    wc.lpszClassName=hostName;wc.lpfnWndProc=hostProc;
+    wc.lpszClassName=tray?hostName:L"NORAD@home.SaverHost";wc.lpfnWndProc=hostProc;
     if(!RegisterClassW(&wc))return 1;
-    wc.lpszClassName=hudName;wc.lpfnWndProc=hudProc;
-    if(!RegisterClassW(&wc))return 1;
-    if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"NORAD@home tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
-    const auto active=a.config.active();
-    if(showMarine && active.on(Marine))a.model.showMarine(GetTickCount64());
-    else if(showSatellites && active.on(Satellites))a.model.showSatellites(GetTickCount64());
-    else if(active.mode==TrafficMode && active.on(Aircraft))a.model.showAircraft(GetTickCount64());
-    a.place();
-    if(!a.hud)return 1;
-    a.activeMask=active.mask;a.activeMusic=active.nowPlaying;a.activeMode=active.mode;
-    a.addIcon();a.worker.start(a.host);a.worker.request(active,a.displayId);
-    a.web(true);a.draw();
+    if(!CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,tray?L"NORAD@home tray":L"",
+                        WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
+    if(configure){
+        a.settings.open(a.host,a.config,true,command.parent);
+        if(!a.settings.window)return 1;
+    }else{
+        const auto active=a.config.active();
+        if(tray){
+            wc.lpszClassName=hudName;wc.lpfnWndProc=hudProc;
+            if(!RegisterClassW(&wc))return 1;
+            if(wcsstr(args,L"--marine") && active.on(Marine))a.model.showMarine(GetTickCount64());
+            else if(wcsstr(args,L"--satellites") && active.on(Satellites))a.model.showSatellites(GetTickCount64());
+            else if(active.mode==TrafficMode && active.on(Aircraft))a.model.showAircraft(GetTickCount64());
+            a.place();
+            if(!a.hud)return 1;
+            a.addIcon();
+        }else{
+            auto list=screens();
+            if(list.empty())return 1;
+            auto target=list.front();
+            for(const auto& item:list)if(item.id==active.monitor)target=item;
+            a.displayId=target.id;
+            a.workArea=target.work;
+            if(!a.saver.open(a.host,a.workArea,a.model,false))return 1;
+            BOOL motion=TRUE;
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&motion,0);
+            a.saver.liveMotion=motion && active.animate;
+        }
+        a.activeMask=active.mask;a.activeMusic=active.nowPlaying;a.activeMode=active.mode;
+        a.worker.start(a.host);a.worker.request(active,a.displayId);
+        a.web(true);a.draw();
+        if(tray && (wcsstr(args,L"--settings")||!a.icon))a.settings.open(a.host,a.config);
+    }
     SetTimer(a.host,OneSecond,1000,nullptr);
-    if(settings||!a.icon)a.settings.open(a.host,a.config);
     MSG msg{};
-    while(GetMessageW(&msg,nullptr,0,0)>0){
+    while((!configure || a.settings.window) && GetMessageW(&msg,nullptr,0,0)>0){
         if(msg.message==WM_KEYDOWN && a.settings.readingList && IsChild(a.settings.readingList,msg.hwnd)){
             auto key=msg.wParam;
             if(key==VK_PRIOR || key==VK_NEXT || key==VK_HOME || key==VK_END){
@@ -907,11 +877,22 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
         if(a.settings.window&&IsDialogMessageW(a.settings.window,&msg))continue;
         TranslateMessage(&msg);DispatchMessageW(&msg);
     }
+    if(IsWindow(a.host))DestroyWindow(a.host);
     return 0;
 }
 }
 int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
-    if(!wcscmp(args,L"--quit")){
+    wchar_t modulePath[32768]{};
+    DWORD n=GetModuleFileNameW(nullptr,modulePath,DWORD(std::size(modulePath)));
+    if(!n || n>=std::size(modulePath))return 1;
+    hud::SaverCommand command;
+    if(n>=4 && !_wcsicmp(modulePath+n-4,L".scr")){
+        command=hud::SaverCommand::parse(args);
+        if(command.mode==hud::SaverCommand::Invalid)return 1;
+        if(command.mode!=hud::SaverCommand::Preview && hud::useTray(command,modulePath))return 0;
+    }
+    const bool tray=command.mode==hud::SaverCommand::Tray;
+    if(tray && !wcscmp(args,L"--quit")){
         // Graceful local upgrade. Let the tray host save pending changes.
         auto tray=FindWindowW(hud::hostName,L"NORAD@home tray");
         if(!tray)return 0;
@@ -926,7 +907,7 @@ int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
         CloseHandle(process);
         return ok?0:1;
     }
-    HANDLE single=CreateMutexW(nullptr,FALSE,L"Local\\norad-at-home.Windshield.v1");
+    HANDLE single=tray?CreateMutexW(nullptr,FALSE,L"Local\\norad-at-home.Windshield.v1"):nullptr;
     if(single&&GetLastError()==ERROR_ALREADY_EXISTS){
         if(HWND other=FindWindowW(hud::hostName,nullptr);other && !wcsstr(args,L"--startup")){
             DWORD pid=0;GetWindowThreadProcessId(other,&pid);AllowSetForegroundWindow(pid);
@@ -939,7 +920,7 @@ int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
     Gdiplus::GdiplusStartupInput in;
     ULONG_PTR token{};
     if(Gdiplus::GdiplusStartup(&token,&in,nullptr)!=Gdiplus::Ok)return 1;
-    int code=hud::run(module,wcsstr(args,L"--settings")!=nullptr,wcsstr(args,L"--satellites")!=nullptr,wcsstr(args,L"--marine")!=nullptr);
+    int code=hud::run(module,command,args);
     Gdiplus::GdiplusShutdown(token);
     if(single)CloseHandle(single);
     return code;

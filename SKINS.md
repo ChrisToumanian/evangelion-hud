@@ -11,7 +11,7 @@ Choose **Settings → General → Skin**. Both built-in choices travel inside th
 3. Change `layouts` → `Flight grid` from `"track"` to `"stack"`. Remove the `Flight grid` entry under `blocks` to use the standard stacked fields. Or keep the wide map and edit just the `TRACK` dial.
 4. Quit the tray app, start it again and choose **My Console**. The app remembers the filename. If that file disappears or does not load, it falls back to **Default**.
 
-The built-in copy is a Windows resource. Editing the source copy requires a rebuild. A personal skin in the folder only needs an app restart.
+The ZIP includes `Skins\Evangelion.json`. Edit that file directly, keep its name and the `Evangelion` display name, then restart the widget and screen saver. Both use the same file. A missing or invalid file falls back to the embedded Evangelion skin. Save a backup before replacing the folder with a newer ZIP.
 
 ## A small working example
 
