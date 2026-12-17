@@ -1,8 +1,12 @@
 # NORAD@home
 
-NORAD@home is a lightweight, portable Windows desktop widget by ZIPFX. Track PC performance, energy use, weather, flights, ships, satellites, NASA communications and rocket launch countdowns on a transparent grid. Choose your readings and how often they move.
+NORAD@home is a **free, open-source OSINT tool** for Windows. Our mission is to make live data feeds about our world easy for anyone to explore, from the aircraft overhead to the spacecraft talking to Earth.
 
-**Independent project.** NORAD@home has no affiliation with or endorsement from the North American Aerospace Defense Command (NORAD). The widget uses public data and local PC sensors.
+Open-source intelligence (OSINT) starts with a question you can investigate using public information. Which ship is passing the harbor? How far away was that earthquake? Which spacecraft is NASA tracking right now? NORAD@home brings those public feeds together in one lightweight desktop widget.
+
+Choose a location and the readings you care about. Each feed has its own update schedule. The [reading directory](READINGS.md) lists the sources, and the [instrument guide](INSTRUMENTS.md#where-the-readings-come-from) explains coverage, refresh times and which readings the widget calculates locally.
+
+**NORAD@home is an independent ZIPFX project.** It has no affiliation with or endorsement from the North American Aerospace Defense Command (NORAD).
 
 **[Download norad-at-home.exe for Windows x64](https://www.zipfx.net/downloads/norad-at-home.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/norad-at-home.html)
 
@@ -475,6 +479,10 @@ The [design notes](HUD-PLAN.md) include three early concepts and ideas for futur
 - **No song information** — Check **Settings → Readings → Now playing** and choose **Resume shuffle**. If Windows media controls don’t show the title either, the player may not share it. The HUD cannot identify a track from sound alone.
 - **No launch strip** — Open **Settings → Launches** and check the nearby count. Allow up to a minute for the first download. If the count is zero, confirm the launch city, widen the radius or turn off **SpaceX only**. With matches available, choose **Resume shuffle** if the layout is held. The graph shares the strip by default.
 - **Schedule unavailable** — The HUD retries in an hour. Local readings keep working. Turn off **Hide strip when no launches match** to see schedule messages on the desktop.
+
+## License
+
+The original NORAD@home code is available under the [MIT License](LICENSE). You can use, modify and distribute it, including commercially, as long as you include the copyright and license notices. Third-party libraries, datasets and data feeds retain their own licenses and terms. See [Sources and credits](#sources-and-credits) and the [instrument guide](INSTRUMENTS.md#where-the-readings-come-from).
 
 ## Sources and credits
 
