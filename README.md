@@ -4,7 +4,7 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -12,15 +12,15 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 **Track upcoming rocket launches** in **Settings → Launches**. Select a city or ZIP code in **Location** to see launches within 500 miles by default. A confirmed countdown turns red in the final ten minutes. The screenshot uses a simulated schedule.
 
-[Watch the 26-second demo](docs/demo.gif) to see the moving time bar, offline maps, flight telemetry, hardware readings and launch alerts with simulated data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
+[Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.6.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.6.0)** · Date, uptime and clock now move together in one wide bar. You can show any combination of the three. The grid no longer reserves space below the readings.
+**New in [v1.7.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.7.0)** · [Follow the ISS and Tiangong or explore your local sky](#space-stations-and-star-chart). The station map follows the ground track as cities and coastlines pass beneath it. The star chart highlights constellations and bright objects above your horizon.
 
 ## Choose what rotates
 
 In **Settings → Readings**, each of the ten named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Returning to **Auto** turns every reading on, including optional inputs.
 
-The [instrument guide](INSTRUMENTS.md) covers 70 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+The [instrument guide](INSTRUMENTS.md) covers 72 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
 Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu.
 
@@ -29,6 +29,18 @@ Open **Settings → Readings**. Choose a category on the left or scroll the enti
 ![Simulated wildfire with red caution frame and containment](docs/fire-alert.png) ![Simulated air quality reading with green Good label](docs/air-good.png)
 
 ![Moon phase, local earthquakes, amateur repeaters, day and night, solar activity and airports](docs/instrument-preview.png)
+
+### Space stations and star chart
+
+Open **Settings → Readings → Space** and enable **Space stations** or **Star chart**. Use **Show** for an immediate look, or choose the reading from **Instruments → Space** on the tray menu.
+
+![The ISS above the Pacific Northwest alongside the night sky over Tokyo](docs/stations-and-stars.png)
+
+[Watch both readings at twice normal speed](docs/station-tracking.gif). These examples use orbital data from December 16, 2026.
+
+**Space stations** alternates between the ISS and Tiangong every 15 seconds. The station stays centered while cities and coastlines move beneath it. North is up. The blue ring has a 500-mile radius. Dashes trace the recent path and arrows mark the predicted path. The coordinates describe the point directly beneath the station. Use **ISS visibility** for local viewing opportunities.
+
+**Star chart** looks up from your selected city. The center is directly overhead and the rim is the horizon. North is up and east is left. Match the highlighted constellation to its name in the list. The green ring marks a separate bright object with its compass bearing and elevation below the chart. Daylight and twilight still show constellation positions. Actual visibility depends on light, weather and obstructions.
 
 ### Deep Space Network
 
@@ -452,6 +464,7 @@ See the [instrument source directory](INSTRUMENTS.md#where-the-readings-come-fro
 | Offline maps | [GeoNames cities15000](https://download.geonames.org/export/dump/readme.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Natural Earth land](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) | The [atlas generator](tools/build_atlas.py) ranks and uppercases city names, simplifies coastlines and packages both as geographic tiles. |
 | Aircraft positions, flight IDs and telemetry | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and reads the selected aircraft’s altitude, ground speed, vertical speed and track from the same snapshot. |
 | Vessel positions and details | Data: [AISHub contributors](https://www.aishub.net/) · [Terms](https://www.aishub.net/terms) · [Open Waters AIS](https://openwaters.io/api/ais/) | Anonymous snapshots for personal, noncommercial use. Distance, bearing and type labels are calculated locally. |
+| Star chart | [D3-Celestial](https://github.com/ofrohn/d3-celestial) © 2015 Olaf Frohn · [BSD-3-Clause license](third_party/sky/LICENSE) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) | The [catalog tool](tools/sky-catalog.mjs) packs bright stars and constellation outlines into a [small table](third_party/sky/catalog.inc). The HUD calculates local positions and planetary brightness offline. |
 | Satellite orbits and names | [CelesTrak](https://celestrak.org/) · [General Perturbations data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) | Active satellites in CSV format, including six-digit catalog numbers. All positions and distances are estimates calculated locally. |
 | Upcoming rocket launches | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) | Mission names, launch providers, pads, schedules and status. The HUD computes distances, countdowns and the ten-minute warning locally. |
 | Now playing | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) | The active player supplies the metadata. Windows provides the output level. |

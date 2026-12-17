@@ -30,7 +30,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
 // Auto followed by the Readings categories in their display order.
@@ -76,6 +76,8 @@ inline constexpr Channel channels[]{
     {Voyager,L"Voyager",Voyager,SpaceGroup,L"NASA JPL Horizons",86400},
     {Dsn,L"Deep Space Network",Dsn,SpaceGroup,L"NASA / JPL",300},
     {Juno,L"Juno dashboard",Juno,SpaceGroup,L"NASA / JPL",86400},
+    {CrewStations,L"Space stations",CrewStations,SpaceGroup,L"CelesTrak / SGP4",1},
+    {StarChart,L"Star chart",StarChart,SpaceGroup,L"Astronomy Engine / D3-Celestial",60},
     {Vram,L"GPU memory",Vram,HardwareGroup,L"Windows / NVML",2},
     {GpuWatts,L"GPU power",Vram,HardwareGroup,L"NVML / WMI",2},
     {CpuWatts,L"CPU power",Vram,HardwareGroup,L"Hardware Monitor",2},
@@ -302,11 +304,13 @@ struct Satellite {
     const wchar_t* purpose() const;
     double groundMiles() const;
 };
+struct CrewOrbits;
 struct SatelliteSky {
     Place center;
     vector<Satellite> objects;
     Tick computed=0;
     bool cached=false,hideStarlink=false,hideNorad=false;
+    std::shared_ptr<const CrewOrbits> crew{};
 };
 struct SatelliteGrid {
     SatelliteSky sky;
@@ -463,13 +467,17 @@ struct Contact {
     wstring description(const Config& c) const {return subtitleAt?c.timeLabel(subtitleAt,withDate):c.tr(subtitle);}
 };
 struct JovianView;
+struct StationView;
+struct StarView;
 struct Instrument {
-    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian} kind=Numeric;
+    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome} kind=Numeric;
     wstring headline,unit,caption,legend;
     vector<FieldValue> fields;
     vector<Contact> points;
     vector<DsnLink> links;
     std::shared_ptr<JovianView> jovian;
+    std::shared_ptr<StationView> station;
+    std::shared_ptr<StarView> sky;
     bool showZone=false;
     vector<double> trace,second;
     vector<vector<uint32_t>> frames;

@@ -1,6 +1,6 @@
 # Instrument guide
 
-This guide covers Auto, ten category modes and 70 additional readings in Evangelion HUD. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, ten category modes and 72 additional readings in Evangelion HUD. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -29,7 +29,7 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | [Network](READINGS.md#network) | Download, upload, adapter and public IP |
 | [Traffic](READINGS.md#traffic) | Aircraft and ships with their maps |
 | [Radio](READINGS.md#radio) | Radio stations, propagation, airports, cell towers and amateur passes |
-| [Space](READINGS.md#space) | Launches, satellites, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
+| [Space](READINGS.md#space) | Launches, satellites, crewed stations, star chart, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
 | [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
 | [Global](READINGS.md#global) | Counts, infrastructure, outages, energy and reservoirs |
 | [Local](READINGS.md#local) | Rail, roads, peaks, lookouts, snowpack, pressure, stations and airport weather |
@@ -64,6 +64,8 @@ Refresh times are nominal while the HUD is active. Switching between cached cont
 | --- | --- | --- |
 | Solar activity | [NOAA SWPC](https://services.swpc.noaa.gov/) Kp, solar wind, proton density, Bz, F10.7 radio flux, G/R/S scales and a logarithmic GOES X-ray history. An X-class reading or a level 3 or greater event can trigger priority. | 15 min |
 | ISS visibility | [CelesTrak](https://celestrak.org/) and [SGP4](https://github.com/aholinch/sgp4). Up to six days ahead, limited by element age. Requires at least 10° elevation, a sunlit spacecraft and a Sun at least 6° below the observer’s horizon. Cloud cover and obstructions can prevent observation. | Local prediction every 30 min |
+| Space stations | Follows ISS (25544) and Tiangong’s Tianhe core (48274) independently of the local satellite filters. [SGP4](https://github.com/aholinch/sgp4) estimates the ground track from the shared [CelesTrak](https://celestrak.org/) cache. The marker represents the station, regardless of current crew occupancy. | Local each second, station changes every 15 s, shared catalog every 6 h |
+| Star chart | [Astronomy Engine](https://github.com/cosinekitty/astronomy) projects the [D3-Celestial](https://github.com/ofrohn/d3-celestial) stars and figures for all 88 constellations. The chart highlights up to 12 prominent figures above the horizon and up to seven bright objects. During daylight only the Sun and Moon can be selected. The calculation assumes clear skies. | Offline every minute |
 | Moon, Sun | [Astronomy Engine](https://github.com/cosinekitty/astronomy) phase, illumination, distance, rise and set, civil twilight and local sky positions. Moon shading is schematic. | Local every 5 min |
 | Planets | [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates Sun-relative positions and velocities for Mercury through Neptune. Viewed from ecliptic north, longitude increases counterclockwise from the right. Rings are evenly spaced and planet sizes are exaggerated. The selected planet shows its distance in AU, orbital speed, ecliptic longitude and latitude, and light travel time from the Sun. | Local every 5 min |
 | Asteroids | [NASA JPL Close Approach Data](https://ssd-api.jpl.nasa.gov/doc/cad.html) upcoming encounters within 0.1 AU, relative speed and lunar distances. An estimated diameter uses absolute magnitude and an assumed albedo of 0.14 when measured size is absent. | 6 h |

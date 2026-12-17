@@ -84,7 +84,7 @@ bool parse(const std::array<Field,17>& f,Orbit& o){
 }
 
 double julian(double utc){return 2440587.5+(utc-11644473600.)/86400.;}
-bool propagate(const Orbit& orbit,Tick utc,double position[3]){
+bool propagate(const Orbit& orbit,Tick utc,double position[3],double* speed=nullptr){
     if(std::abs(double(utc)-orbit.epoch)>7*86400)return false;
     sgp::ElsetRec rec{};
     rec.whichconst=wgs72;
@@ -95,7 +95,9 @@ bool propagate(const Orbit& orbit,Tick utc,double position[3]){
     rec.argpo=orbit.arg*radians;rec.mo=orbit.mean*radians;
     if(!sgp::sgp4init('i',&rec) || rec.error)return false;
     double velocity[3]{};
-    return sgp::sgp4(&rec,(double(utc)-orbit.epoch)/60.,position,velocity) && !rec.error;
+    if(!sgp::sgp4(&rec,(double(utc)-orbit.epoch)/60.,position,velocity) || rec.error)return false;
+    if(speed)*speed=std::hypot(velocity[0],velocity[1],velocity[2]);
+    return true;
 }
 
 struct Observer {
@@ -148,8 +150,65 @@ bool writeFile(const wstring& path,const std::string& data){
 }
 }
 
+// A tiny immutable snapshot can be used from the UI while the worker
+// refreshes its catalog. Only track one core module per station.
+struct CrewOrbits {vector<Orbit> entries;};
+
+Instrument followStation(const SatelliteSky& sky,Tick utc){
+    if(!sky.crew || !sky.computed || utc<sky.computed || utc-sky.computed>3600)return {};
+    const auto& entries=sky.crew->entries;
+    constexpr double e2=.0066943799901413165;
+    for(size_t n=0;n<entries.size();++n){
+        const auto& orbit=entries[(utc/15+n)%entries.size()];
+        StationView data;
+        data.id=orbit.id;
+        data.center.name=orbit.id==25544?L"ISS":L"TIANGONG";
+        // Rotate TEME into Earth-fixed coordinates at each sample time,
+        // then recover geodetic latitude/height on the WGS-84 ellipsoid.
+        auto project=[&](Tick t,Place& p,double* speed=nullptr){
+            double r[3];
+            if(!propagate(orbit,t,r,speed))return false;
+            double xy=std::hypot(r[0],r[1]),lat=std::atan2(r[2],xy*(1-e2)),radius=0;
+            for(int i=0;i<5;++i){
+                double s=std::sin(lat);
+                radius=6378.137/std::sqrt(1-e2*s*s);
+                lat=std::atan2(r[2]+e2*radius*s,xy);
+            }
+            p.lat=lat/radians;
+            p.lon=std::remainder((std::atan2(r[1],r[0])-sgp::gstime(julian(double(t))))/radians,360.);
+            if(speed)data.altitudeKm=xy/std::cos(lat)-radius;
+            return std::isfinite(p.lat) && std::isfinite(p.lon);
+        };
+        auto& p=data.center;
+        if(!project(utc,p,&data.speedKmS)||!p.valid()||!(data.altitudeKm>0))continue;
+        bool valid=true;
+        constexpr int mid=std::tuple_size<decltype(data.track)>::value/2;
+        for(int i=-mid;i<=mid;++i)if(i){
+            Place q;
+            if(!project(i<0?utc-18*(-i):utc+18*i,q)){valid=false;break;}
+            auto distance=distanceMiles(p.lat,p.lon,q.lat,q.lon),bearing=bearingTo(p,q.lat,q.lon)*radians;
+            data.track[mid+i]={float(distance*std::sin(bearing)),float(distance*std::cos(bearing))};
+        }
+        if(!valid)continue;
+        Instrument v;
+        v.kind=Instrument::StationTrack;v.stamp=utc;v.headline=p.name;
+        v.caption=format(L"%.2f°%lc",std::abs(p.lat),p.lat<0?L'S':L'N');
+        v.legend=format(L"%.2f°%lc",std::abs(p.lon),p.lon<0?L'W':L'E');
+        const auto& next=data.track[mid+1];
+        int heading=int(std::round(std::atan2(next.east,next.north)/radians)+360)%360;
+        v.add(L"ALTITUDE",format(L"%.1f",data.altitudeKm),L"km");
+        v.add(L"SPEED",format(L"%.2f",data.speedKmS),L"km/s");
+        v.add(L"TRACK",format(L"%03d",heading),L"°");
+        v.add(L"PERIOD",format(L"%.1f",1440/orbit.rev),L"min");
+        v.station=std::make_shared<StationView>(std::move(data));
+        return v;
+    }
+    return {};
+}
+
 struct OrbitCatalog::Impl {
     vector<Orbit> catalog;
+    std::shared_ptr<const CrewOrbits> crew;
     vector<size_t> nearby;
     Place observer;
     Tick scanned=0,fetched=0,retry=0;
@@ -179,6 +238,12 @@ size_t OrbitCatalog::load(const std::string& csv){
         }
     }
     if(parsed.empty())return 0;
+    auto crew=std::make_shared<CrewOrbits>();
+    for(unsigned id:{25544u,48274u}){
+        auto it=std::find_if(parsed.begin(),parsed.end(),[=](const Orbit& o){return o.id==id;});
+        if(it!=parsed.end())crew->entries.push_back(*it);
+    }
+    impl->crew=std::move(crew);
     impl->catalog=std::move(parsed);
     impl->scanned=0;
     return impl->catalog.size();
@@ -188,6 +253,7 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
     auto& a=*impl;
     SatelliteSky sky{place,{},0,false,hideStarlink,hideNorad};
     if(!place.valid() || a.catalog.empty())return sky;
+    sky.crew=a.crew;
     Observer viewer(place,utc);
     bool scan=!a.scanned || a.hideStarlink!=hideStarlink || a.hideNorad!=hideNorad || utc<a.scanned || utc-a.scanned>=60 ||
               a.observer.lat!=place.lat || a.observer.lon!=place.lon;

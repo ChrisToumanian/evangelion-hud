@@ -1,4 +1,74 @@
+#include "crew-orbits.hpp"
 // Deterministic tests use small provider-shaped records, never live services.
+static int testSpaceViews(){
+    Place tokyo{L"Tokyo",35.6895,139.6917};
+    Tick day=parseLaunchTime(L"2026-12-16T00:00:00Z");
+    OrbitCatalog catalog;
+    CHECK(catalog.load(stationElements)==2);
+    auto t=day+10320;
+    auto sky=catalog.predict(tokyo,t,true,true);
+    auto iss=followStation(sky,t);
+    CHECK(iss.station && iss.station->id==25544 && iss.fields.size()==4);
+    auto& ground=iss.station->center;
+    CHECK(std::abs(ground.lat-35.16)<.02 && std::abs(ground.lon-138.21)<.02);
+    CHECK(std::abs(iss.station->altitudeKm-414.8)<1 && std::abs(iss.station->speedKmS-7.67)<.02);
+    auto& trail=iss.station->track;
+    CHECK(trail[16].east==0 && trail[16].north==0);
+    CHECK(trail[15].east<0 && trail[17].east>0 && trail[17].north<0);
+    CHECK(followStation(sky,t+14).station->id==25544);
+    auto css=followStation(sky,t+15);
+    CHECK(css.station && css.station->id==48274);
+    CHECK(!followStation({},t).station && !followStation(sky,t+3601).station);
+    CHECK(!followStation(catalog.predict(tokyo,t+9*86400),t+9*86400).station);
+    auto cross=day+23310;
+    auto wrap=followStation(catalog.predict(tokyo,cross),cross);
+    CHECK(wrap.station && std::abs(wrap.station->center.lon)>179);
+    for(auto& xy:wrap.station->track)CHECK(std::hypot(xy.east,xy.north)<1400);
+    auto single=string(stationElements);
+    CHECK(catalog.load(single.substr(0,single.find("CSS (TIANHE)")))==1);
+    auto only=catalog.predict({L"Sydney",-33.8688,151.2093},t);
+    CHECK(followStation(only,t+15).station->id==25544 && followStation(sky,t+15).station->id==48274);
+    auto night=starChart(tokyo,day+15*3600);
+    CHECK(night.sky && night.sky->sunAltitude<-60 && night.sky->stars.size()>90);
+    CHECK(night.headline==L"NIGHT" && night.points.size()>=4);
+    bool sirius=false,orion=false;
+    for(auto& star:night.points){
+        CHECK(star.lat>0 && star.lat<=90 && star.lon>=0 && star.lon<360 && star.fields.size()==4);
+        if(star.name==L"Sirius"){
+            sirius=true;
+            CHECK(std::abs(star.lat-36.44)<.2 && std::abs(star.lon-166.12)<.2);
+        }
+    }
+    std::set<wstring> groups;
+    for(auto& figure:night.sky->figures){
+        CHECK(groups.insert(figure.name).second);
+        if(figure.name==L"Orion")orion=true;
+        for(auto& [a,b]:figure.lines)CHECK(std::hypot(a.x,a.y)<=1.001 && std::hypot(b.x,b.y)<=1.001);
+    }
+    CHECK(sirius && orion);
+    auto noon=starChart(tokyo,day+3*3600);
+    CHECK(noon.headline==L"DAY" && noon.sky && noon.sky->sunAltitude>30);
+    CHECK(!noon.points.empty() && noon.points.front().name==L"Sun");
+    for(auto& pt:noon.points)CHECK(pt.name==L"Sun" || pt.name==L"Moon");
+    CHECK(!starChart({},day).sky);
+    Config c;c.setAllReadings(false);
+    c.enabled.set(CrewStations);c.enabled.set(StarChart);
+    Model m;m.layout.grid=Grid{400,2,1};m.layout.focus=CrewStations;m.viewUtc=t;
+    m.layout.sources=m.sample.extraViews={CrewStations,StarChart};
+    m.instruments[CrewStations]=iss;m.instruments[StarChart]=night;
+    Surface screen;CHECK(screen.resize(m.layout.grid));
+    for(unsigned i=0;i<std::size(locales);++i){
+        c.language=Language(i);
+        m.arrange(c);screen.render(m,c);
+        CHECK(m.layout.panels.size()==2 && !screen.regionalMaps[CrewStations].cities.empty());
+        auto& map=screen.regionalMaps[CrewStations];
+        CHECK(map.lat==ground.lat && map.lon==ground.lon && map.range==500);
+    }
+    m.instruments[CrewStations]=followStation(sky,t+1);
+    m.arrange(c);screen.render(m,c);
+    CHECK(screen.regionalMaps[CrewStations].lon>ground.lon);
+    return 0;
+}
 static string recordedFeed(const wchar_t* host,const wstring& path){
     if(!wcscmp(host,L"earthquake.usgs.gov"))
         return R"({"features":[{"geometry":{"coordinates":[-118.24,34.05,7.5]},"properties":{"mag":4.9,"time":1797433951000,"type":"earthquake","place":"Test"}},{"geometry":{"coordinates":[140,35,2]},"properties":{"mag":2.1,"time":1797433500000,"type":"earthquake"}},{"properties":{"time":0,"mag":7}}]})";
@@ -13,6 +83,7 @@ static string recordedFeed(const wchar_t* host,const wstring& path){
     return "not json";
 }
 static int testInstruments(){
+    CHECK(testSpaceViews()==0);
     Config c;c.place={L"Los Angeles",34.052,-118.243};
     Tick time=unixBase+1797433951;
     CHECK(!c.tones && c.priority && !c.on(Spectrum) && !c.on(Latency) && !c.on(Aprs) && !c.on(TopApps));
@@ -32,7 +103,7 @@ static int testInstruments(){
         {Rx,Tx,Adapter},
         {Aircraft,Marine},
         {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
-        {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno},
+        {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart},
         {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},
         {TotalQuakes,TotalPlanes,TotalSats,Outages,Cables,PowerGrid,Renewables,Water},
         {Rail,Road,Peaks,Lookouts,Snow,Pressure,Stations,Metar},

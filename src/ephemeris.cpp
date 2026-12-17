@@ -62,6 +62,90 @@ vector<Zone> zones(){
     return result;
 }
 }
+// J2000 sky vertices are shared by the stars and constellation lines.
+// Transform once per minute, independent of the display clock's time zone.
+Instrument starChart(const Place& p,Tick utc){
+    if(!p.valid())return {};
+    struct SkyStar {int ra,dec,mag;const wchar_t* name;};
+    struct SkyEdge {unsigned short a,b;};
+    struct SkyGroup {const wchar_t* name;int begin,end,rank;};
+    #include <sky/catalog.inc>
+    auto time=Astronomy_TimeFromDays((double(utc)-epoch)/86400.);
+    auto observer=Astronomy_MakeObserver(p.lat,p.lon,0);
+    auto rotation=Astronomy_Rotation_EQJ_HOR(&time,observer);
+    if(rotation.status!=ASTRO_SUCCESS)return {};
+    Instrument v;v.kind=Instrument::StarDome;v.stamp=utc;
+    v.sky=std::make_shared<StarView>();
+    auto& sky=*v.sky;
+    auto target=[&](const wchar_t* name,double alt,double az,double mag){
+        if(alt<=0 || !std::isfinite(mag))return;
+        Contact pt;pt.name=name;pt.lat=alt;pt.lon=az;pt.strength=mag;
+        pt.fields={{L"OBJECT",name,L""},{L"ELEVATION",format(L"%.1f",alt),L"°"},
+                   {L"AZIMUTH",format(L"%03d",int(std::round(az))%360),L"°"},
+                   {L"APP. MAG",format(L"%+.1f",mag),L""}};
+        v.points.push_back(std::move(pt));
+    };
+    struct Body {astro_body_t id;const wchar_t* name;};
+    for(auto body:{Body{BODY_SUN,L"Sun"},Body{BODY_MOON,L"Moon"},Body{BODY_MERCURY,L"Mercury"},
+                   Body{BODY_VENUS,L"Venus"},Body{BODY_MARS,L"Mars"},Body{BODY_JUPITER,L"Jupiter"},
+                   Body{BODY_SATURN,L"Saturn"}}){
+        auto eq=Astronomy_Equator(body.id,&time,observer,EQUATOR_OF_DATE,ABERRATION);
+        if(eq.status!=ASTRO_SUCCESS)continue;
+        auto hz=Astronomy_Horizon(&time,observer,eq.ra,eq.dec,REFRACTION_NORMAL);
+        if(body.id==BODY_SUN)sky.sunAltitude=hz.altitude;
+        if(hz.altitude<=0)continue;
+        auto light=Astronomy_Illumination(body.id,time);
+        if(light.status!=ASTRO_SUCCESS)continue;
+        // Daytime maps still show the geometry, but keep washed-out objects
+        // out of the highlighted list. This is a clear-sky approximation.
+        if(body.id!=BODY_SUN && body.id!=BODY_MOON &&
+            (sky.sunAltitude>=0 || (sky.sunAltitude>-6 && light.mag>0)))continue;
+        target(body.name,hz.altitude,hz.azimuth,light.mag);
+    }
+    std::array<StarView::Dot,std::size(catalog)> dots{};
+    std::array<double,std::size(catalog)> altitude{};
+    for(size_t i=0;i<std::size(catalog);++i){
+        auto s=catalog[i];
+        astro_spherical_t pos{ASTRO_SUCCESS,s.dec/1e4,s.ra/1e4,1};
+        auto vec=Astronomy_RotateVector(rotation,Astronomy_VectorFromSphere(pos,time));
+        auto hz=Astronomy_HorizonFromVector(vec,REFRACTION_NORMAL);
+        altitude[i]=hz.status==ASTRO_SUCCESS?hz.lat:-90;
+        if(altitude[i]<=0)continue;
+        double r=1-hz.lat/90,az=hz.lon*deg;
+        dots[i]={float(-r*std::sin(az)),float(-r*std::cos(az)),s.mag/100.f};
+        if(s.mag<=350)sky.stars.push_back(dots[i]);
+        if(*s.name && hz.lat>=5 && sky.sunAltitude<-4 && (sky.sunAltitude<-9 || s.mag<=60))
+            target(s.name,hz.lat,hz.lon,s.mag/100.);
+    }
+    for(auto group:groups){
+        StarView::Figure figure;
+        double total=0;
+        for(int i=group.begin;i<group.end;++i){
+            auto [a,b]=edges[i];
+            if(altitude[a]<=0 || altitude[b]<=0)continue;
+            figure.lines.push_back({dots[a],dots[b]});
+            total+=(altitude[a]+altitude[b])*.5;
+        }
+        if(figure.lines.empty() || figure.lines.size()*2<size_t(group.end-group.begin))continue;
+        figure.name=group.name;
+        figure.score=total/figure.lines.size()+12*(3-group.rank)+
+                     12.*figure.lines.size()/(group.end-group.begin);
+        // Serpens has two separate figures. Show its name only once.
+        auto it=std::find_if(sky.figures.begin(),sky.figures.end(),[&](const auto& f){return f.name==figure.name;});
+        if(it==sky.figures.end())sky.figures.push_back(std::move(figure));
+        else{
+            it->score=std::max(it->score,figure.score);
+            it->lines.insert(it->lines.end(),figure.lines.begin(),figure.lines.end());
+        }
+    }
+    std::stable_sort(sky.figures.begin(),sky.figures.end(),[](auto& a,auto& b){return a.score>b.score;});
+    auto score=[](const Contact& point){return point.strength+std::max(0.,20-point.lat)*.085;};
+    std::stable_sort(v.points.begin(),v.points.end(),[&](auto& a,auto& b){return score(a)<score(b);});
+    if(v.points.size()>7)v.points.resize(7);
+    v.headline=sky.sunAltitude>=0?L"DAY":sky.sunAltitude>-12?L"TWILIGHT":L"NIGHT";
+    return v;
+}
+
 void clocks(Series& all,const Config& c,Tick utc){
     const auto& p=c.place;
     double days=(double(utc)-epoch)/86400;

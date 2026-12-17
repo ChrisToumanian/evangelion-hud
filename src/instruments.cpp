@@ -284,6 +284,18 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             pcTask=std::async(std::launch::async,[this,c,utc,selected]{return reader.read(c,utc,selected);});
         }
     }
+    if(c.on(CrewStations) && (!views.count(CrewStations)||views.at(CrewStations).stamp!=utc)){
+        auto card=followStation(m.satellites.sky,utc);
+        if(card.station){
+            views[CrewStations]=std::move(card);
+            expires[CrewStations]=utc+2;
+            notices[CrewStations]=c.timeLabel(utc)+L"  "+channel(CrewStations).source;
+        }else{
+            views.erase(CrewStations);
+            notices[CrewStations]=c.tr(!m.satellites.sky.computed && !m.satellites.nextAt?
+                                          L"Updating orbits…":L"Orbits unavailable");
+        }
+    }
     if(c.on(EventLog)){
         auto& log=views[EventLog];
         log.kind=Instrument::Table;log.points=events;log.caption=c.zoneLabel();log.legend=L"SESSION";
@@ -325,7 +337,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
         Metric target=Count;int best=-1;
         for(auto& spec:channels){
             Metric feed=spec.feed;
-            if(!c.on(spec.id) || hardware(feed)||feed==Zulu||feed==EventLog||utc<due[feed])continue;
+            if(!c.on(spec.id) || hardware(feed)||feed==Zulu||feed==EventLog||feed==CrewStations||utc<due[feed])continue;
             if(feed==Iss && !m.satellites.sky.computed)continue;
             if((tasks[0].work.valid() && tasks[0].feed==feed)||(tasks[1].work.valid() && tasks[1].feed==feed))continue;
             int rank=spec.id==requested?10:m.layout.shows(spec.id)?8:feed==Moon?7:feed==Quakes||feed==SpaceWx||feed==Alerts?6:!due[feed]?4:1;
@@ -345,6 +357,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
         task.feed=target;task.revision=revision;
         task.work=std::async(std::launch::async,[target,c,utc,path]{
             if(target==Iss)return predictFromDisk(c.place,path,utc);
+            if(target==StarChart)return Series{{StarChart,starChart(c.place,utc)}};
             if(target==Moon){Series out;ephemeris(out,c.place,utc);return out;}
             if(target==Repeater||target==Airfields||target==RadioWx||target==Peaks)return stationViews(target,c,utc);
             return getViews(target,c,utc);

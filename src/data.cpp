@@ -132,6 +132,10 @@ bool loadConfig(const wstring& path, Config& c){
     c.radioBands=integer("radioBands",7,1,7);
     if(obj.get("instruments").is<picojson::object>()){
         const auto& flags=obj.get("instruments");
+        // Preserve older custom selections outside the two relevant presets.
+        if((c.mode!=AllMode && c.mode!=SpaceMode) || (!c.mask && !c.launches && !c.meter && !c.graph && !c.nowPlaying)){
+            c.enabled.reset(CrewStations);c.enabled.reset(StarChart);
+        }
         // Respect a previous Clear all when upgrading from an earlier version.
         if(!c.mask && !c.graph && !c.meter && !c.launches && !c.nowPlaying){
             c.enabled.reset(Dsn);c.enabled.reset(Juno);c.enabled.reset(Wildfires);

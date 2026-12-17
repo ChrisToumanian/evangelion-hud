@@ -18,6 +18,29 @@ const vector<vector<POINT>>& continents();
 struct PassData {Series series;};
 void clocks(Series& cards,const Config& c,Tick utc);
 void ephemeris(Series& cards,const Place& p,Tick utc);
+struct StationView {
+    static constexpr int radius=500;
+    Place center;
+    // Offsets in miles from the sub-satellite point, east and north positive.
+    struct Point {float east,north;};
+    std::array<Point,33> track{};
+    unsigned id=0;
+    double altitudeKm=0,speedKmS=0;
+};
+Instrument followStation(const SatelliteSky& sky,Tick utc);
+struct StarView {
+    // Zenith at (0,0), radius 1 at the horizon. East is left looking up.
+    struct Dot {float x,y,mag;};
+    struct Figure {
+        wstring name;
+        vector<std::pair<Dot,Dot>> lines;
+        double score=0;
+    };
+    vector<Dot> stars;
+    vector<Figure> figures;
+    double sunAltitude=0;
+};
+Instrument starChart(const Place& place,Tick utc);
 Series stationViews(Metric feed,const Config& c,Tick utc);
 void appendDsnHistory(Instrument& current,const Instrument& previous);
 Instrument readDsn(const string& xml,Tick utc);

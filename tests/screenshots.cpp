@@ -1,6 +1,7 @@
 // Render only the HUD's own surfaces. No desktop pixels or user settings are read.
 #include "hud.hpp"
 #include "instruments.hpp"
+#include "crew-orbits.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commctrl.h>
@@ -229,6 +230,34 @@ bool captureWideRow(){
     if(l.grid.stacks.before[0][0]==l.grid.stacks.before[1][0])l.moveStrip();
     return captureHud(m,c,L"docs/row-mixed.png");
 }
+bool captureTracking(){
+    Config c;c.selectMode(SpaceMode);c.columns=2;
+    c.place={L"Tokyo",35.6895,139.6917};
+    OrbitCatalog catalog;
+    if(catalog.load(stationElements)!=2)return false;
+    Model m;
+    m.viewUtc=parseLaunchTime(L"2026-12-16T15:00:00Z");
+    m.layout.grid=Grid{400,2,1};
+    m.satellites.sky=catalog.predict(c.place,m.viewUtc);
+    m.instruments[CrewStations]=followStation(m.satellites.sky,m.viewUtc);
+    m.instruments[StarChart]=starChart(c.place,m.viewUtc);
+    m.layout.focus=CrewStations;
+    m.layout.sources=m.sample.extraViews={CrewStations,StarChart};
+    m.arrange(c);
+    if(!captureHud(m,c,L"docs/stations-and-stars.png"))return false;
+    c.columns=1;
+    for(auto id:{CrewStations,StarChart}){
+        Model single;
+        single.layout.grid=Grid{400,1,1};
+        single.layout.focus=id;
+        single.viewUtc=m.viewUtc;
+        single.instruments.emplace(id,m.instruments.at(id));
+        single.sample.extraViews={id};
+        single.arrange(c);
+        if(!captureHud(single,c,id==CrewStations?L"docs/space-stations.png":L"docs/star-chart.png"))return false;
+    }
+    return true;
+}
 bool captureCompactSky(){
     Config c;
     c.place={L"Tokyo",35.6895,139.6917};
@@ -331,6 +360,7 @@ int render(){
     ok&=capture(s,L"docs/marine-settings.png");
     ok&=captureMarine();
     ok&=captureCompactSky();
+    ok&=captureTracking();
     ok&=captureWideRow();
     ok&=captureEnvironment();
     config.hideStarlink=false;

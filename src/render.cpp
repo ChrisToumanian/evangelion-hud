@@ -207,8 +207,8 @@ struct Painter {
             label(rain,144,y,35,12.3f,ice,true,mono);
         }
     }
-    bool backdrop(MapLayer& map,int miles,bool satellite){
-        if(!map.prepare(config.place,miles,surface.size,satellite))return false;
+    bool backdrop(MapLayer& map,int miles,bool satellite,const Place* center=nullptr){
+        if(!map.prepare(center?*center:config.place,miles,surface.size,satellite))return false;
         Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
                      reinterpret_cast<BYTE*>(map.pixels.data()));
         g.DrawImage(&patch,RectF(8,satellite?31.f:30.f,172,satellite?94.f:108.f));

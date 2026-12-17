@@ -400,6 +400,129 @@
             label(config.place.name,111,147,68,11.5f,ice,true,L"Segoe UI",true);
         }
     }
+    void stationPanel(const Instrument& v){
+        if(!v.station)return;
+        const auto& orbit=*v.station;
+        auto& layer=surface.regionalMaps[CrewStations];
+        constexpr float cx=94,cy=78,r=43;
+        const int mid=int(orbit.track.size()/2);
+        const auto* mono=L"Consolas";
+        auto point=[&](int i){
+            const auto& pt=orbit.track[mid+i];
+            return PointF(cx+r*pt.east/orbit.radius,cy-r*pt.north/orbit.radius);
+        };
+        auto saved=g.Save();
+        g.SetClip(RectF(8,31,172,94),CombineModeIntersect);
+        // A separate north-up map follows the station, regardless of the
+        // observer's location or the satellite grid's sky/map switch.
+        bool mapped=backdrop(layer,orbit.radius,true,&orbit.center);
+        for(int i=-3;i<=3;++i){
+            float d=r*i/2;
+            auto guide=faded(ice,i?36:86);
+            stroke(cx+d,31,cx+d,125,guide,.65f);
+            if(std::abs(i)<=2)stroke(8,cy+d,180,cy+d,guide,.65f);
+        }
+        ring(cx,cy,r,faded(ice,110),.75f);
+        PointF markers[]{point(-6),point(-3),point(3),point(6)};
+        if(mapped)cityLabels(layer,true,markers,std::size(markers));
+        for(int i=-mid;i<mid;++i){
+            auto a=point(i),b=point(i+1);
+            if(i<0){
+                stroke(a.X,a.Y,a.X+.54f*(b.X-a.X),a.Y+.54f*(b.Y-a.Y),ice,1.1f);
+            }else{
+                stroke(a.X,a.Y,b.X,b.Y,faded(line,215),1.35f);
+                if(i==4 || i==9){
+                    float x=b.X-a.X,y=b.Y-a.Y,k=4/std::max(1.f,std::hypot(x,y));
+                    x*=k;y*=k;
+                    polygon({{b.X+x*.45f,b.Y+y*.45f},{b.X-x-y*.72f,b.Y-y+x*.72f},
+                             {b.X-x+y*.72f,b.Y-y-x*.72f}},hot);
+                }
+            }
+        }
+        // Solar arrays flank the fixed station marker. Course is indicated by
+        // the track arrows, not by an estimate of the spacecraft's attitude.
+        SolidBrush ink(Color(235,9,19,28));g.FillEllipse(&ink,cx-12,cy-12,24.f,24.f);
+        ring(cx,cy,12,ice,.95f);
+        stroke(cx-9,cy,cx+9,cy,mint,1.6f);
+        for(int x:{-8,-5,3,6})for(int y:{-6,1})box(cx+x,cy+y,2,5,hot);
+        box(cx-1.4f,cy-4,2.8f,8,mint);
+        g.Restore(saved);
+        label(L"N",9,36,12,10,ice,false,mono);
+        stroke(12,45,12,55,ice,.8f);
+        polygon({{9,46},{12,41},{15,46}},ice);
+        label(L"500 MI",131,36,48,10,ice,true,mono);
+        label(format(L"#%u",orbit.id),130,120,49,9.5f,ice,true,mono);
+        if(model.satellites.sky.cached)label(config.tr(L"CACHED"),9,120,51,9.5f,mint,false,mono,true);
+        stroke(9,130,179,130,faded(ice,138),.8f);
+        label(v.caption,10,146,78,14,hot,false,mono,true);
+        label(v.legend,93,146,85,14,hot,true,mono,true);
+        stroke(94,138,94,154,faded(ice,130),.8f);
+    }
+    void skyPanel(const Instrument& v,size_t focus){
+        if(!v.sky)return;
+        const auto& sky=*v.sky;
+        constexpr float cx=61,cy=83,r=46;
+        const auto* mono=L"Consolas";
+        auto elapsed=model.viewUtc>v.stamp?model.viewUtc-v.stamp:0;
+        const bool day=sky.sunAltitude>=0;
+        auto dot=[&](float x,float y,float radius,Color tint){
+            SolidBrush pen(tint);
+            g.FillEllipse(&pen,x-radius,y-radius,2*radius,2*radius);
+        };
+        ring(cx,cy,r,faded(ice,185),.85f);
+        for(int i=1;i<=2;++i)ring(cx,cy,r*i/3,faded(ice,54),.6f);
+        for(int i=0;i<12;++i){
+            float a=i*30*deg,x=std::sin(a),y=std::cos(a);
+            stroke(cx,cy,cx+r*x,cy+r*y,faded(ice,i%3?33:70),.55f);
+            stroke(cx+(r-2)*x,cy+(r-2)*y,cx+r*x,cy+r*y,faded(ice,155),.8f);
+        }
+        for(auto [text,x,y]:{std::tuple{L"N",cx,cy-r-5},std::tuple{L"S",cx,cy+r+5},
+                             std::tuple{L"E",cx-r-5,cy},std::tuple{L"W",cx+r+5,cy}})
+            label(text,x-5,y,10,9,ice,false,mono,true,true);
+        size_t count=std::min<size_t>(12,sky.figures.size());
+        size_t selected=count?(elapsed/5)%count:0;
+        auto drawLines=[&](const StarView::Figure& figure,bool active){
+            auto color=active?hot:faded(ice,day?80:128);
+            for(auto& [a,b]:figure.lines)
+                stroke(cx+a.x*r,cy+a.y*r,cx+b.x*r,cy+b.y*r,color,active?1.2f:.68f);
+        };
+        for(size_t i=0;i<count;++i)if(i!=selected)drawLines(sky.figures[i],false);
+        if(count)drawLines(sky.figures[selected],true);
+        for(auto& s:sky.stars){
+            float radius=std::clamp(1.2f-s.mag*.23f,.42f,1.6f);
+            dot(cx+r*s.x,cy+r*s.y,radius,s.mag<1.6f?hot:faded(ice,day?115:197));
+        }
+        auto marker=[&](const Contact& obj){
+            double angle=obj.lon*deg,d=r*(1-obj.lat/90);
+            return PointF(float(cx-d*std::sin(angle)),float(cy-d*std::cos(angle)));
+        };
+        for(const auto& obj:v.points){
+            auto p=marker(obj);
+            dot(p.X,p.Y,obj.strength<-8?2.7f:1.55f,hot);
+        }
+        label(config.tr(v.headline),118,38,61,11.5f,day?ice:mint,true,mono,true);
+        stroke(121,48,179,48,faded(ice,130),.75f);
+        label(config.tr(L"CONSTELLATIONS"),117,58,63,8.8f,ice,true,L"Bahnschrift",true);
+        for(size_t i=selected/4*4;i<std::min(count,selected/4*4+4);++i){
+            float y=73+17*(i%4);
+            if(i==selected)polygon({{117,y-3},{121,y},{117,y+3}},hot);
+            auto color=i==selected?hot:ice;
+            const auto& name=sky.figures[i].name;
+            auto split=name.find(L' ');
+            if(name.size()>12 && split!=wstring::npos){
+                label(name.substr(0,split),122,y-4,57,8.6f,color,true,L"Bahnschrift",true);
+                label(name.substr(split+1),122,y+4,57,8.6f,color,true,L"Bahnschrift",true);
+            }else label(name,122,y,57,name.size()>11?9.2f:10.6f,color,true,L"Bahnschrift",true);
+        }
+        stroke(9,139,179,139,faded(ice,138),.8f);
+        if(!v.points.empty()){
+            auto& obj=v.points[focus];
+            auto p=marker(obj);
+            ring(p.X,p.Y,4,mint,1);
+            label(config.tr(obj.name),10,151,80,12.6f,hot,false,L"Bahnschrift",true);
+            label(format(L"%03d°  +%.0f°",int(std::round(obj.lon))%360,obj.lat),88,151,90,11.5f,mint,true,mono,true);
+        }else if(count)label(sky.figures[selected].name,9,151,170,11.6f,hot,false,mono,true,true);
+    }
     void instrument(){
         auto found=model.instruments.find(l.focus);if(found==model.instruments.end())return;
         auto& v=found->second;
@@ -407,7 +530,7 @@
         bool fireAlert=l.focus==Wildfires && v.caution(model.viewUtc);
         const auto* mono=L"Consolas";
         bool local=v.aqi>=0 || v.kind==Instrument::Map || v.kind==Instrument::Precipitation ||
-                   v.kind==Instrument::Solar || v.kind==Instrument::Lunar;
+                   v.kind==Instrument::Solar || v.kind==Instrument::Lunar || v.kind==Instrument::StarDome;
         auto title=wstring(config.tr(channel(l.focus).name));
         for(auto& ch:title)ch=towupper(ch);
         float chip=std::clamp(22+title.size()*6.25f,68.f,126.f);
@@ -421,6 +544,7 @@
         label(title,11,16,chip-18,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
         bool caution=fireAlert || (v.warning && !local);
         wstring right=caution?config.tr(L"CAUTION"):local?config.place.name:v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
+        if(v.kind==Instrument::StationTrack)right=v.headline;
         label(right,chip,16,180-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
         auto line1=config.tr(v.caption),line2=config.tr(v.legend);
         if(v.showZone)line2=config.zoneLabel();
@@ -433,6 +557,8 @@
             label(text,9,y,170,height,ink,false,mono,true,true);
         };
         switch(v.kind){
+        case Instrument::StationTrack:stationPanel(v);return;
+        case Instrument::StarDome:skyPanel(v,focus);return;
         case Instrument::Jovian:junoPanel(v);return;
         case Instrument::Planetary:planetPanel(v,focus);return;
         case Instrument::Dish:{

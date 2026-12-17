@@ -502,7 +502,7 @@ struct App {
         const auto utc=utcSeconds();
         sat.select(config.place,config.hideStarlink,config.hideNorad);
         if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
-        const bool passData=active.on(Iss)||active.on(HamPass)||active.on(TrainsSky)||active.on(TotalSats);
+        const bool passData=active.on(Iss)||active.on(HamPass)||active.on(TrainsSky)||active.on(TotalSats)||active.on(CrewStations);
         if(active.on(Satellites)||passData){
             const bool showing=!hidden && model.layout.shows(Satellites);
             const bool catalogDue=passData && !hidden && (!sat.sky.computed || utc>=sat.sky.computed+1800);
@@ -611,7 +611,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.6.0\n";
+            wstring credits=L"Evangelion HUD   /   1.7.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
@@ -622,6 +622,7 @@ struct App {
             credits+=L"CelesTrak  ·  celestrak.org  ·  SGP4  ·  github.com/aholinch/sgp4\n";
             credits+=config.tr(L"Public IP");credits+=L"  ·  ipify.org\n";
             credits+=L"Astronomy Engine  ·  Don Cross  ·  github.com/cosinekitty/astronomy\n";
+            credits+=L"Sky catalog  ·  D3-Celestial  ·  © 2015 Olaf Frohn  ·  BSD-3-Clause\n";
             credits+=L"HearHam  ·  OurAirports  ·  GeoNames CC BY 4.0  ·  Natural Earth\n";
             credits+=L"NOAA  ·  NASA  ·  USGS  ·  NIFC WFIGS  ·  RainViewer  ·  CAMS / Open-Meteo\n";
             credits+=L"TeleGeography  ·  submarinecablemap.com  ·  IODA  ·  CAISO\n";
