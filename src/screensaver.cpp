@@ -1,0 +1,426 @@
+#include "screensaver.hpp"
+#include "instruments.hpp"
+#include <objidl.h>
+#include <gdiplus.h>
+#include <cmath>
+
+namespace hud {
+using namespace Gdiplus;
+namespace {
+// Keep 3440 × 1440 and 4K at native resolution. Bound the work for larger
+// displays and apply the same budget to the source atlas and final image.
+constexpr int maxFramePixels=3840*2160;
+
+// The screen is one gently concave wall. Each reading is a crop of the
+// normal HUD render, so it shares telemetry, localization and map caches.
+struct Tile {int x,y,w,h;};
+struct Row {
+    vector<Tile> tiles;
+    int width=0,height=0;
+    void add(Tile t){tiles.push_back(t);width+=t.w;height=std::max(height,t.h);}
+};
+
+// Balance the rows by physical width. A map without its sidebar is narrower.
+vector<Row> split(const vector<Tile>& tiles,int count){
+    vector<Row> rows(count);
+    int left=0;
+    for(auto& t:tiles)left+=t.w;
+    size_t i=0;
+    for(int j=0;j<count;j++){
+        auto& row=rows[j];
+        double target=double(left)/(count-j);
+        while(i<tiles.size() && tiles.size()-i>size_t(count-1-j)){
+            if(!row.tiles.empty() && j+1<count && row.width+.5*tiles[i].w>target)break;
+            row.add(tiles[i++]);
+        }
+        left-=row.width;
+    }
+    return rows;
+}
+struct Wall {
+    vector<Row> panels,bars;
+    float scale=0,height=0;
+};
+Wall fit(const Layout& layout,const Grid& grid,int w,int h){
+    vector<Tile> panels,bars;
+    for(size_t i=0;i<layout.panels.size();i++){
+        auto& p=layout.panels[i];
+        if(p.focus==Count)continue;
+        int inset=p.sideCount()?0:55;
+        int top=grid.bodyTop(int(i)/grid.columns);
+        panels.push_back({int(i%grid.columns)*grid.cell+grid.px(inset),grid.px(top),
+                          grid.cell-2*grid.px(inset),grid.px(top+176)-grid.px(top)});
+    }
+    for(size_t i=0;i<layout.strips.size();i++){
+        int col=int(i)%grid.columns,lane=int(i)/grid.columns;
+        int top=grid.px(grid.laneTop(lane,col));
+        bars.push_back({col*grid.cell,top,grid.cell,grid.px(grid.laneBottom(lane,col))-top});
+    }
+    // Choose the packing with the largest uniform, legible scale. Never
+    // create placeholder panels to fill the end of a short row.
+    Wall best;
+    for(int p=panels.empty()?0:1;p<=std::min(12,int(panels.size()));p++){
+        auto bodies=split(panels,p);
+        for(int b=bars.empty()?0:1;b<=int(bars.size());b++){
+            auto strips=split(bars,b);
+            int width=0,height=0;
+            for(auto group:{&bodies,&strips})for(auto& r:*group){
+                width=std::max(width,r.width);height+=r.height;
+            }
+            if(!width || !height)continue;
+            float scale=std::min(w*.942f/width,h*.694f/height);
+            // A single line of numbers needn't become a billboard.
+            scale=std::min(scale,std::min(.89f*w,.995f*h)/grid.cell);
+            if(scale>best.scale)best={bodies,strips,scale,height*scale};
+        }
+    }
+    return best;
+}
+
+// Seven-segment LED strokes with beveled ends. No display font dependency.
+void digit(Graphics& g,int number,float x,float y,float h,Brush& ink){
+    constexpr unsigned masks[]{0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    auto mask=masks[number];
+    const float a=h*.49f,b=h*.5f,t=h*.049f;
+    auto segment=[&](int bit,float x0,float y0,bool vertical){
+        if(!(mask&(1u<<bit)))return;
+        float len=vertical?b:a,gap=t*.32f;
+        PointF v[]={{gap,0},{gap+t,-t},{len-gap-t,-t},{len-gap,0},{len-gap-t,t},{gap+t,t}};
+        for(auto& p:v){
+            if(vertical)std::swap(p.X,p.Y);
+            p.X+=x+x0;p.Y+=y+y0;
+        }
+        g.FillPolygon(&ink,v,6);
+    };
+    segment(0,0,0,false);segment(1,a,0,true);segment(2,a,b,true);
+    segment(3,0,h,false);segment(4,0,b,true);segment(5,0,0,true);segment(6,0,b,false);
+}
+void ledTime(Graphics& g,const wstring& label,const wstring& value,float cx,float cy,float size,bool center){
+    SolidBrush ink(center?Color(255,52,43):Color(244,41,34));
+    float length=0;
+    for(auto ch:value)length+=ch==L':'?.30f:.72f;
+    float x=cx-(length-.23f)*size*.5f;
+    for(auto ch:value){
+        if(ch==L':'){
+            for(float pos:{.3f,.7f})g.FillEllipse(&ink,x+.012f*size,cy+(pos-.56f)*size,.116f*size,.116f*size);
+            x+=.30f*size;
+        }else if(ch>=L'0' && ch<=L'9'){
+            digit(g,ch-L'0',x,cy-size*.5f,size,ink);x+=.72f*size;
+        }
+    }
+    float em=size*(center?.32f:.43f);
+    Font font(L"Bahnschrift",em,FontStyleRegular,UnitPixel);
+    SolidBrush letters(Color(255,111,95));
+    StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
+    float step=em*.79f;
+    for(size_t i=0;i<label.size();++i)
+        g.DrawString(&label[i],1,&font,PointF(cx+(float(i)-(label.size()-1)*.5f)*step,cy-size*.99f),&fmt,&letters);
+}
+void clockRow(Graphics& g,int w,int h,Tick utc,bool empty){
+    // Use the same Windows time-zone rules as the World clocks reader,
+    // including DST. This also works with every reading switched off.
+    Series cards;Config universal;universal.useUtc=true;
+    clocks(cards,universal,utc);
+    auto& cities=cards.at(WorldTime).points;
+    auto time=universal.displayTime(utc);
+    auto zulu=format(L"%02d:%02d:%02d",time.wHour,time.wMinute,time.wSecond);
+    int pairs=w>=1350 && w>h?3:w>=820?2:1;
+    if(w<510)pairs=0;
+    float spacing=w*.91f/(2*pairs+1);
+    float size=std::min(h*(empty?.061f:.034f),spacing*.182f);
+    float y=h*(empty?.5f:.104f);
+    ledTime(g,L"UTC",zulu,w*.5f,y,size*1.26f,true);
+    const wchar_t* west[]={L"São Paulo",L"New York",L"Los Angeles"};
+    const wchar_t* east[]={L"London",L"Tokyo",L"Sydney"};
+    for(int i=0;i<pairs;i++)for(int side:{-1,1}){
+        auto name=side<0?west[i+(pairs<3)]:east[i];
+        auto found=std::find_if(cities.begin(),cities.end(),[&](auto& item){return item.name==name;});
+        if(found==cities.end())continue;
+        wstring title=name;CharUpperBuffW(title.data(),DWORD(title.size()));
+        float cx=w*.5f+side*spacing*(i+1.11f);
+        ledTime(g,title,found->subtitle.substr(0,5),cx,y,size*.83f,false);
+    }
+}
+
+struct WallEdges {float bottom,floor;};
+WallEdges compose(SaverFrame& f,const Model& m,bool shuffle,Tick utc){
+    int w=f.width,h=f.height;
+    auto& source=f.atlas;
+    Bitmap texture(source.grid.width(),source.grid.height(),source.grid.width()*4,PixelFormat32bppPARGB,
+                   reinterpret_cast<BYTE*>(source.pixels));
+    Bitmap wall(w,h,w*4,PixelFormat32bppRGB,reinterpret_cast<BYTE*>(f.flat.data()));
+    Graphics g(&wall);
+    g.SetPageUnit(UnitPixel);g.Clear(Color(0,0,0));
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    auto packed=fit(m.layout,source.grid,w,h);
+    clockRow(g,w,h,utc,packed.height==0);
+    if(!packed.height)return {float(h),float(h)};
+    float top=h*.513f-packed.height/2;
+    // Pull the instruments toward the clocks without moving the reflection.
+    // Sparse walls can use more of the headroom than full ones.
+    float lift=std::round(std::min(.035f*h,.4f*(top-.126f*h)));
+    top-=lift;
+    auto paint=[&](const Row& row){
+        float left=(w-row.width*packed.scale)*.5f;
+        for(auto& t:row.tiles){
+            RectF dest(left,top,t.w*packed.scale,t.h*packed.scale);
+            g.DrawImage(&texture,dest,REAL(t.x),REAL(t.y),REAL(t.w),REAL(t.h),UnitPixel);
+            left+=t.w*packed.scale;
+        }
+        top+=row.height*packed.scale;
+    };
+    // Start a lone band below the clocks. Move it only on a strip shuffle,
+    // never on a clock tick, and keep a row of panels at the foot of the wall.
+    int bars=int(packed.bars.size()),rows=int(packed.panels.size());
+    if(bars!=1 || rows<=1 || !shuffle || f.bandSlot>=rows)f.bandSlot=0;
+    else if(!m.layout.held && f.lastStripAt && f.lastStripAt!=m.layout.stripAt){
+        // The deadline already includes random jitter. Use it as a seed so
+        // rendering never advances the widget's own shuffle sequence.
+        std::minstd_rand placement(static_cast<unsigned>(m.layout.stripAt));
+        int step=1+int(placement()%(rows-1));
+        f.bandSlot=(f.bandSlot+step)%rows;
+    }
+    f.lastStripAt=m.layout.stripAt;
+    // Distribute multiple bands across separate gaps before stacking any.
+    int slots=bars<=rows?rows:rows+1;
+    int next=0;
+    for(int i=0;i<=rows;i++){
+        while(next<bars && (bars==1?f.bandSlot:next*slots/bars)==i)
+            paint(packed.bars[next++]);
+        if(i<rows)paint(packed.panels[i]);
+    }
+    return {top,top+lift+.016f*h};
+}
+
+// Downsample the light field before blurring. The same small texture
+// supplies the diffuse glow and the softer, vertically compressed reflection.
+void bloom(SaverFrame& f){
+    int w=f.width/4,h=f.height/4;
+    auto& a=f.blur;auto& b=f.soft;
+    a.resize(size_t(w)*h);b.resize(a.size());
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+        unsigned r=0,g=0,blue=0;
+        for(int k=0;k<4;k++){
+            auto p=f.flat.data()+(y*4+k)*f.width+x*4;
+            for(int j=0;j<4;j++){auto c=p[j];r+=(c>>16)&255;g+=(c>>8)&255;blue+=c&255;}
+        }
+        a[y*w+x]=(r/16<<16)|(g/16<<8)|blue/16;
+    }
+    auto pass=[](const uint32_t* input,uint32_t* out,int n,int stride){
+        unsigned r=0,g=0,b=0;
+        for(int i=-2;i<n;i++){
+            if(i+2<n){auto c=input[(i+2)*stride];r+=c>>16;g+=(c>>8)&255;b+=c&255;}
+            if(i>=3){auto c=input[(i-3)*stride];r-=c>>16;g-=(c>>8)&255;b-=c&255;}
+            if(i>=0)out[i*stride]=(r/5<<16)|(g/5<<8)|b/5;
+        }
+    };
+    for(int y=0;y<h;y++)pass(&a[y*w],&b[y*w],w,1);
+    for(int x=0;x<w;x++)pass(&b[x],&a[x],h,w);
+}
+// Recover fine strokes softened by scaling the tiles and then bending the
+// wall. Keep the original light field for the glow and floor scattering.
+void sharpen(SaverFrame& f){
+    int w=f.width,h=f.height;
+    // Reuse a row of the bloom scratch buffer. It always holds at least w pixels.
+    auto above=f.soft.data();
+    std::copy_n(f.flat.data(),w,above);
+    for(int y=1;y<h-1;y++){
+        auto row=f.flat.data()+y*w;
+        auto left=row[0];
+        for(int x=1;x<w-1;x++){
+            unsigned core=row[x],up=above[x],prev=left;
+            above[x]=left=core;
+            if(!(core&0xffffff))continue;
+            unsigned out=0;
+            for(int shift:{0,8,16}){
+                auto channel=[shift](unsigned p){return int((p>>shift)&255);};
+                int v=channel(core);
+                int edge=4*v-channel(prev)-channel(row[x+1])-channel(up)-channel(row[x+w]);
+                out|=unsigned(std::clamp(v+edge/6,0,255))<<shift;
+            }
+            row[x]=out;
+        }
+    }
+}
+inline unsigned mix(unsigned a,unsigned b,unsigned t){
+    constexpr unsigned rb=0xff00ff;
+    return ((((a&rb)*(256-t)+(b&rb)*t)>>8)&rb) |
+           ((((a&0xff00)*(256-t)+(b&0xff00)*t)>>8)&0xff00);
+}
+inline unsigned sample(const uint32_t* data,int stride,int x,int y){
+    const auto p=data+(y>>8)*stride+(x>>8);
+    return mix(mix(p[0],p[1],x&255),mix(p[stride],p[stride+1],x&255),y&255);
+}
+void project(SaverFrame& f,int brightness,WallEdges edges){
+    int w=f.width,h=f.height;
+    // Inverse projection of a shallow arc, tangent to the center display.
+    // Precompute the angle, elevation scale and horizon once per column.
+    struct Column {int x,dy,y;};
+    vector<Column> columns(w);
+    for(int x=0;x<w;x++){
+        double u=2.*(x+.5)/w-1;
+        auto& c=columns[x];
+        c.x=std::clamp(int((.5+.5*u*(1+.045*(1-u*u)))*w*256-128),0,(w-1)*256-1);
+        c.dy=int(65536/(1+.105*u*u));
+        c.y=int((65536-c.dy)*h*.49);
+    }
+    // The gap is in wall space so it follows the curvature at both edges.
+    const int bottom=int(edges.bottom*256);
+    const int floorY=int(edges.floor*256);
+    const unsigned light=unsigned(std::clamp(brightness,20,100)*2.56+.5);
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+        auto& c=columns[x];
+        int sy=std::min(c.y>>8,(h-1)*256-1);c.y+=c.dy;
+        int sx=c.x;
+        unsigned color=0;
+        if(sy<floorY){
+            unsigned core=sample(f.flat.data(),w,sx,sy);
+            unsigned haze=sample(f.blur.data(),w/4,std::clamp((sx-384)/4,0,(w/4-1)*256-1),
+                                 std::clamp((sy-384)/4,0,(h/4-1)*256-1));
+            for(int shift:{0,8,16}){
+                auto lit=((core>>shift)&255u)*282+((haze>>shift)&255u)*107;
+                color|=(std::min(255u,lit>>8)*light>>8)<<shift;
+            }
+        }else{
+            float depth=(sy-floorY)/(h*256*.135f);
+            if(depth<1){
+                int rx=int((sx-w*128)/(1+.13*depth)+w*128);
+                int ry=bottom-int(h*256*.238f*depth);
+                unsigned diffuse=sample(f.blur.data(),w/4,std::clamp((rx-384)/4,0,(w/4-1)*256-1),(ry-384)/4);
+                unsigned detail=sample(f.flat.data(),w,rx,ry);
+                // Keep the near edge bright and legible. Scatter the light
+                // progressively and ease it into black toward the viewer.
+                auto mirror=mix(detail,diffuse,unsigned(77+145*depth));
+                color=mix(0,mirror,unsigned(light*.76f*(1-depth*depth)*(1-.68f*depth)));
+            }
+        }
+        f.pixels[y*w+x]=color;
+    }
+}
+}
+
+Grid SaverFrame::gridFor(int width,int height){
+    float aspect=float(width)/std::max(height,1);
+    int cols=std::clamp(int(std::round(5*std::sqrt(width/1920.))),2,maxGrid);
+    int rows=std::clamp(int(std::round(cols*.99f/std::max(.2f,aspect))),2,maxGrid);
+    const float boundedWidth=std::min(float(width),std::sqrt(maxFramePixels*aspect));
+    return {std::clamp(int(boundedWidth*1.25f/cols),360,640),cols,rows};
+}
+bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc){
+    if(w<64 || h<64)return false;
+    double scale=std::min(1.,std::sqrt(maxFramePixels/(double(w)*h)));
+    width=int(w*scale)&~3;height=int(h*scale)&~3;
+    if(width<64 || height<64)return false;
+    auto& layout=model.layout;
+    // The saver owns its layout. Remove desktop offsets while extracting the tiles.
+    layout.grid.stacks={};
+    for(auto& p:layout.panels){
+        p.shift=0;p.compact=p.innerLeft=p.innerRight=false;
+    }
+    if(!atlas.resize(layout.grid))return false;
+    atlas.render(model,config,nullptr,false);
+    flat.resize(size_t(width)*height);pixels.resize(flat.size());
+    auto edges=compose(*this,model,config.shuffle,utc);
+    bloom(*this);
+    sharpen(*this);
+    project(*this,config.brightness,edges);
+    return true;
+}
+
+bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden){
+    if(window)return false;
+    MONITORINFO monitor{sizeof(MONITORINFO),{},{},0};
+    if(!GetMonitorInfoW(MonitorFromRect(&work,MONITOR_DEFAULTTOPRIMARY),&monitor))return false;
+    WNDCLASSW wc{};
+    wc.hInstance=GetModuleHandleW(nullptr);
+    wc.lpszClassName=L"NORAD@home.Screensaver";wc.lpfnWndProc=proc;
+    if(!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
+    owner=host;wasHidden=hidden;leaving=false;
+    GetCursorPos(&mouse);
+    int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN);
+    display=monitor.rcMonitor;
+    OffsetRect(&display,-x,-y);
+    window=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW,wc.lpszClassName,L"NORAD@home",
+        WS_POPUP,x,y,GetSystemMetrics(SM_CXVIRTUALSCREEN),GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        nullptr,nullptr,wc.hInstance,this);
+    if(!window)return false;
+    frame=std::make_unique<SaverFrame>();
+    desktop=std::move(model.layout);
+    model.layout=Layout{};
+    model.layout.grid=SaverFrame::gridFor(display.right-display.left,display.bottom-display.top);
+    model.layout.held=desktop.held;
+    model.layout.focus=desktop.focus;
+    ShowWindow(window,SW_SHOW);
+    SetForegroundWindow(window);SetCursor(nullptr);
+    InvalidateRect(window,nullptr,FALSE);
+    return true;
+}
+void ScreenSaver::close(Model& model){
+    if(!window)return;
+    leaving=true;
+    DestroyWindow(window);window=nullptr;
+    frame.reset();
+    model.layout=std::move(desktop);
+    SetCursor(LoadCursorW(nullptr,IDC_ARROW));
+}
+void ScreenSaver::update(Model& model,const Config& settings){
+    if(!window || leaving)return;
+    try{
+        if(frame->render(model,settings,display.right-display.left,display.bottom-display.top,utcSeconds())){
+            InvalidateRect(window,&display,FALSE);
+            UpdateWindow(window);
+            return;
+        }
+    }catch(const std::bad_alloc&){}
+    PostMessageW(owner,exitSaverMsg,0,0);
+}
+LRESULT CALLBACK ScreenSaver::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_NCCREATE)SetWindowLongPtrW(w,GWLP_USERDATA,LONG_PTR(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+    auto* s=reinterpret_cast<ScreenSaver*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+    if(!s)return DefWindowProcW(w,msg,wp,lp);
+    switch(msg){
+    case WM_SETCURSOR:SetCursor(nullptr);return TRUE;
+    case WM_ERASEBKGND:return 1;
+    case WM_PAINT:{
+        PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);
+        if(s->frame && !s->frame->pixels.empty()){
+            auto& f=*s->frame;auto& r=s->display;
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=f.width;
+            bi.bmiHeader.biHeight=-f.height;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
+            if(f.width==r.right-r.left && f.height==r.bottom-r.top){
+                SetDIBitsToDevice(dc,r.left,r.top,f.width,f.height,0,0,0,f.height,
+                                  f.pixels.data(),&bi,DIB_RGB_COLORS);
+            }else{
+                SetStretchBltMode(dc,HALFTONE);
+                SetBrushOrgEx(dc,0,0,nullptr);
+                StretchDIBits(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,0,0,f.width,f.height,
+                              f.pixels.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
+            }
+            ExcludeClipRect(dc,r.left,r.top,r.right,r.bottom);
+        }
+        FillRect(dc,&ps.rcPaint,HBRUSH(GetStockObject(BLACK_BRUSH)));
+        EndPaint(w,&ps);return 0;
+    }
+    case WM_MOUSEMOVE:{
+        // Opening a popup produces a synthetic mouse move at the menu position.
+        POINT p{SHORT(LOWORD(lp)),SHORT(HIWORD(lp))};ClientToScreen(w,&p);
+        if(p.x==s->mouse.x && p.y==s->mouse.y)return 0;
+        break;
+    }
+    case WM_ACTIVATE:
+        // Let Windows assign keyboard focus so Esc works immediately.
+        if(LOWORD(wp)!=WA_INACTIVE)return DefWindowProcW(w,msg,wp,lp);
+        break;
+    case WM_KEYDOWN:case WM_SYSKEYDOWN:case WM_CLOSE:case WM_MOUSEWHEEL:case WM_MOUSEHWHEEL:
+    case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:case WM_XBUTTONDOWN:
+    case WM_DISPLAYCHANGE:break;
+    default:return DefWindowProcW(w,msg,wp,lp);
+    }
+    if(!s->leaving){s->leaving=true;PostMessageW(s->owner,exitSaverMsg,0,0);}
+    return 0;
+}
+} // namespace hud

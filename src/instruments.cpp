@@ -24,7 +24,58 @@ bool inMode(Mode mode,Metric id){
     default:return false;
     }
 }
+const wchar_t* readingName(Metric id){
+    if(id<Count)return names[id];
+    if(extra(id))return channel(id).name;
+    switch(id){
+        case LaunchBar:return L"Rocket launches";
+        case MusicBar:return L"Now playing";
+        case GraphBar:return L"History graph";
+        case MeterBar:return L"Segment meter";
+        default:return L"";
+    }
+}
+bool Config::readingOn(Metric id) const{
+    switch(id){
+        case LaunchBar:return launches;
+        case MusicBar:return nowPlaying;
+        case GraphBar:return graph;
+        case MeterBar:return meter;
+        default:return on(id);
+    }
+}
+void Config::setReading(Metric id,bool value){
+    if(!value)locks.reset(id);
+    switch(id){
+        case LaunchBar:launches=value;break;
+        case MusicBar:nowPlaying=value;break;
+        case GraphBar:graph=value;break;
+        case MeterBar:meter=value;break;
+        default:
+            if(extra(id))enabled.set(id,value);
+            else if(value)mask|=bit(id);
+            else mask&=~bit(id);
+    }
+}
+bool Config::wideReading(Metric id) const{
+    if(id>EndMetric || compactInstrument(id))return true;
+    if(id==Adapter || barGroup(id)==Clock || barGroup(id)==Temperatures)return true;
+    // A labelled drive has a free-space line which neither chart can replace.
+    return id<=Idle && id!=Disk && (graph || (meter &&
+        (id==Cpu || id==Gpu || id==Ram || id==Audio || id==Battery)));
+}
+bool Config::toggleLock(Metric id,int cells,int bars){
+    if(!readingOn(id))return false;
+    if(locks[id]){locks.reset(id);return true;}
+    ReadingSet taken;
+    bool wide=wideReading(id);
+    for(int i=0;i<ReadingEnd;i++)if(locks[i] && wideReading(Metric(i))==wide)
+        taken.set(barGroup(Metric(i)));
+    if(!taken[barGroup(id)] && int(taken.count())>=(wide?bars:cells))return false;
+    locks.set(id);return true;
+}
 void Config::setAllReadings(bool on){
+    locks.reset();
     mask=on?(1u<<Count)-1:0;
     enabled.reset();
     if(on)for(const auto& ch:channels)enabled.set(ch.id);
@@ -100,15 +151,15 @@ const wchar_t* Instrument::airCategory() const{
     if(aqi<=300)return L"VERY UNHEALTHY";
     return L"HAZARDOUS";
 }
-size_t Instrument::pick(Tick utc,int* textPage) const{
-    if(textPage)*textPage=-1;
+size_t Instrument::pick(Tick utc,int* firstLine) const{
+    if(firstLine)*firstLine=-1;
     const size_t count=links.empty()?points.size():links.size();
     if(!count)return 0;
     if(kind!=Map && deadline && utc<=deadline+30)return 0;
     Tick elapsed=utc>=stamp?utc-stamp:0;
     if(!points.empty() && points.front().aprs){
         // One timeline drives the marker, caption, packet text and telemetry.
-        auto duration=[](const Contact& p){return 4+(p.aprs?p.aprs->pages()*p.aprs->pageSeconds():0);};
+        auto duration=[](const Contact& p){return p.aprs?p.aprs->duration():Tick(4);};
         Tick cycle=0;
         for(const auto& p:points)cycle+=duration(p);
         elapsed%=cycle;
@@ -116,7 +167,7 @@ size_t Instrument::pick(Tick utc,int* textPage) const{
             const auto& pt=points[i];
             auto seconds=duration(pt);
             if(elapsed<seconds){
-                if(textPage && elapsed<seconds-4)*textPage=int(elapsed/pt.aprs->pageSeconds());
+                if(firstLine && pt.aprs)*firstLine=pt.aprs->firstLine(elapsed);
                 return i;
             }
             elapsed-=seconds;
@@ -151,7 +202,8 @@ void Instruments::note(wstring title,wstring text,Tick utc,Tick eventAt){
 }
 void Instruments::show(Model& m,Metric id,Tick tick){
     requested=id;requestedUntil=tick+30000;
-    m.layout.focus=id;m.layout.focusAt=requestedUntil;
+    m.layout.reveal(id,tick);
+    if(!compactInstrument(id)){m.layout.focus=id;m.layout.focusAt=requestedUntil;}
 }
 static bool hardware(Metric feed){return feed==Vram||feed==Spectrum||feed==TopApps||feed==Health||feed==Ups||feed==LocalAI||feed==Latency;}
 static bool ready(std::future<Series>& f){
@@ -324,7 +376,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
         auto id=it->first;auto& v=it->second;
         // Modes only change visibility. Retain fresh samples across mode changes
         // to avoid polling a provider again when switching back.
-        if((v.offline && id!=requested) || (expires[id] && utc>=expires[id] && !v.offline)){
+        if((v.offline && id!=requested && !c.locks[id]) || (expires[id] && utc>=expires[id] && !v.offline)){
             it=views.erase(it);continue;
         }
         if(v.alertUntil && utc>v.alertUntil)v.warning=false;
@@ -386,10 +438,12 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             return getViews(target,c,utc);
         });
     }
-    if(extra(requested) && (!views.count(requested)||views.at(requested).offline)){
-        auto& card=views[requested];
-        card.offline=true;card.headline=notices[requested].empty()?c.tr(L"Updating…"):notices[requested];
-        card.caption=channel(requested).source;card.legend=L"—";
+    for(const auto& spec:channels){
+        auto id=spec.id;
+        if((id!=requested && !c.locks[id]) || !c.on(id) || (views.count(id) && !views.at(id).offline))continue;
+        auto& card=views[id];
+        card.offline=true;card.headline=notices[id].empty()?c.tr(L"Updating…"):notices[id];
+        card.caption=channel(id).source;card.legend=L"—";
     }
     if(s.window && s.readingList){
         for(auto& spec:channels)if(s.reports[spec.id]!=notices[spec.id]){

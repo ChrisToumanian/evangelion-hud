@@ -1,4 +1,5 @@
 #include "instruments.hpp"
+#include "screensaver.hpp"
 #include <objidl.h>
 #include <shlobj.h>
 #include <gdiplus.h>
@@ -10,6 +11,97 @@ using namespace hud;
 #define CHECK(test) do{if(!(test)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#test<<std::endl;return 1;}}while(false)
 
 #include "instruments.inc"
+
+static int testSaver(){
+    // Use only synthetic local values, even on a machine with no display sensors.
+    Config c;c.setAllReadings(false);c.setReading(Weather,true);c.setReading(Moon,true);
+    c.locks.set(Weather);
+    Tick utc=parseLaunchTime(L"2026-12-16T23:59:59Z");
+    Model m;m.viewUtc=utc;
+    m.sample[Weather].digits=L"18";m.sample[Weather].unit=L"°C";m.sample[Weather].title=L"WEATHER";
+    ephemeris(m.instruments,c.place,utc);
+    m.sample.extraViews={Moon};
+    SaverFrame frame;
+    for(auto size:{SIZE{960,540},SIZE{480,800},SIZE{1344,420}}){
+        int w=size.cx,h=size.cy;
+        m.layout.grid=SaverFrame::gridFor(w,h);m.arrange(c);
+        CHECK(m.layout.shows(Weather) && m.layout.shows(Moon));
+        CHECK(frame.render(m,c,w,h,utc) && frame.pixels.size()==size_t(w)*h);
+        auto& image=frame.pixels;
+        CHECK(!image.front() && !image.back());
+        auto red=[](uint32_t px){return (px>>16)>170 && ((px>>8)&255)<90;};
+        CHECK(std::count_if(image.begin(),image.begin()+w*(h/6),red)>35);
+        // Find the bottom of the bright instrument strokes before projection.
+        // Reflections should be visibly separated and dimmer than the wall.
+        int bottom=0;
+        for(int y=h/2;y<h;y++)for(int x=0;x<w;x++)
+            if(((frame.flat[y*w+x]>>16)&255)>175)bottom=y;
+        CHECK(bottom>h/2);
+        unsigned reflected=0;
+        for(int y=bottom+h/75;y<h;y++)for(int x=w/4;x<3*w/4;x++)
+            reflected=std::max(reflected,image[y*w+x]>>16);
+        CHECK(reflected>48 && reflected<165);
+        auto previous=image;
+        CHECK(frame.render(m,c,w,h,utc+1));
+        CHECK(!std::equal(image.begin(),image.begin()+w*(h/6),previous.begin()));
+        CHECK(std::equal(image.begin()+w*(h/4),image.end(),previous.begin()+w*(h/4)));
+    }
+    // A single launch strip starts at the top and moves only on the shuffle
+    // timer. Keep the ultrawide frame at 1:1 for small type and map labels.
+    {
+        Config space;space.selectMode(SpaceMode);space.shuffle=true;
+        Model sky;sky.viewUtc=utc;ephemeris(sky.instruments,space.place,utc);
+        sky.sample.extraViews={Moon,Sun,Daylight,Planets,Meteors};
+        sky.strip={L"demo",L"JAXA",L"Demo flight",L"Japan",L"12:00",L"T-1h",L"GO"};
+        auto& layout=sky.layout;
+        layout.grid=SaverFrame::gridFor(3440,1440);
+        layout.focus=Moon;layout.stripAt=1000;sky.arrange(space);
+        CHECK(layout.strips.size()==1 && layout.strips.front().launch);
+        SaverFrame wall;
+        CHECK(wall.render(sky,space,3440,1440,utc));
+        CHECK(wall.width==3440 && wall.height==1440 && wall.bandSlot==0);
+        // Exercise the timer at small size to avoid multiple large renders.
+        layout.grid=SaverFrame::gridFor(800,800);sky.arrange(space);
+        CHECK(wall.render(sky,space,800,800,utc+1) && wall.bandSlot==0);
+        layout.stripAt+=1000;
+        CHECK(wall.render(sky,space,800,800,utc+2) && wall.bandSlot>0);
+        int previous=wall.bandSlot;
+        layout.held=true;layout.stripAt+=1000;
+        CHECK(wall.render(sky,space,800,800,utc+3) && wall.bandSlot==previous);
+        layout.held=false;space.shuffle=false;
+        CHECK(wall.render(sky,space,800,800,utc+4) && wall.bandSlot==0);
+        CHECK(layout.strips.size()==1 && layout.strips.front().launch);
+    }
+    // A black background and ticking clock remain with all readings disabled.
+    c.setAllReadings(false);
+    m.layout.grid=SaverFrame::gridFor(960,540);m.update(c,{},1000);
+    CHECK(frame.render(m,c,960,540,utc));
+    CHECK(std::any_of(frame.pixels.begin(),frame.pixels.end(),[](auto p){return p!=0;}));
+    CHECK(std::none_of(frame.pixels.begin(),frame.pixels.begin()+960*100,[](auto p){return p!=0;}));
+    CHECK(std::none_of(frame.pixels.end()-960*100,frame.pixels.end(),[](auto p){return p!=0;}));
+
+    // Check the real input procedure with hidden windows. No cursor motion,
+    // foreground changes or screen covering during automated tests.
+    ScreenSaver saver;
+    WNDCLASSW wc{};wc.hInstance=GetModuleHandleW(nullptr);
+    wc.lpfnWndProc=ScreenSaver::proc;wc.lpszClassName=L"NORAD@home.SaverTest";
+    CHECK(RegisterClassW(&wc));
+    saver.owner=CreateWindowExW(0,L"STATIC",nullptr,WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);
+    auto window=CreateWindowExW(0,wc.lpszClassName,nullptr,WS_POPUP,0,0,100,100,nullptr,nullptr,wc.hInstance,&saver);
+    CHECK(window && saver.owner);
+    POINT p{30,20};CHECK(ClientToScreen(window,&p));saver.mouse=p;
+    MSG msg{};
+    SendMessageW(window,WM_MOUSEMOVE,0,MAKELPARAM(30,20));
+    CHECK(!PeekMessageW(&msg,saver.owner,exitSaverMsg,exitSaverMsg,PM_REMOVE));
+    for(UINT event:{WM_MOUSEMOVE,WM_KEYDOWN,WM_LBUTTONDOWN,WM_ACTIVATE,WM_CLOSE}){
+        saver.leaving=false;
+        SendMessageW(window,event,event==WM_KEYDOWN?VK_ESCAPE:0,MAKELPARAM(31,20));
+        CHECK(saver.leaving && PeekMessageW(&msg,saver.owner,exitSaverMsg,exitSaverMsg,PM_REMOVE));
+    }
+    DestroyWindow(window);DestroyWindow(saver.owner);
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    return 0;
+}
 
 static int testHiddenSettings(){
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES|ICC_STANDARD_CLASSES};
@@ -89,7 +181,34 @@ static int testHiddenSettings(){
         dialog.tab=1;dialog.build();
         CHECK(!FindWindowExW(dialog.window,nullptr,L"BUTTON",L"More"));
         CHECK(dialog.readingList && dialog.categoryOffsets.size()==ModeCount-1);
-        auto reading=[&](const wchar_t* label){return FindWindowExW(dialog.readingList,nullptr,L"BUTTON",label);};
+        auto row=[&](const wchar_t* label){return FindWindowExW(dialog.readingList,nullptr,L"BUTTON",label);};
+        auto reading=[&](const wchar_t* label){
+            auto first=row(label);
+            auto toggle=FindWindowExW(dialog.readingList,first,L"BUTTON",label);
+            return toggle?toggle:first;
+        };
+        CHECK(!row(L"Show"));
+        for(auto id:{Antipode,Weather,Audio,Clock,LaunchBar,MusicBar,MeterBar,GraphBar}){
+            const auto* label=readingName(id);
+            auto name=row(label),power=reading(label);
+            CHECK(name && power && name!=power);
+            bool old=config.readingOn(id);
+            config.setReading(id,false);
+            dialog.owner=dialog.window;
+            SendMessageW(name,BM_CLICK,0,0);
+            MSG message{};
+            CHECK(PeekMessageW(&message,dialog.window,previewMsg,previewMsg,PM_REMOVE) && message.wParam==WPARAM(id));
+            CHECK(config.readingOn(id) && !config.locks[id]);
+            dialog.owner=nullptr;
+            SendMessageW(name,BM_CLICK,0,0);
+            CHECK(config.readingOn(id) && config.locks[id]);
+            SendMessageW(name,BM_CLICK,0,0);
+            CHECK(config.readingOn(id) && !config.locks[id]);
+            SendMessageW(name,BM_CLICK,0,0);
+            SendMessageW(power,BM_CLICK,0,0);
+            CHECK(!config.readingOn(id) && !config.locks[id]);
+            config.setReading(id,old);
+        }
         auto mode=FindWindowExW(dialog.window,nullptr,L"COMBOBOX",nullptr);
         CHECK(mode && SendMessageW(mode,CB_GETCOUNT,0,0)==ModeCount);
         const auto saved=config;
@@ -392,11 +511,11 @@ static int testSummary(){
     cfg.mask|=bit(Rx);
     traffic(sample[Rx],200,true);
     model.update(cfg,sample,63000,true,true);
-    CHECK(model.layout.focus==Rx && model.layout.side==vector<Metric>{Rx});
+    CHECK(model.layout.focus==SystemInfo && model.layout.graph==Rx && model.layout.side==vector<Metric>{Rx});
     model.showSystemInfo(64000);
     CHECK(model.layout.focus==SystemInfo);
     cfg.mask=bit(Rx);model.update(cfg,sample,65000);
-    CHECK(model.layout.focus==Rx && model.sample.info.rows.empty());
+    CHECK(model.layout.focus==Count && model.layout.graph==Rx && model.sample.info.rows.empty());
     return 0;
 }
 
@@ -1316,6 +1435,7 @@ static int testStacks(){
     // Test both axes, independent side columns and the clip regions used
     // for delayed updates. Use sample addresses only.
     Config c;c.mask=bit(Cpu)|bit(Ram)|bit(Gpu)|bit(Audio)|bit(Adapter)|bit(Temperatures);
+    c.graph=c.meter=false; // Exercise large fallback readings without equivalent stats bars.
     Sample data;
     for(auto id:{Cpu,Ram,Gpu,Audio}){
         data[id].digits=L"40";data[id].value=40;data[id].percent=true;
@@ -1433,6 +1553,53 @@ static int testStacks(){
     }
     return 0;
 }
+static int testLocks(){
+    Config c;c.setAllReadings(false);
+    c.graph=c.meter=true;
+    c.mask=bit(Audio)|bit(Cpu)|bit(Rx)|bit(Weather)|bit(Ram)|bit(Marine)|bit(Aircraft);
+    Sample s;
+    for(auto id:{Audio,Cpu,Ram,Rx,Weather}){
+        s[id].digits=L"50";s[id].percent=id!=Weather && id!=Rx;
+    }
+    for(auto id:{Antipode,Position,Locator,Connectivity,Vram,Julian,GpsWeek,Sidereal,DiskIO,Latency,GpuWatts,CpuWatts})
+        c.enabled.set(id);
+    CHECK(c.toggleLock(Weather,1,2) && c.toggleLock(Antipode,1,2) && c.toggleLock(Audio,1,2));
+    CHECK(!c.toggleLock(Aircraft,1,2) && !c.toggleLock(Position,1,2));
+    CHECK(!c.wideReading(Weather) && c.wideReading(Audio));
+    auto path=settingsPath(false)+format(L".locks-test-%lu",GetCurrentProcessId());
+    CHECK(saveConfig(path,c));
+    Config restored;CHECK(loadConfig(path,restored) && restored.locks==c.locks);
+    DeleteFileW(path.c_str());
+    for(int cols:{1,2,4}){
+        Model m;auto& l=m.layout;l.grid=Grid{400,cols,1};l.rng.seed(7);
+        for(auto& spec:channels)if(c.on(spec.id))m.instruments[spec.id].headline=L"TEST";
+        for(Tick t=1000;t<200000;t+=1000){
+            m.update(c,s,t,true,t%11000==0);
+            if(t%5000==0)m.shuffleOnce(c);
+            CHECK(l.shows(Weather) && l.shows(Antipode) && l.shows(Audio));
+            CHECK(std::any_of(l.strips.begin(),l.strips.end(),[](auto& b){return b.meter==Audio;}));
+            for(auto& panel:l.panels)CHECK(!c.wideReading(panel.focus));
+            CHECK(!c.wideReading(l.focus));
+        }
+        // Direct previews can briefly occupy a full grid. Locks survive.
+        l.reveal(Position,201000);
+        m.update(c,s,201000);
+        CHECK(l.shows(Position) && c.locks[Antipode]);
+        m.update(c,s,233000);
+        CHECK(l.shows(Audio) && l.shows(Antipode));
+    }
+    c.setReading(Audio,false);CHECK(!c.locks[Audio]);
+    c.selectMode(TimeMode);CHECK(c.locks.none());
+    c.setAllReadings(false);c.enabled.set(Antipode);c.enabled.set(Position);
+    Model m;m.layout.grid=Grid{400,1,1};
+    m.instruments[Antipode].headline=L"12437";
+    m.instruments[Position].headline=L"+35.0";
+    m.update(c,{},1000);
+    Grid g=m.layout.grid;g.pack(m,c);
+    CHECK(g.bodyRows()==0 && g.stripRows()==2 && g.contentBottom()==99);
+    CHECK(m.layout.shows(Antipode) && m.layout.shows(Position));
+    return 0;
+}
 static int testGrid(){
     Config c;
     // Large-to-small, small-to-small and large-to-large gaps must match
@@ -1443,7 +1610,9 @@ static int testGrid(){
         m.layout.focus=SystemInfo;m.sample.info.rows.resize(6);
         m.sample.week.resize(7);
         for(auto id:{Cpu,Ram,Rx,Tx,Disk,Gpu,Processes,Audio,Idle,Weather})m.sample[id].digits=L"1";
-        m.arrange(c);
+        Config fallback=c;fallback.graph=fallback.meter=false;
+        m.arrange(fallback);
+        CHECK(columns==1 || int(m.layout.panels.size())==columns);
         for(int i=0;i<columns;++i){
             Panel p=columns==1?static_cast<const Panel&>(m.layout):m.layout.panels[i];
             p.side={Cpu};
@@ -1484,6 +1653,11 @@ static int testGrid(){
         data[Ram].capacityGiB=32;
         data[Disk].capacityGiB=1024;
         data.info.rows={{L"RATE",L"120 Hz"},{L"THR",L"8"},{L"BLD",L"26000"}};
+        // Keep enough detailed readings to fill the ten-panel shuffle test.
+        for(auto id:{Moon,Sun,Planets,Dsn,StarChart,Juno}){
+            grouped.instruments[id].headline=L"TEST";
+            grouped.instruments[id].add(L"TEST",L"42");
+        }
         grouped.strip.key=L"test";
         auto t=GetTickCount64();
         grouped.update(c,data,t);
@@ -1617,7 +1791,8 @@ static int testGrid(){
                 m.strip={};
                 auto quiet=s;quiet.song={};
                 m.update(c,quiet,99000);
-                CHECK(l.strips.size()==3);
+                // The spare lane can now carry an additional compact PC reading.
+                CHECK(l.strips.size()==4);
                 frame.render(m,c);
                 auto changes=frame.changes(l,after);
                 int bars=0;
@@ -1650,6 +1825,8 @@ int main(int argc,char** argv){
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     CHECK(testHiddenSettings()==0);
+    CHECK(testSaver()==0);
+    std::cout<<"Screensaver clock, sparse layouts, aspect ratios and input dismissal passed."<<std::endl;
     std::cout<<"Settings creation and tab rebuilds stayed hidden until requested."<<std::endl;
     CHECK(testMusic()==0);
     std::cout<<"Now playing, graph and launch rotation, pause fallback and caution priority passed."<<std::endl;
@@ -1945,7 +2122,7 @@ int main(int argc,char** argv){
     m.update(c,input,700000);
     CHECK(m.layout.focus==old.focus && m.layout.side==old.side);
     c.mask=bit(Ram);m.update(c,input,701000);
-    CHECK(m.layout.focus==Ram && m.layout.meter==Ram && m.layout.graph==Ram && m.history[Cpu].empty());
+    CHECK(m.layout.focus==Count && m.layout.meter==Ram && m.layout.graph==Ram && m.history[Cpu].empty());
     c.mask=bit(Clock);m.update(c,input,702000);
     CHECK(m.layout.focus==Count && m.layout.graph==Count && m.layout.meter==Count && m.layout.side.empty());
     c=Config{};
@@ -1963,6 +2140,8 @@ int main(int argc,char** argv){
     CHECK(testCompactLayout()==0);
     std::cout<<"Compact rows, moving strips, music transitions and all four anchors passed."<<std::endl;
     std::cout<<"Independent side swaps, both movement axes and column alignment passed."<<std::endl;
+    CHECK(testLocks()==0);
+    std::cout<<"Reading previews, saved locks, shuffle protection and compact bars passed."<<std::endl;
     CHECK(testGrid()==0);
     {
         Surface frame;

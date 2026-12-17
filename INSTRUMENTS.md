@@ -7,8 +7,10 @@ This guide covers Auto, eleven category modes and 83 additional readings in NORA
 ## Try a reading
 
 1. Right-click the tray icon and open **Settings → Readings**.
-2. Jump to one of the eleven categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
-3. Choose an [operating mode](#operating-modes) to start with a category. Turn on any additional readings you like. **Show** keeps you in your current mode.
+2. Jump to one of the eleven categories on the left or scroll through all the readings on the right. Click a reading’s name to bring it into view. An off reading turns on, unlocked. Clicking an enabled name toggles its orange lock. Use the separate switch to turn it off and remove the lock.
+3. Choose an [operating mode](#operating-modes) to start with a category. Turn on any additional readings you like. Selecting a preset or using **Clear all** clears the locks. Otherwise, locks save with your settings.
+
+Locked readings keep updating and stay visible while the other slots rotate. Each grid has separate limits for large panels and wide bars. Date, uptime and clock share one bar. Use the tray’s **Instruments** menu for a temporary preview without changing locks. An explicit preview can use a fully locked slot for about 30 seconds before the locked reading returns.
 4. Use **Location** to change the city shared by the location-based displays. The HUD uses your PC’s local time in 24-hour format. Enable **General → Use UTC (Zulu)** to switch to UTC. A **Z** suffix marks UTC. Times marked **PT** are Pacific time.
 5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
 
@@ -48,7 +50,7 @@ Refresh times are nominal while the HUD is active. Switching between cached cont
 
 ### Traffic
 
-Open **Settings → Readings → Traffic** and choose **Show** beside either reading. The map centers on the shared location. A numbered marker groups nearby reports. The highlighted report changes every four seconds. Both maps refresh every five minutes and are for situational awareness only. Use official briefings and charts for navigation.
+Open **Settings → Readings → Traffic** and click the name of either reading. The map centers on the shared location. A numbered marker groups nearby reports. The highlighted report changes every four seconds. Both maps refresh every five minutes and are for situational awareness only. Use official briefings and charts for navigation.
 
 **Flight restrictions** uses the [FAA TFR map](https://tfr.faa.gov/) and the [FAA list and map guide](https://tfr.faa.gov/tfr3/AboutTFRWebsite.pdf). The HUD downloads the nationwide map, then looks up the closest notices’ XML schedules by NOTAM number. It reuses unchanged schedules in memory. It starts at 250 miles and widens to fit up to ten distinct notices. Distances approximate the center of the nearest mapped area. Red means active, with time to expiry. The primary color means upcoming, with time until the start. Local and UTC times follow General settings.
 
@@ -138,7 +140,7 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 
 ![Energy settings including rate, Shelly IP and independent switches](docs/energy-settings.png)
 
-Choose **Settings → Readings → Energy**. The buttons on the left jump to a section. The operating mode at the top changes the active switches. Use **Show** to bring a reading into view.
+Choose **Settings → Readings → Energy**. The buttons on the left jump to a section. The operating mode at the top changes the active switches. Click a reading’s name to bring it into view.
 
 | Reading | Data and coverage | Refresh |
 | --- | --- | --- |
@@ -213,7 +215,7 @@ The three static location files need no timestamp. A valid file replaces the mat
 
 **APRS traffic** uses [APRS World’s public map](https://aprs.world/guides/aprs-map-browser) when neither input file below exists. No callsign or API key is needed. The HUD requests the last 15 minutes of positions over HTTPS in a box rounded outward to whole degrees. If fewer than four stations are within 100 miles, it widens the search to 500 miles. It keeps the ten closest distinct stations reported, including weather stations. The map fits the results. Disable the reading to stop requests.
 
-The sidebar shows a station’s full comment or message in its original language. Long entries cycle through numbered pages before telemetry returns. On the tray menu, **APRS packets** lists the stations in the current sample. A checkmark identifies the station highlighted when you opened the menu. Choose a callsign to open a scrollable, read-only window. You can select and copy the text. Press **Esc** to close it.
+The sidebar shows a station’s full comment or message in its original language. Long entries scroll up one line at a time. Up to four station readings stay visible below the comment until the map highlights the next station. Stations without text use the whole sidebar for telemetry. On the tray menu, **APRS packets** lists the stations in the current sample. A checkmark identifies the station highlighted when you opened the menu. Choose a callsign to open a scrollable, read-only window. You can select and copy the text. Press **Esc** to close it.
 
 - **APRS World** provides position comments in the ordinary map response. Opening a station in **APRS packets** sends its callsign to APRS World over HTTPS to request up to ten recent raw packets. They can include newer reports than the displayed position. A beacon comment and a message addressed to another station are different packet contents. Some stations send only telemetry.
 - **Local CSV** accepts optional `message` and `packet` columns. The sidebar uses `description` when `message` is empty. The viewer displays the supplied text without contacting APRS World.

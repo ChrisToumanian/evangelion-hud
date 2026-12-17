@@ -34,6 +34,14 @@
         plot(v.trace,hot);plot(v.second,ice);
     }
     void dataStrip(Metric id){
+        if(!extra(id)){
+            const auto* message=barGroup(id)==Temperatures?L"No compatible sensors":
+                id==LaunchBar?L"NO UPCOMING MATCHES":id==Adapter?L"AWAITING DATA":L"No reports";
+            for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
+            label(config.tr(readingName(id)),l.left()+3,252,125,13,ice,false,L"Bahnschrift",true);
+            label(config.tr(message),145,252,l.right()-148,12,hot,true,L"Bahnschrift",true);
+            return;
+        }
         auto it=model.instruments.find(id);if(it==model.instruments.end())return;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
@@ -44,8 +52,21 @@
         if(!v.points.empty()){
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
+        if(id==Position && !v.offline)value=v.headline;
         label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
-        if(id==PcPower || id==PlugPower){
+        if((id==Antipode || id==Locator) && v.fields.size()>=2){
+            for(int i=0;i<2;++i){
+                const auto& f=v.fields[i];
+                label(config.tr(f.title),133,242+i*19,46,11,ice,false,L"Bahnschrift",true);
+                label(f.text(config),180,242+i*19,l.right()-183,14,hot,true,L"Consolas",true);
+            }
+        }else if(id==Position && !v.offline){
+            label(text,131,242,l.right()-134,12,ice,true,L"Bahnschrift",true);
+            label(v.unit,131,261,l.right()-134,14,hot,true,L"Consolas",true);
+        }else if(id==GpsWeek && !v.fields.empty()){
+            label(config.tr(text)+L"   "+v.legend,131,242,l.right()-134,12,mint,true,L"Bahnschrift",true);
+            label(config.tr(v.fields.front().title)+L"   "+v.fields.front().text(config),131,261,l.right()-134,13,hot,true,L"Consolas",true);
+        }else if(id==PcPower || id==PlugPower){
             label(config.tr(v.caption),131,242,85,12,mint,false,L"Bahnschrift",true);
             label(config.tr(v.legend),131,261,85,12,hot,false,L"Bahnschrift",true);
             graph(v,219,236,l.right()-221,32);

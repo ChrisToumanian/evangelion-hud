@@ -1,5 +1,6 @@
 // Render only the HUD's own surfaces. No desktop pixels or user settings are read.
 #include "hud.hpp"
+#include "screensaver.hpp"
 #include "instruments.hpp"
 #include "crew-orbits.hpp"
 #include <objidl.h>
@@ -220,6 +221,27 @@ bool captureTrafficAndRadio(){
     std::iter_swap(v.points.begin(),it);v.stamp=now;
     return save(Aprs,v,L"docs/aprs-message.png");
 }
+bool captureLockedBars(){
+    Config c;
+    c.setAllReadings(false);c.fahrenheit=false;
+    c.mask=bit(Weather)|bit(Audio)|bit(Cpu)|bit(Ram)|bit(Rx)|bit(Tx);
+    c.meter=c.graph=true;
+    c.enabled.set(Antipode);c.locks.set(Antipode);c.locks.set(Audio);c.locks.set(Weather);
+    Model m;Sample sample;
+    m.layout.grid=Grid{400,1,1};
+    for(auto id:{Audio,Cpu,Ram}){
+        auto& r=sample[id];r.value=id==Cpu?23:id==Ram?45:62;r.unit=r.sideUnit=L"%";r.percent=true;
+        r.digits=r.sideValue=std::to_wstring(int(r.value));
+        r.shortName=id==Audio?L"VOL":id==Cpu?L"CPU":L"RAM";r.sideTitle=r.title=names[id];
+    }
+    traffic(sample[Rx],752000,true);traffic(sample[Tx],54000,false);
+    WeatherData wx;wx.temp=18;wx.low=10;wx.high=20;wx.rain=5;wx.sky=L"CLEAR";wx.fetched=utcSeconds();
+    applyWeather(sample,wx,c,wx.fetched);
+    auto& v=m.instruments[Antipode];v.headline=L"12437";v.unit=L"MI";v.caption=L"ANTIPODE";
+    v.add(L"LAT",L"-35.6762°");v.add(L"LON",L"-40.3497°");
+    m.update(c,sample,5000);
+    return captureHud(m,c,L"docs/locked-bars.png");
+}
 bool captureMarine(){
     // Synthetic reports only. Never save identities from a live harbor feed.
     Config c;
@@ -334,6 +356,77 @@ bool captureTracking(){
     }
     return true;
 }
+// Entirely synthetic screen. No window capture, network or user settings.
+bool captureSaver(){
+    Config c;c.setAllReadings(true);c.fahrenheit=false;c.useUtc=true;
+    c.place={L"Tokyo",35.6895,139.6917};
+    c.mask&=~(bit(Clock)|bit(LocalDate)|bit(Uptime));
+    const int w=1920,h=1080;
+    Model m;auto& l=m.layout;
+    l.grid=SaverFrame::gridFor(w,h);l.rng.seed(47);
+    m.viewUtc=parseLaunchTime(L"2026-12-16T15:14:32Z");
+    ephemeris(m.instruments,c.place,m.viewUtc);
+    OrbitCatalog catalog;
+    if(catalog.load(stationElements)!=2)return false;
+    m.satellites.sky=catalog.predict(c.place,m.viewUtc);
+    m.instruments[CrewStations]=followStation(m.satellites.sky,m.viewUtc);
+    m.instruments[StarChart]=starChart(c.place,m.viewUtc);
+    sampleAircraft(m,c);
+    MarineFeed fleet;fleet.ok=true;
+    fleet.nearest={{1,L"DAWN",5,177,138,14.2,136,218,70},{2,L"KELP",7,112,23,4.1,32,83,52},
+                   {3,L"BLUE HOUR",11,137,44,9,33,65,60},{4,L"ORCHID",13,164,92,6,91,102,70}};
+    m.marine.select(c.place,false);m.marine.accept(std::move(fleet),c.place,GetTickCount64());
+    m.satellites.sky={c.place,{{L"EOS-08",1,298,16,82},{L"SEDNA-2",2,311,96,73},
+        {L"GNOMES-3",3,326,224,79},{L"FLOCK 4H-24",4,337,44,59},
+        {L"ICEYE-X4",5,351,295,70},{L"KUIPER-00134",6,360,168,61}},utcSeconds(),false,true};
+    auto& quakes=m.instruments[Quakes];quakes.kind=Instrument::Map;quakes.range=500;
+    for(int i=0;i<9;i++){
+        Contact p;p.name=format(L"M %.1f",4.6-i*.2);p.subtitle=L"JAPAN";p.strength=4.6-i*.2;
+        p.miles=98+42*i;p.bearing=(53+i*41)%360;p.utc=m.viewUtc-1800-i*230;
+        p.fields={{L"DEPTH",L"28",L"km"},{L"MAGNITUDE",L"4.6",L"M"}};
+        quakes.points.push_back(p);
+    }
+    auto& dish=m.instruments[Dsn];dish.kind=Instrument::Dish;
+    DsnLink link;link.station=L"GOLDSTONE";link.dish=L"DSS 14";link.craft=L"VGR 1";link.band=L"X";
+    link.elevation=42;link.azimuth=127;link.receiving=true;link.rate=160;link.power=-148;
+    dish.links.push_back(link);
+    auto& aq=m.instruments[AirQuality];aq.headline=L"42";aq.unit=L"AQI";aq.caption=L"GOOD";aq.legend=L"TOKYO";
+    aq.add(L"PM 2.5",L"6.5");aq.add(L"PM 10",L"18");aq.add(L"OZONE",L"52");
+    auto& sample=m.sample;
+    WeatherData data;data.temp=17;data.low=11;data.high=21;data.rain=10;data.sky=L"CLEAR";data.fetched=m.viewUtc;
+    applyWeather(sample,data,c,m.viewUtc);
+    for(int i=0;i<7;i++){
+        ForecastDay day;day.date.wYear=2026;day.date.wMonth=12;day.date.wDay=17+i;
+        day.low=8+(i*3)%5;day.high=18-i%4;day.rain=5+i*4;day.code=i%3;
+        sample.week.push_back(day);
+    }
+    for(auto id:{Cpu,Ram,Gpu}){
+        auto& v=sample[id];v.value=id==Cpu?37:id==Ram?42:18;v.unit=v.sideUnit=L"%";v.percent=true;
+        v.digits=v.sideValue=std::to_wstring(int(v.value));
+        v.shortName=id==Cpu?L"CPU":id==Ram?L"RAM":L"GPU";v.sideTitle=v.title=names[id];
+        m.history[id]={23,28,19,42,44,58,45,30,25,33,35,72,64,68,43,27,30,40,38,32,18,17,20,33,55,44,42,48,40,38};
+    }
+    traffic(sample[Rx],2730000,true);traffic(sample[Tx],81600,false);
+    sample.cooling.temps={{L"CPU",54,Sensor::Celsius,Sensor::cpuWarning},{L"GPU",47,Sensor::Celsius,85}};
+    m.strip={L"demo",L"JAXA",L"H3  /  Demo flight",L"Tanegashima",L"DEC 16  16:32",L"T−01:17:28",L"01/03   GO"};
+    for(auto n:m.history[Cpu]){
+        m.history[Rx].push_back(n*51000);m.history[Tx].push_back((84-n)*1700);
+    }
+    auto& zone=m.instruments[Zulu];
+    zone.headline=L"15:14";zone.caption=L"UTC";zone.legend=L"2026-12-16";
+    zone.add(L"JULIAN",L"2461391.13");zone.add(L"GPS WEEK",L"2449");zone.add(L"SIDEREAL",L"06:13");
+    l.meter=Cpu;l.graph=Ram;
+    auto& power=m.instruments[CpuWatts];power.headline=L"38.2";power.unit=L"W";power.trace={21,22,41,56,22,28,39,40,31,23,28,42,37,61,42,19,23,38};
+    l.focus=Aircraft;
+    l.sources={Aircraft,Moon,CrewStations,Weather,Marine,Sun,Quakes,StarChart,AirQuality,Planets,Daylight,Dsn,Satellites,Weekly,Zulu};
+    sample.extraViews={Moon,CrewStations,Sun,Quakes,StarChart,AirQuality,Planets,Daylight,Dsn,CpuWatts,Zulu};
+    m.arrange(c);
+    SaverFrame frame;
+    if(!frame.render(m,c,w,h,m.viewUtc))return false;
+    Gdiplus::Bitmap image(frame.width,frame.height,frame.width*4,PixelFormat32bppRGB,
+                           reinterpret_cast<BYTE*>(frame.pixels.data()));
+    return image.Save(L"docs/screensaver.png",&png,nullptr)==Gdiplus::Ok;
+}
 bool captureCompactSky(){
     Config c;
     c.place={L"Tokyo",35.6895,139.6917};
@@ -408,7 +501,9 @@ int render(){
     if(!s.window)return 1;
     bool ok=capture(s,L"docs/appearance.png");
     s.tab=1;s.build();
+    config.locks.set(Audio);
     ok&=capture(s,L"docs/readings.png");
+    config.locks.reset();
     s.scrollReadings(s.categoryOffsets.at(5));
     ok&=capture(s,L"docs/instrument-settings.png");
     auto original=config;
@@ -438,8 +533,10 @@ int render(){
     ok&=capture(s,L"docs/marine-settings.png");
     ok&=captureMarine();
     ok&=captureTrafficAndRadio();
+    ok&=captureLockedBars();
     ok&=captureCompactSky();
     ok&=captureTracking();
+    ok&=captureSaver();
     ok&=captureEnergy();
     ok&=captureWideRow();
     ok&=captureEnvironment();

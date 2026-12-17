@@ -30,7 +30,9 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, EndMetric };
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, EndMetric,
+    // Non-sensor rows in Readings. Keep outside the sampled metric arrays.
+    LaunchBar, MusicBar, MeterBar, GraphBar, ReadingEnd };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
 // Auto followed by the Readings categories in their display order.
@@ -131,6 +133,20 @@ inline constexpr Channel channels[]{
 static_assert(std::size(channels)==EndMetric-Count-1);
 constexpr const Channel& channel(Metric id){return channels[int(id)-Count-1];}
 using Channels=std::bitset<EndMetric>;
+using ReadingSet=std::bitset<ReadingEnd>;
+constexpr bool compactInstrument(Metric id){
+    switch(id){
+        case Antipode:case Position:case Locator:case Julian:case Sidereal:case GpsWeek:
+        case Vram:case CpuWatts:case GpuWatts:case DiskIO:case Latency:case Connectivity:return true;
+        default:return false;
+    }
+}
+constexpr Metric barGroup(Metric id){
+    if(id==LocalDate || id==Uptime)return Clock;
+    if(id==Fans)return Temperatures;
+    return id;
+}
+const wchar_t* readingName(Metric id);
 Channels defaultChannels();
 bool inMode(Mode mode,Metric id);
 constexpr unsigned defaults = ((1u<<Count)-1) & ~bit(Battery);
@@ -171,6 +187,11 @@ struct Config {
     wstring plugIp;
     unsigned mask=defaults;
     Channels enabled=defaultChannels();
+    ReadingSet locks;
+    bool readingOn(Metric id) const;
+    void setReading(Metric id,bool value);
+    bool wideReading(Metric id) const;
+    bool toggleLock(Metric id,int cells,int bars);
     bool graph=true,meter=true,launches=true,nowPlaying=true,publicIp=true;
     Language language=Language::English;
     bool decorativeJapanese=true;
@@ -513,7 +534,7 @@ struct Instrument {
     }
     void add(wstring key,wstring value,wstring unit=L"");
     void nearby(const Place& p,Contact entry,size_t limit=10,double range=100);
-    size_t pick(Tick utc,int* textPage=nullptr) const;
+    size_t pick(Tick utc,int* firstLine=nullptr) const;
     bool empty() const {return headline.empty() && points.empty() && links.empty() && fields.empty() && frames.empty();}
 };
 using Series=std::map<Metric,Instrument>;
@@ -630,6 +651,9 @@ struct Panel {
 };
 struct Layout : Panel {
     vector<Metric> queue;
+    Metric preview=Count;
+    Tick previewUntil=0;
+    void reveal(Metric id,Tick now){preview=id;previewUntil=now+30000;}
     bool held=false,manuallyPlaced=false;
     Grid grid;
     vector<Panel> panels, strips; // Empty at 1 × 1.
@@ -677,6 +701,8 @@ struct Model {
     Layout layout;
     size_t firstRow=0;
     Tick nextRowAt=0;
+    bool customBars(const Config& c) const;
+    void chooseBars(const Config& c,Channels& used);
     void showSystemInfo(Tick now);
     void showWeekly(Tick now);
     void showAircraft(Tick now);
@@ -735,7 +761,7 @@ struct Surface {
     ~Surface();
     bool resize(Grid next);
     bool resize(int cell){return resize(Grid{cell});}
-    void render(const Model& m,const Config& c,uint32_t* output=nullptr);
+    void render(const Model& m,const Config& c,uint32_t* output=nullptr,bool desktopShadow=true);
     vector<Part> changes(const Layout& layout,const vector<uint32_t>& frame) const;
     void reveal(const Part& part,const vector<uint32_t>& frame);
     void scrollRows(const Layout& layout,const vector<uint32_t>& before,const vector<uint32_t>& after,double progress);
@@ -771,6 +797,7 @@ struct Settings {
     int readingScroll=0,activeCategory=0,wheelDelta=0;
     void scrollReadings(int position);
     void buildReadings(int top,int bottom);
+    bool lockLimit=false;
     std::array<wstring,EndMetric> reports;
     HFONT ui=nullptr, heading=nullptr;
     HBRUSH background=nullptr, input=nullptr;

@@ -10,7 +10,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 **[Download norad-at-home.exe for Windows x64](https://www.zipfx.net/downloads/norad-at-home.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/norad-at-home.html)
 
-[Quick start](#start-here) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Screensaver](#screensaver) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -28,7 +28,11 @@ In **Settings → Readings**, each of the eleven named [operating modes](INSTRUM
 
 The [instrument guide](INSTRUMENTS.md) covers 83 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
-Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu.
+Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Click the name of a disabled reading to enable it and see it immediately. Click an enabled name to lock or unlock the reading. An orange padlock means it stays visible through shuffles. Use the switch on the right to turn a reading off. The tray’s **Instruments** menu still previews readings without changing locks.
+
+**Volume**, **CPU load**, **GPU load**, **Memory** and other simple PC readings use compact displays when a meter or history graph can show them. **Weather** keeps its large view. **Antipode**, **Coordinates**, **Grid locator**, **GPS week**, **Julian date** and **Sidereal time** use wide bars.
+
+![A sample desktop with volume and antipode coordinates flanking the weather panel](docs/locked-bars.png)
 
 **Environment** has separate switches for satellite **Fire hotspots** and **Active fires**. The [active fire map](INSTRUMENTS.md#environment) shows nearby US incidents, acreage, reported containment and update times. **Air quality** adds a color-coded US AQI label. The examples below use simulated reports.
 
@@ -53,7 +57,7 @@ See the [Energy setup and source guide](INSTRUMENTS.md#energy) for supported sen
 
 ### Space stations and star chart
 
-Open **Settings → Readings → Space** and enable **Space stations** or **Star chart**. Use **Show** for an immediate look, or choose the reading from **Instruments → Space** on the tray menu.
+Open **Settings → Readings → Space** and click **Space stations** or **Star chart**. You can also choose the reading from **Instruments → Space** on the tray menu.
 
 ![The ISS above the Pacific Northwest alongside the night sky over Tokyo](docs/stations-and-stars.png)
 
@@ -325,16 +329,16 @@ The green time is the snapshot time on your PC. Positions refresh **every five m
 
 | FAA flight restrictions | Cruise ships | APRS traffic |
 | :---: | :---: | :---: |
-| ![Sample active and upcoming FAA restrictions with a countdown and altitude range](docs/flight-restrictions.png) | ![Simulated cruise ships off Miami with speed, course and length](docs/cruise-ships.png) | ![A test station’s complete APRS comment beside the map](docs/aprs-message.png) |
+| ![Sample active and upcoming FAA restrictions with a countdown and altitude range](docs/flight-restrictions.png) | ![Simulated cruise ships off Miami with speed, course and length](docs/cruise-ships.png) | ![A test station’s scrolling APRS comment with speed, course and report age beside the map](docs/aprs-message.png) |
 
 These previews use simulated reports.
 
-In **Settings → Readings → Traffic**, choose **Show** beside either map. Both check for updates every five minutes. The highlight changes every four seconds. Numbers on the map show how many reports share a marker at that scale.
+In **Settings → Readings → Traffic**, click either map’s name. Both check for updates every five minutes. The highlight changes every four seconds. Numbers on the map show how many reports share a marker at that scale.
 
 - **Flight restrictions** starts at 250 miles and zooms out to show up to ten distinct, time-limited [FAA notices](https://tfr.faa.gov/). Red indicates an active restriction. Your primary color indicates an upcoming one. The countdown shows time until the next start or end. Always check the official NOTAM before flying.
 - **Cruise ships** zooms to the closest ten recent [AISHub](https://www.aishub.net/) reports that match the cruise catalog. Coverage varies. This uses [Open Waters AIS](https://openwaters.io/api/ais/) and [Wikidata](https://www.wikidata.org/wiki/Q39804). See [coverage, filtering and data terms](INSTRUMENTS.md#traffic).
 
-Under **Radio**, **APRS traffic** shows the selected station’s complete comment beside the map. Longer notes continue across numbered pages before the speed, altitude and other readings return. Right-click the tray icon, choose **APRS packets**, then select a callsign to read or copy the available text at your own pace.
+Under **Radio**, **APRS traffic** shows the selected station’s complete comment beside the map. Longer notes scroll one line at a time while speed, altitude and other available readings stay visible below. Right-click the tray icon, choose **APRS packets**, then select a callsign to read or copy the available text at your own pace.
 
 The map can use [APRS World](https://aprs.world/) without a callsign. It expands from 100 to 500 miles when fewer than four stations are nearby. [Local files and APRS-IS](INSTRUMENTS.md#privacy-and-optional-inputs) remain available.
 
@@ -417,11 +421,22 @@ The flight grid sends the shared location’s coordinates to [adsb.lol](https://
 
 The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\norad-at-home.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
 
+## Screensaver
+
+Right-click the NORAD@home tray icon and choose **Screensaver**. Move the mouse, click, or press a key such as **Esc** to return to your desktop. Your widget keeps its original size, position and visibility.
+
+![Sample full-screen view with a red world clock above curved, glowing instruments and a soft floor reflection on black](docs/screensaver.png)
+
+The full-screen view sizes and centers your enabled readings on the widget’s monitor. Other monitors go black. A single wide bar starts above the panels and can move between rows when shuffle is on. The red clock row keeps UTC in the center and fits additional cities across the available width. Windows supplies the time zones, including seasonal clock changes. The screenshot uses simulated readings.
+
+The screensaver shares the widget’s live feeds and update intervals. It starts manually from the tray. It leaves Windows lock, idle and sleep settings unchanged. Anyone looking at the screen can see enabled readings, including addresses or media titles.
+
 ## Tray shortcuts
 
 | Command | Effect |
 | --- | --- |
 | **Settings** | Open General, Readings, Location, Launches, Aircraft, Satellites and Marine |
+| **Screensaver** | Open the full-screen view. Move the mouse or press a key to exit |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Click through** | Change whether lit areas accept clicks |
 | **Behind desktop icons (experimental)** | Ask Explorer to draw desktop icons above the HUD. This enables click-through. Turn this option off if the HUD disappears |

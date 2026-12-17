@@ -7,9 +7,19 @@ static bool contains(const vector<Metric>& v,Metric id) {
     return std::find(v.begin(),v.end(),id)!=v.end();
 }
 bool Layout::shows(Metric id) const {
-    auto has=[&](const Panel& p){return p.focus==id || p.graph==id || p.meter==id || p.auxiliary==id || contains(p.side,id);};
-    return panels.empty()?has(*this):std::any_of(strips.begin(),strips.end(),has) ||
-                                     std::any_of(panels.begin(),panels.end(),has);
+    auto has=[&](const Panel& p){
+        if(id==LaunchBar)return p.launch;
+        if(id==MusicBar)return p.music;
+        if(id==GraphBar)return p.graph!=Count;
+        if(id==MeterBar)return p.meter!=Count;
+        if(p.timeBar && barGroup(id)==Clock)return true;
+        if(p.cooling && barGroup(id)==Temperatures)return true;
+        if(p.network && id==Adapter)return true;
+        return p.focus==id || p.graph==id || p.meter==id || p.auxiliary==id || contains(p.side,id);
+    };
+    if(std::any_of(strips.begin(),strips.end(),has))return true;
+    if(panels.empty())return strips.empty()?has(*this):focus==id || contains(side,id);
+    return std::any_of(panels.begin(),panels.end(),has);
 }
 
 // Only use the current sample, cached feeds and existing 30-sample history.
@@ -90,6 +100,96 @@ void Model::shuffleOnce(const Config& c){
     if(layout.grid.capacity()>1)layout.moveStrip();
 }
 
+// A 1x1 uses the same two independent wide slots as a larger grid when
+// compact readings are present. Keep the launch tracker's native rotation
+// when there are no extra bars and no explicit bar selection.
+bool Model::customBars(const Config& c) const{
+    if(layout.grid.capacity()>1 || (layout.focus==Count && (layout.graph!=Count || layout.meter!=Count)))return true;
+    if(layout.preview!=Count && c.wideReading(layout.preview))return true;
+    if(c.locks.any())for(int i=0;i<ReadingEnd;i++)
+        if(c.locks[i] && c.wideReading(Metric(i)))return true;
+    return std::any_of(sample.extraViews.begin(),sample.extraViews.end(),compactInstrument);
+}
+void Model::chooseBars(const Config& c,Channels& used){
+    auto& bars=layout.strips;
+    const auto& grid=layout.grid;
+    const size_t capacity=grid.columns*grid.lanes();
+    vector<Panel> rotating;
+    ReadingSet claimed;
+    auto offer=[&](Metric id,bool fixed=false){
+        if(id==Count || claimed[barGroup(id)] || !c.readingOn(id))return;
+        Panel bar;
+        switch(barGroup(id)){
+            case LaunchBar:bar.launch=strip.visible();break;
+            case MusicBar:bar.music=sample.song.available();break;
+            case Clock:bar.timeBar=true;break;
+            case Temperatures:bar.cooling=sample.cooling.available();break;
+            case Adapter:bar.network=sample.adapter.available();break;
+            case GraphBar:case MeterBar:{
+                auto selected=id==GraphBar?layout.graph:layout.meter;
+                if(selected==Count || used[selected] || claimed[selected]){
+                    selected=Count;
+                    for(auto candidate:{Cpu,Ram,Gpu,Rx,Tx,Processes,Idle,Audio,Battery,Disk}){
+                        if(used[candidate] || claimed[candidate] || sample[candidate].digits.empty())continue;
+                        if(id==GraphBar?candidate!=Disk:sample[candidate].percent){selected=candidate;break;}
+                    }
+                }
+                if(selected!=Count){
+                    if(id==GraphBar)bar.graph=selected;else bar.meter=selected;
+                    claimed.set(selected);
+                }
+                break;
+            }
+            default:
+                if(used[id])return;
+                if(extra(id)){
+                    if(!instruments.count(id))return;
+                    bar.auxiliary=id;
+                }else if(id<=Idle && !sample[id].digits.empty()){
+                    if(c.meter && sample[id].percent)bar.meter=id;
+                    else if(c.graph && id!=Disk)bar.graph=id;
+                }
+        }
+        // Only requested or pinned readings reserve space while unavailable.
+        if(bar.empty()){
+            if(!fixed)return;
+            bar.auxiliary=id;
+        }
+        claimed.set(barGroup(id));
+        if(fixed){if(bars.size()<capacity)bars.push_back(bar);}
+        else rotating.push_back(bar);
+    };
+    // A direct user request may preview a different reading temporarily.
+    // Shuffle and automatic rotation can only replace unreserved slots.
+    if(c.wideReading(layout.preview))offer(layout.preview,true);
+    if(c.locks.any())for(int i=0;i<ReadingEnd;i++)
+        if(c.locks[i] && c.wideReading(Metric(i)))offer(Metric(i),true);
+    if(strip.urgent && strip.visible())offer(LaunchBar,true);
+    offer(LaunchBar);offer(MusicBar);
+    offer(c.on(Temperatures)?Temperatures:Fans);
+    offer(c.on(LocalDate)?LocalDate:c.on(Clock)?Clock:Uptime);
+    offer(Adapter);
+    if(grid.capacity()==1 || bars.size()+rotating.size()<capacity ||
+        std::any_of(sample.extraViews.begin(),sample.extraViews.end(),compactInstrument)){
+        if(layout.preferGraph){offer(GraphBar);offer(MeterBar);}
+        else{offer(MeterBar);offer(GraphBar);}
+    }
+    for(auto id:sample.extraViews)if(compactInstrument(id))offer(id);
+    if(extra(auxiliary) && bars.size()+rotating.size()<capacity)offer(auxiliary);
+    // Spare lanes in a wide grid can show other active signals.
+    for(auto id:{Cpu,Ram,Gpu,Rx,Tx,Processes,Idle,Audio,Battery})
+        if(c.wideReading(id) && bars.size()+rotating.size()<capacity)offer(id);
+    const size_t free=capacity-bars.size();
+    layout.overflow=free && rotating.size()>free;
+    for(size_t i=0;i<std::min(free,rotating.size());++i){
+        // Round-robin replacement changes just one unlocked slot per tick.
+        auto step=layout.overflow?layout.overflowStep:0;
+        auto start=(step+free-1-i)/free;
+        bars.push_back(rotating[(i+start*free)%rotating.size()]);
+    }
+    for(auto& bar:bars)for(auto id:{bar.auxiliary,bar.meter,bar.graph})if(id!=Count)used.set(id);
+}
+
 void Model::arrange(const Config& c,Tick now){
     // Keep the column, highlighted marker and name on a single report.
     auto trafficReadings=[&](Panel& p){
@@ -130,8 +230,12 @@ void Model::arrange(const Config& c,Tick now){
                     return;
                 }
                 if(!pt.fields.empty())fields=pt.fields;
-                if(v.kind==Instrument::Map && pt.utc && pt.utc<=viewUtc && fields.size()<4)
-                    fields.push_back({L"AGE",std::to_wstring((viewUtc-pt.utc)/60),L"min"});
+                if(v.kind==Instrument::Map && pt.utc && (pt.utc<=viewUtc || pt.aprs) && fields.size()<4){
+                    // An APRS sender's clock can be slightly ahead. Keep its
+                    // sidebar reserved even if the comment is the only data.
+                    Tick age=viewUtc>pt.utc?viewUtc-pt.utc:0;
+                    fields.push_back({L"AGE",std::to_wstring(age/60),L"min"});
+                }
                 if(pt.utc && pt.utc>viewUtc && v.kind!=Instrument::Map && !v.deadline && fields.size()<4)
                     fields.insert(fields.begin(),{L"T−",remaining(pt.utc,viewUtc),L""});
             }
@@ -173,6 +277,18 @@ void Model::arrange(const Config& c,Tick now){
     cells.clear();bars.clear();
     layout.details.clear();
     if(grid.capacity()<=1){
+        if(layout.preview==Count || c.wideReading(layout.preview))
+            for(int i=0;i<EndMetric;i++)if(c.locks[i] && !c.wideReading(Metric(i)) && c.on(Metric(i)) && (extra(Metric(i)) || layout.focus==Metric(i))){
+                layout.focus=Metric(i);break;
+            }
+        Channels claimed;
+        if(customBars(c)){
+            if(layout.focus!=Count)claimed.set(layout.focus);
+            chooseBars(c,claimed);
+            layout.side.erase(std::remove_if(layout.side.begin(),layout.side.end(),
+                [&](Metric id){return claimed[id];}),layout.side.end());
+            if(layout.bands && bars.size()==2)std::swap(bars[0],bars[1]);
+        }else layout.overflow=false;
         trafficReadings(layout);
         layout.grid.stacks.strips=0;
         layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
@@ -188,7 +304,7 @@ void Model::arrange(const Config& c,Tick now){
         return id==Aircraft || id==Satellites || id==Marine || !sample[id].digits.empty();
     };
     auto promote=[&](Metric id){
-        if(int(cells.size())==grid.capacity() || !available(id))return;
+        if(int(cells.size())==grid.capacity() || c.wideReading(id) || !available(id))return;
         cells.emplace_back().focus=id;
         used.set(id);
     };
@@ -196,12 +312,15 @@ void Model::arrange(const Config& c,Tick now){
     // front of a freshly built list would shift every instrument after it.
     auto& sources=layout.sources;
     if(sources.size()>size_t(grid.capacity()))sources.resize(grid.capacity());
-    if(!sources.empty() && available(layout.focus) && !contains(sources,layout.focus)){
-        auto slot=std::find_if(sources.begin(),sources.end(),[&](Metric id){return !available(id);});
+    auto reserve=[&](Metric target){
+        if(!available(target) || c.wideReading(target) || contains(sources,target))return;
+        if(int(sources.size())<grid.capacity()){sources.push_back(target);return;}
+        auto slot=std::find_if(sources.begin(),sources.end(),[&](Metric id){return !available(id) || c.wideReading(id);});
         if(slot==sources.end()){
             // Prefer a number that can move to a side column. Keep large-only
             // instruments on screen when the grid can accommodate them.
-            auto rank=[](Metric id){
+            auto rank=[&](Metric id){
+                if(c.locks[id])return 3;
                 if(id==Aircraft || id==Satellites || id==Marine || extra(id))return 2;
                 return id==SystemInfo || id==Weather || id==Weekly?1:0;
             };
@@ -210,11 +329,14 @@ void Model::arrange(const Config& c,Tick now){
                 size_t candidate=(layout.cycleSlot+i)%sources.size();
                 if(rank(sources[candidate])<rank(sources[best]))best=candidate;
             }
+            if(c.locks[sources[best]] && layout.preview!=target)return;
             slot=sources.begin()+best;
             layout.cycleSlot=best+1;
         }
-        *slot=layout.focus;
-    }
+        *slot=target;
+    };
+    for(int i=0;i<EndMetric;i++)if(c.locks[i])reserve(Metric(i));
+    reserve(layout.focus);
     for(auto id:sources)promote(id);
     promote(layout.focus);
     for(auto id:{Aircraft,Satellites,Marine,SystemInfo,Weekly,Weather})promote(id);
@@ -229,60 +351,7 @@ void Model::arrange(const Config& c,Tick now){
         layout.order.resize(cells.size());
         std::iota(layout.order.begin(),layout.order.end(),0);
     }
-    // Claim sources only once across all bar positions. A second graph can
-    // show another signal without duplicating any primary or side reading.
-    auto pick=[&](Metric preferred,bool percent){
-        auto eligible=[&](Metric id){return available(id) && (percent?sample[id].percent:id!=Disk);};
-        if(eligible(preferred)){used.set(preferred);return preferred;}
-        for(auto id:compact)if(eligible(id)){used.set(id);return id;}
-        return Count;
-    };
-    auto addBar=[&](bool meter){
-        if(meter?!c.meter:!c.graph)return false;
-        auto source=pick(meter?layout.meter:layout.graph,meter);
-        if(source==Count)return false;
-        auto& bar=bars.emplace_back();
-        if(meter)bar.meter=source;
-        else bar.graph=source;
-        return true;
-    };
-    const bool launch=c.launches && strip.visible();
-    const bool music=c.nowPlaying && sample.song.available();
-    const bool cooling=sample.cooling.available();
-    const bool network=c.on(Adapter) && sample.adapter.available();
-    // Reserve one slot for each available dedicated strip. Use remaining
-    // slots for the meter and graph without extending the grid.
-    int slots=grid.columns*grid.lanes()-int(launch)-int(music)-int(cooling)-int(network)-int(c.timeEnabled());
-    if(slots==1){
-        if(!addBar(!layout.preferGraph))addBar(layout.preferGraph);
-    }else if(slots>=2){
-        addBar(true);
-        addBar(false);
-    }
-    if(launch)bars.emplace_back().launch=true;
-    if(music)bars.emplace_back().music=true;
-    if(cooling)bars.emplace_back().cooling=true;
-    if(c.timeEnabled())bars.emplace_back().timeBar=true;
-    if(network)bars.emplace_back().network=true;
-    // Five dedicated readings can share four slots. Rotate the omitted
-    // reading on the strip timer and always keep an urgent launch visible.
-    layout.overflow=slots<0;
-    if(layout.overflow){
-        auto first=bars.begin()+(launch && strip.urgent?1:0);
-        // Advance the queue, then restore the positions of the readings
-        // that stayed visible. Only the newly available slot changes.
-        std::rotate(first,first+layout.overflowStep%(bars.end()-first),bars.end());
-        bars.pop_back();
-        std::rotate(first,bars.end()-layout.overflowStep%(bars.end()-first),bars.end());
-    }
-    if(extra(auxiliary) && available(auxiliary) && int(bars.size())<grid.columns*grid.lanes()){
-        bars.emplace_back().auxiliary=auxiliary;
-        used.set(auxiliary);
-    }
-    while(grid.rows>1 && int(bars.size())<grid.columns){
-        bool preferMeter=(bars.size()%2)==0;
-        if(!addBar(preferMeter) && !addBar(!preferMeter))break;
-    }
+    chooseBars(c,used);
     if(layout.stripOrder.size()!=bars.size() || !keepPlacement){
         layout.stripOrder.resize(bars.size());
         std::iota(layout.stripOrder.begin(),layout.stripOrder.end(),0);
@@ -424,7 +493,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     if(c.on(Weekly)&&!sample.week.empty())pool.push_back(Weekly);
     for(Metric id:{Cpu,Ram,Disk,Rx,Tx,Gpu,Battery,Processes,Audio,Idle,Weather}){
         if(!c.on(id)||sample[id].digits.empty()) continue;
-        pool.push_back(id);
+        if(!c.wideReading(id))pool.push_back(id);
         if(sample[id].percent) percent.push_back(id);
         if(id!=Weather) {
             small.push_back(id);
@@ -434,7 +503,10 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     if(c.on(Aircraft))pool.push_back(Aircraft);
     if(c.on(Satellites))pool.push_back(Satellites);
     if(c.on(Marine))pool.push_back(Marine);
-    for(auto id:sample.extraViews)if(c.on(id))pool.push_back(id);
+    for(auto id:sample.extraViews)if(c.on(id) && !compactInstrument(id))pool.push_back(id);
+    if(now>=previewUntil || !c.readingOn(preview))preview=Count;
+    if(contains(pool,preview)){focus=preview;focusAt=previewUntil;}
+    else if(grid.capacity()==1)for(auto id:pool)if(c.locks[id]){focus=id;break;}
     if(!c.graph) live.clear();
     if(!c.meter) percent.clear();
     if(!contains(pool,focus)) {
@@ -473,7 +545,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         }
         std::swap(slots[a],slots[b]);
     };
-    if(next || now>=focusAt) {
+    if((next || now>=focusAt) && (expanded || focus==Count || !c.locks[focus])) {
         focusAt=now+delay(5+random(3));
         if(expanded && !sources.empty()){
             pool.erase(std::remove_if(pool.begin(),pool.end(),[&](Metric id){return contains(sources,id);}),pool.end());
@@ -491,9 +563,9 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
         focus=queue.back();queue.pop_back();
         return changed();
     }
-    if(expanded && (c.shuffle || overflow) && now>=stripAt){
+    if((expanded || !strips.empty()) && (c.shuffle || overflow) && now>=stripAt){
         stripAt=now+delay(4+random(3));
-        if(overflow){++overflowStep;return changed();}
+        if(overflow){++overflowStep;stripAt=now+Tick(c.switchSeconds)*1000;return changed();}
         if(stripOrder.size()>1){swapPair(stripOrder);return changed();}
     }
     if(c.shuffle && now>=moveAt){
@@ -668,7 +740,7 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     const bool enabled=sample.info.rows.empty()&&!input.info.rows.empty();
     sample=std::move(input);
     bool moved=layout.update(c,sample,now,next);
-    if(enabled && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites && layout.focus!=Marine && !extra(layout.focus)){
+    if(enabled && layout.preview==Count && !c.locks.any() && !layout.held && !next && layout.focus!=SystemInfo && layout.focus!=Aircraft && layout.focus!=Satellites && layout.focus!=Marine && !extra(layout.focus)){
         showSystemInfo(now);
         moved=true;
     }
@@ -676,7 +748,7 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     if(wasMarine)marine.advance(now,false);
     auxiliary=Count;
     vector<Metric> compactViews;
-    for(auto id:sample.extraViews)if((channel(id).group==HardwareGroup || (channel(id).group==EnergyGroup && id!=Plants && id!=GenerationMix)) && id!=layout.focus &&
+    for(auto id:sample.extraViews)if(!compactInstrument(id) && (channel(id).group==HardwareGroup || (channel(id).group==EnergyGroup && id!=Plants && id!=GenerationMix)) && id!=layout.focus &&
         !instruments.at(id).offline)compactViews.push_back(id);
     if(!compactViews.empty() && (layout.grid.capacity()>1 || layout.graph==Count || (now/8000)%2))
         auxiliary=compactViews[(now/16000)%compactViews.size()];
@@ -699,13 +771,15 @@ void Grid::pack(const Model& m,const Config& c){
     const bool single=layout.panels.empty();
     const auto& first=single?static_cast<const Panel&>(layout):layout.panels.front();
     // Keep a row while an enabled gauge is waiting for its first sample.
-    const unsigned gauges=c.mask&~(bit(Clock)|bit(Uptime)|bit(LocalDate)|bit(Temperatures)|bit(Fans)|bit(Adapter));
-    bool waiting=gauges || ((c.on(Temperatures)||c.on(Fans)) && !m.sample.cooling.available()) ||
-                 (c.on(Adapter) && !m.sample.adapter.available());
+    unsigned gauges=0;
+    for(int i=0;i<Count;i++)if(!c.wideReading(Metric(i)))gauges|=c.mask&bit(Metric(i));
+    bool waiting=gauges || (layout.strips.empty() &&
+        (((c.on(Temperatures)||c.on(Fans)) && !m.sample.cooling.available()) ||
+         (c.on(Adapter) && !m.sample.adapter.available())));
     usedRows=first.focus==Count && !waiting?0:single?1:std::min(rows,(int(layout.panels.size())+columns-1)/columns);
     lowerOnly=false;
     stacks.strips=0;
-    if(single){
+    if(single && layout.strips.empty()){
         bool meter=layout.meter!=Count;
         bool strip=m.strip.visible() || (m.showSong && m.sample.song.available()) ||
                    (m.showCooling && m.sample.cooling.available()) || (m.showNetwork && m.sample.adapter.available()) ||

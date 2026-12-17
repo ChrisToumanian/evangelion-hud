@@ -1,5 +1,6 @@
 #include "instruments.hpp"
 #include "desktop.hpp"
+#include "screensaver.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <shellapi.h>
@@ -15,7 +16,7 @@ namespace hud {
 constexpr wchar_t hostName[]=L"norad-at-home.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,StartSaver,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -86,6 +87,7 @@ struct App {
     wstring packetHeader,wantedCall,loadingCall;
     Worker worker;
     Surface screen;
+    ScreenSaver saver;
     // Keep per-city deadlines when a user switches back and forth. Only the
     // selected city's last response and attempt time are persisted.
     std::map<std::pair<double,double>,WeatherCache> forecasts;
@@ -176,7 +178,7 @@ struct App {
         SetWindowLongPtrW(hud,GWLP_USERDATA,LONG_PTR(this));
     }
     void place(){
-        if(placing)return;
+        if(placing || saver.window)return;
         placing=true;
         cancelReveal();
         syncWindow();
@@ -215,7 +217,7 @@ struct App {
         placing=false;
     }
     void present(){
-        if(hidden||!hud||!screen.dc)return;
+        if(hidden||saver.window||!hud||!screen.dc)return;
         POINT start{};
         SIZE size{screen.grid.width(),screen.grid.visibleHeight()};
         // Crop the reusable backing bitmap, keeping the chosen screen edge fixed.
@@ -338,6 +340,7 @@ struct App {
         KillTimer(host,Fade);transition=0;
         scrolling=scroll;
         cancelReveal();
+        if(saver.window){saver.update(model,config.active());return;}
         if(hidden||!screen.pixels)return;
         const auto active=config.active();
         Grid next=screen.grid;
@@ -388,10 +391,13 @@ struct App {
         adapter.publicIp=publicAddress.address;
     }
     void preview(Metric id){
-        if(!extra(id)||!config.on(id))return;
+        if(!config.readingOn(id))return;
         if(hidden)showHud();
-        board.show(model,id,GetTickCount64());
+        auto now=GetTickCount64();
+        if(extra(id))board.show(model,id,now);
+        else model.layout.reveal(id,now);
         update();
+        if(id==Aircraft || id==Marine || id==Satellites)web();
     }
     void update(bool record=false,bool next=false){
         if(hidden&&!settings.window)return;
@@ -416,7 +422,7 @@ struct App {
         bool move=model.update(active,std::move(current),now,record,next);
         bool roll=wasInfo && model.layout.shows(SystemInfo) && oldRow!=model.firstRow;
         // Extra cells have space for launch, music and history simultaneously.
-        const bool expanded=model.layout.grid.capacity()>1;
+        const bool expanded=model.layout.grid.capacity()>1 || model.customBars(active);
         auto strip=tracker.display(active,now,utcSeconds(),!expanded && model.layout.graph!=Count,
                                    model.layout.held,!expanded && model.sample.song.available(),
                                    !expanded && model.sample.cooling.available(),
@@ -548,7 +554,7 @@ struct App {
         dirty=true;SetTimer(host,SaveSoon,400,nullptr);
         const auto active=config.active();
         const bool switched=activeMode!=active.mode;
-        if(switched)board.requested=Count;
+        if(switched){board.requested=Count;model.layout.preview=Count;}
         if(switched && active.mode==TrafficMode && active.on(Aircraft))
             model.showAircraft(GetTickCount64());
         else if(active.on(Aircraft) && !(activeMask&bit(Aircraft)))model.showAircraft(GetTickCount64());
@@ -622,10 +628,25 @@ struct App {
         SendDlgItemMessageW(packetWindow,101,EM_SETSEL,0,0);
         pollPackets();
     }
+    void startSaver(){
+        if(!saver.open(host,workArea,model,hidden))return;
+        KillTimer(host,Marquee);
+        hidden=false;update();
+        if(saver.wasHidden && config.anyReading())worker.request(config.active(),displayId);
+    }
+    void endSaver(){
+        if(!saver.window)return;
+        saver.close(model);
+        hidden=saver.wasHidden;
+        model.layout.settle(GetTickCount64());
+        place();
+        if(!hidden)update();
+    }
     void menu(){
         HMENU m=CreatePopupMenu(),corner=CreatePopupMenu();
         for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,config.tr(corners[i]));
         AppendMenuW(m,MF_STRING,SettingsItem,config.tr(L"&Settings…"));
+        AppendMenuW(m,MF_STRING,StartSaver,config.tr(L"Screensaver"));
         SetMenuDefaultItem(m,SettingsItem,FALSE);
         auto operating=CreatePopupMenu();
         for(unsigned i=0;i<std::size(modes);++i)
@@ -675,7 +696,7 @@ struct App {
         UINT cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,host,nullptr);
         PostMessageW(host,WM_NULL,0,0);DestroyMenu(m);
         // Open after the tray menu has released focus and its message loop has unwound.
-        if(cmd==SettingsItem)PostMessageW(host,menuEvent,SettingsItem,0);
+        if(cmd==SettingsItem || cmd==StartSaver)PostMessageW(host,menuEvent,cmd,0);
         else if(cmd==Quit)DestroyWindow(host);
         else if(cmd>=AprsFirst && cmd-AprsFirst<stations.size())showPackets(stations[cmd-AprsFirst]);
         else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.selectMode(Mode(cmd-ModeFirst));change();if(settings.window)settings.build();}
@@ -786,8 +807,9 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
                 a.place();
             a.web();
-            // An empty selection still has a tray and live Settings, but no periodic frames.
+            // The clock row keeps ticking even when the desktop has no readings.
             if(!a.hidden && a.config.anyReading())a.worker.request(a.config.active(),a.displayId);
+            else if(a.saver.window)a.saver.update(a.model,a.config.active());
         }else if(wp==SaveSoon)a.save();
         else if(wp==Fade)a.frame();
         else if(wp==Reveal)a.reveal();
@@ -809,12 +831,14 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         else if(LOWORD(lp)==NIN_SELECT||LOWORD(lp)==NIN_KEYSELECT||(!a.modernTray&&LOWORD(lp)==WM_LBUTTONUP))
             PostMessageW(hwnd,menuEvent,SettingsItem,0);
         return 0;
+    case exitSaverMsg:a.endSaver();return 0;
     case menuEvent:
-        if(wp==Next)a.update(false,true);
+        if(wp==StartSaver)a.startSaver();
+        else if(wp==Next)a.update(false,true);
         else if(wp==SettingsItem)a.settings.open(hwnd,a.config);
         else a.menu();
         return 0;
-    case openSettings:a.showHud();a.settings.open(hwnd,a.config);return 0;
+    case openSettings:a.endSaver();a.showHud();a.settings.open(hwnd,a.config);return 0;
     case changedMsg:a.change();if(a.config.tones)sound(0);return 0;
     case previewMsg:a.preview(Metric(wp));return 0;
     case shuffleMsg:a.model.shuffleOnce(a.config.active());a.draw(true);return 0;
@@ -827,6 +851,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         a.save();
         Shell_NotifyIconW(NIM_DELETE,&a.tray);
         if(a.settings.window)DestroyWindow(a.settings.window);
+        a.saver.close(a.model);
         if(a.hud)DestroyWindow(a.hud);
         PostQuitMessage(0);return 0;
     }

@@ -13,12 +13,22 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
 // The control coordinates below use this compact layout as their reference.
 constexpr int layoutWidth=460,layoutHeight=540;
+Metric switchReading(int id){
+    if(id>=MetricStart && id<MetricStart+EndMetric)return Metric(id-MetricStart);
+    switch(id){
+        case TrackLaunches:return LaunchBar;
+        case NowPlaying:return MusicBar;
+        case Meter:return MeterBar;
+        case Graph:return GraphBar;
+        default:return Count;
+    }
+}
 constexpr wchar_t readingClass[]=L"norad-at-home.Readings";
 constexpr auto categories=modes+1;
 constexpr int categoryCount=ModeCount-1;
@@ -338,19 +348,24 @@ void Settings::buildReadings(int top,int bottom){
         make(readingList,HeadingFirst+i,cfg->tr(categories[i]),0,y,width,px(26),true);
         y+=px(32);
     };
+    // Separate keyboard and pointer targets for the label and power switch.
+    auto item=[&](int id,const wchar_t* text,int left,int span){
+        auto metric=switchReading(id);
+        if(metric!=Count){
+            int body=span-px(57);
+            make(readingList,InspectStart+metric,cfg->tr(text),left,y,body,px(30));
+            left+=body+px(2);span=px(55);
+        }
+        make(readingList,id,cfg->tr(text),left,y,span,px(30));
+    };
     auto pair=[&](int first,const wchar_t* a,int second,const wchar_t* b){
-        make(readingList,first,cfg->tr(a),0,y,col,px(30));
-        make(readingList,second,cfg->tr(b),col+gutter,y,col,px(30));
+        item(first,a,0,col);
+        item(second,b,col+gutter,col);
         y+=px(36);
     };
     auto metrics=[&](Metric a,Metric b){pair(MetricStart+a,names[a],MetricStart+b,names[b]);};
     auto instrument=[&](const Channel& spec){
-        make(readingList,MetricStart+spec.id,cfg->tr(spec.name),0,y,col,px(30));
-        int show=std::min(px(66),col/3);
-        auto status=CreateWindowExW(0,L"STATIC",spec.source,WS_CHILD|WS_VISIBLE|SS_NOPREFIX|SS_ENDELLIPSIS|SS_CENTERIMAGE,
-            col+gutter,y,col-show-gutter,px(30),readingList,HMENU(INT_PTR(ReportStart+spec.id)),GetModuleHandleW(nullptr),nullptr);
-        SendMessageW(status,WM_SETFONT,WPARAM(ui),0);
-        make(readingList,InspectStart+spec.id,cfg->tr(L"Show"),width-show,y,show,px(30));
+        item(MetricStart+spec.id,spec.name,0,width);
         y+=px(36);
     };
     auto instruments=[&](Group group){
@@ -652,24 +667,18 @@ void Settings::sync(){
     if(tab==1 && readingList){
         title(window,ToggleReadings,cfg->tr(cfg->anyReading()?L"Clear all":L"Turn all on"));
         const wchar_t* hint=L"";
-        if(!cfg->anyReading())
+        if(lockLimit)hint=cfg->tr(L"No free slots. Unlock a reading or enlarge the grid.");
+        else if(!cfg->anyReading())
             hint=cfg->tr(L"All off. “Turn all on” includes network probes, audio analysis and app names.");
         else if(cfg->mode!=AllMode)
             hint=cfg->tr(L"Select a mode again to reset it. Auto turns on all readings, including optional inputs.");
+        else hint=cfg->tr(L"Click a name to show it. Click an enabled name to lock or unlock it.");
         title(window,Warning,hint);
         for(int id:{PublicIp,AirMap,MarineMap,HideStationary,HideStarlink,HideNorad,SatelliteMap,SpaceXOnly,HideEmpty})
             EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
         for(int id=ModesFirst;id<BandsFirst+3;++id)
             EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
-        for(auto& spec:channels){
-            wstring message=reports[spec.id].empty()?spec.source:reports[spec.id];
-            if(!cfg->on(spec.id))message=cfg->tr(L"Off");
-            else if(spec.id==PowerCost && !cfg->energyRate)message=cfg->tr(L"Set rate");
-            else if(spec.id==PlugPower && cfg->plugIp.empty())message=cfg->tr(L"Set plug IP");
-            auto show=GetDlgItem(readingList,InspectStart+spec.id);
-            EnableWindow(show,cfg->on(spec.id));
-            title(readingList,ReportStart+spec.id,message);
-        }
+        for(auto& spec:channels)InvalidateRect(GetDlgItem(readingList,InspectStart+spec.id),nullptr,FALSE);
         return;
     }
     title(window,Level,format(L"%d%%",cfg->brightness));
@@ -725,12 +734,21 @@ void Settings::action(int id,int code){
         if(readingList)scrollReadings(categoryOffsets.at(id-CategoryFirst));
         return;
     }
-    if(id>=InspectStart && id<InspectStart+EndMetric && code==BN_CLICKED){
-        Metric metric=Metric(id-InspectStart);
-        if(!extra(metric) || !cfg->on(metric))return;
+    if(code==BN_CLICKED)lockLimit=false;
+    const bool row=id>=InspectStart && id<InspectStart+ReadingEnd;
+    auto reading=row?Metric(id-InspectStart):switchReading(id);
+    if(code==BN_CLICKED && reading!=Count){
+        bool enabled=cfg->readingOn(reading);
+        if(row && enabled){
+            Grid grid{0,cfg->columns,cfg->rows};
+            for(auto& screen:displays)if(screen.id==cfg->monitor){grid=fitGrid(screen,*cfg);break;}
+            lockLimit=!cfg->toggleLock(reading,grid.capacity(),grid.columns*grid.lanes());
+        }else cfg->setReading(reading,!enabled);
+        sync();
         SendMessageW(owner,changedMsg,0,0);
-        PostMessageW(owner,previewMsg,metric,0);
-        sync();InvalidateRect(window,nullptr,TRUE);return;
+        if(owner && cfg->readingOn(reading))PostMessageW(owner,previewMsg,reading,0);
+        RedrawWindow(readingList,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+        return;
     }
     if(id==RateInput || id==PlugInput)return;
     if(id==ApplyEnergy && code==BN_CLICKED){
@@ -743,8 +761,8 @@ void Settings::action(int id,int code){
                         cfg->tr(L"Energy"),MB_ICONWARNING);
             SetFocus(GetDlgItem(readingList,invalid?RateInput:PlugInput));return;
         }
-        if(n!=cfg->energyRate)cfg->enabled.set(PowerCost,n>0);
-        if(ip!=cfg->plugIp)cfg->enabled.set(PlugPower,!ip.empty());
+        if(n!=cfg->energyRate)cfg->setReading(PowerCost,n>0);
+        if(ip!=cfg->plugIp)cfg->setReading(PlugPower,!ip.empty());
         cfg->energyRate=n;cfg->plugIp=ip;
         sync();SendMessageW(owner,changedMsg,0,0);return;
     }
@@ -774,7 +792,7 @@ void Settings::action(int id,int code){
         int selected=int(SendDlgItemMessageW(window,id,CB_GETCURSEL,0,0));
         if(selected<0)return;
         switch(id){
-        case ModePick:if(selected<ModeCount)cfg->selectMode(Mode(selected));break;
+        case ModePick:lockLimit=false;if(selected<ModeCount)cfg->selectMode(Mode(selected));break;
         case LanguagePick:
             if(selected>=int(std::size(locales))||selected==int(cfg->language))return;
             cfg->language=Language(selected);
@@ -823,9 +841,6 @@ void Settings::action(int id,int code){
         case Shuffle:cfg->shuffle=!cfg->shuffle;break;
         case Animate:cfg->animate=!cfg->animate;break;
         case Pass:cfg->passthrough=!cfg->passthrough;break;
-        case Meter:cfg->meter=!cfg->meter;break;
-        case Graph:cfg->graph=!cfg->graph;break;
-        case NowPlaying:cfg->nowPlaying=!cfg->nowPlaying;break;
         case PublicIp:cfg->publicIp=!cfg->publicIp;break;
         case UnitC:case UnitF:
             if(checked(id))return;
@@ -838,7 +853,6 @@ void Settings::action(int id,int code){
         case MarineMap:cfg->marineMap=!cfg->marineMap;break;
         case HideStationary:cfg->hideStationary=!cfg->hideStationary;break;
         case MarineCredit:ShellExecuteW(window,L"open",L"https://www.aishub.net/",nullptr,nullptr,SW_SHOWNORMAL);return;
-        case TrackLaunches:cfg->launches=!cfg->launches;break;
         case SpaceXOnly:cfg->spaceXOnly=!cfg->spaceXOnly;break;
         case HideEmpty:cfg->hideEmptyLaunches=!cfg->hideEmptyLaunches;break;
         case Search:
@@ -854,11 +868,7 @@ void Settings::action(int id,int code){
                 if(bits!=toggle)bits^=toggle;
                 break;
             }
-            if(id>=MetricStart && id<MetricStart+EndMetric && extra(Metric(id-MetricStart))){
-                cfg->enabled.flip(id-MetricStart);break;
-            }
-            if(id<MetricStart||id>=MetricStart+Count)return;
-            cfg->mask^=bit(Metric(id-MetricStart));break;
+            return;
         }
     }else return;
     sync();SendMessageW(owner,changedMsg,0,0);
@@ -873,12 +883,15 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     if(category)active=id==CategoryFirst+activeCategory;
     if(id==UnitC||id==UnitF)active=checked(id);
     bool toggle=(id>=HideStarlink&&id<=HideStationary)||id==NowPlaying||id==Startup||id==UseUtc||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||(id>=MetricStart&&id<InspectStart)||id==Priority||id==Sounds||(id>=ModesFirst&&id<BandsFirst+3);
+    bool readingRow=id>=InspectStart && id<InspectStart+ReadingEnd;
+    auto metric=readingRow?Metric(id-InspectStart):Count;
+    bool locked=readingRow && cfg->locks[metric];
     bool solid=id==Done||id==Search;
     COLORREF accent=orange;
     fill(dc,r,bg);
     auto color=solid?accent:headingRow || ((tabButton||category)&&!active)?bg:panel;
     if(item.itemState&ODS_SELECTED)color=RGB(88,75,63);
-    const int switchX=r.right-px(48);
+    const int switchX=r.right-px(switchReading(id)!=Count?46:48);
     if(color!=bg){
         ControlPaint paint(dc);
         paint.rounded(r.left,r.top,r.right-r.left,r.bottom-r.top,px(5),color,!(item.itemState&ODS_SELECTED));
@@ -887,6 +900,12 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
             float y=r.bottom*.5f,half=px(10);
             paint.rounded(switchX,y-half,px(36),2*half,half,on?accent:RGB(91,96,107),true);
             paint.knob(switchX+(on?px(36)-half:half),y,px(7),on?bg:fg);
+        }else if(locked){
+            float x=r.right-px(19),y=r.bottom*.5f;
+            Gdiplus::Pen pen(ControlPaint::tint(accent),float(px(2)));
+            paint.g.DrawArc(&pen,x-px(4),y-px(8),float(px(8)),float(px(10)),180.f,180.f);
+            paint.rounded(x-px(6),y-px(3),px(12),px(10),px(2),accent);
+            paint.rounded(x-px(1),y,px(2),px(4),px(1),bg);
         }else if(id==ColorPick){
             paint.rounded(px(10),px(7),px(28),r.bottom-2*px(7),px(3),cfg->color);
         }
@@ -903,7 +922,20 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
             SIZE extent{};GetTextExtentPoint32W(dc,label.c_str(),int(label.size()),&extent);
             fill(dc,{extent.cx+px(12),r.bottom/2,r.right,r.bottom/2+px(1)},RGB(60,62,68));
         }
-    }else if(id==Shuffle){
+    }else if(readingRow){
+        flags&=~DT_CENTER;r.left+=px(10);r.right-=px(locked?33:6);
+        if(extra(metric)){
+            RECT status=r;
+            r.right=item.rcItem.right/2+px(4);status.left=r.right+px(6);
+            wstring message=reports[metric].empty()?channel(metric).source:reports[metric];
+            if(!cfg->on(metric))message=cfg->tr(L"Off");
+            else if(metric==PowerCost && !cfg->energyRate)message=cfg->tr(L"Set rate");
+            else if(metric==PlugPower && cfg->plugIp.empty())message=cfg->tr(L"Set plug IP");
+            auto ink=SetTextColor(dc,muted);
+            DrawTextW(dc,message.c_str(),-1,&status,flags|DT_END_ELLIPSIS);
+            SetTextColor(dc,ink);
+        }
+    }else if(id==Shuffle || switchReading(id)!=Count){
         // The native name labels the switch for accessibility.
         label.clear();
     }else if(id==ShuffleNow){
@@ -915,7 +947,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
         r.left=px(35);label=format(L"#%02X%02X%02X",GetRValue(c),GetGValue(c),GetBValue(c));
     }
     HFONT fitted=nullptr;
-    if(tabButton || toggle || category || id==ToggleReadings || id==ShuffleNow){
+    if(readingRow || tabButton || toggle || category || id==ToggleReadings || id==ShuffleNow){
         SIZE bounds{};
         GetTextExtentPoint32W(dc,label.c_str(),int(label.size()),&bounds);
         int available=r.right-r.left-px(6);

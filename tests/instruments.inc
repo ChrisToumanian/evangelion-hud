@@ -167,7 +167,8 @@ int testTrafficFeeds(){
     auto& packets=radio.at(Aprs).points;
     CHECK(packets[0].subtitle==L"WX" && packets[1].miles>300 && packets[1].fields[1].value==L"10.0");
     CHECK(packets[0].aprs && packets[0].aprs->text==L"Clear skies at the summit.");
-    CHECK(packets[1].aprs && packets[1].aprs->pages()==0);
+    CHECK(packets[1].aprs && packets[1].aprs->lines.empty());
+    CHECK(packets[1].aprs->duration()==4 && packets[1].aprs->firstLine(0)==-1);
     auto raw=[](const wchar_t* host,const wstring& path)->string{
         if(wstring(host)!=L"api.aprs.world" || path!=L"/api/stations/TEST-1/raw?limit=10")return {};
         return R"({"packets":[{"raw":"TEST-1>APRS::TEST-2   :Link open{32"},{"raw":"TEST-1>APRS:>OK"}]})";
@@ -183,14 +184,54 @@ int testTrafficFeeds(){
     CHECK(direct.points[1].aprs->text==L"Cloudy and cool.");
     auto longText=string(350,'X')+"1234567890123🌐é 終";
     auto note=std::make_shared<AprsReport>(AprsReport::World,aprsText(longText));
-    CHECK(note->pages()>1 && note->text==wstring(350,L'X')+L"1234567890123🌐é 終");
+    CHECK(note->scrollSteps()>1 && note->text==wstring(350,L'X')+L"1234567890123🌐é 終");
     for(auto& line:note->lines)CHECK(!line.empty() && !IS_HIGH_SURROGATE(line.back()) && !IS_LOW_SURROGATE(line.front()));
     direct.points[0].aprs=note;direct.stamp=now;
-    Tick last=now+note->pageSeconds()*note->pages();int page=-1;
-    CHECK(direct.pick(now,&page)==0 && page==0);
-    CHECK(direct.pick(last-1,&page)==0 && page==int(note->pages())-1);
-    CHECK(direct.pick(last,&page)==0 && page==-1);
-    CHECK(direct.pick(last+4,&page)==1 && page==0);
+    Tick last=now+note->duration();int firstLine=-1;
+    CHECK(direct.pick(now,&firstLine)==0 && firstLine==0);
+    int previous=0;
+    for(Tick t=now;t<last;t++){
+        CHECK(direct.pick(t,&firstLine)==0 && direct.pick(t)==0);
+        CHECK(firstLine>=previous && firstLine<=previous+1);
+        CHECK(size_t(firstLine)+AprsReport::visibleLines<=note->lines.size());
+        previous=firstLine;
+    }
+    CHECK(size_t(firstLine)==note->scrollSteps());
+    CHECK(direct.pick(last,&firstLine)==1 && firstLine==0);
+    auto shortNote=direct.points[1].aprs;
+    CHECK(shortNote->scrollSteps()==0 && shortNote->firstLine(shortNote->duration()-1)==0);
+    CHECK(direct.pick(last+shortNote->duration(),&firstLine)==0 && firstLine==0);
+    {
+        // Compare actual rendered pixels. Only the note and its scroll indicator
+        // should change within the sidebar before the selected station changes.
+        Config radioConfig;radioConfig.selectMode(RadioMode);
+        Model screen;screen.layout.grid=Grid{320,1,1};screen.layout.focus=Aprs;
+        screen.instruments[Aprs]=direct;screen.sample.extraViews={Aprs};
+        Surface surface;CHECK(surface.resize(screen.layout.grid));
+        auto draw=[&](Tick t){
+            screen.viewUtc=t;screen.arrange(radioConfig);
+            surface.render(screen,radioConfig);
+        };
+        draw(now);
+        CHECK(screen.layout.details.size()==3 && screen.layout.details.front().value==L"23");
+        vector<uint32_t> before(surface.pixels,surface.pixels+surface.pixelCount());
+        draw(last-1);
+        bool moved=false,stats=false;
+        auto origin=surface.grid.origin(0);
+        for(int y=80;y<221;y++)for(int x=14;x<106;x++){
+            int offset=(origin.y+y)*320+x;
+            if(y<148)moved|=before[offset]!=surface.pixels[offset];
+            if(y>=156){
+                CHECK(before[offset]==surface.pixels[offset]);
+                stats|=(before[offset]&0x00ffffff)!=0;
+            }
+        }
+        CHECK(moved && stats);
+        auto& future=screen.instruments[Aprs].points.front();
+        future.utc=now+15;future.fields.clear();
+        draw(now);
+        CHECK(screen.layout.details.size()==1 && screen.layout.details.front().value==L"0");
+    }
     wchar_t temp[MAX_PATH]{},csv[MAX_PATH]{};
     CHECK(GetTempPathW(MAX_PATH,temp) && GetTempFileNameW(temp,L"hud",0,csv));
     auto f=_wfopen(csv,L"wb");CHECK(f);
@@ -518,7 +559,7 @@ $$EOE)";
     model.layout.grid=Grid{320,2,2,0};Surface surface;
     CHECK(surface.resize(model.layout.grid));
     for(auto& pair:views){
-        model.layout.focus=pair.first;model.layout.focusAt=999999;
+        model.layout.reveal(pair.first,3333);model.layout.focus=pair.first;model.layout.focusAt=999999;
         model.update(c,{},3333,false,false);
         CHECK(model.layout.shows(pair.first));
         std::set<Metric> distinct;

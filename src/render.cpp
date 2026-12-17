@@ -783,29 +783,47 @@ struct Painter {
         auto it=model.instruments.find(Aprs);
         if(it==model.instruments.end())return false;
         auto& v=it->second;
-        int page=-1;
-        auto index=v.pick(model.viewUtc,&page);
-        if(page<0)return false;
+        int first=-1;
+        auto index=v.pick(model.viewUtc,&first);
+        if(first<0)return false; // Reports without text keep the standard telemetry column.
         const auto& pt=v.points[index];
         const auto& report=*pt.aprs;
-        const size_t first=page*AprsReport::linesPerPage;
-        const size_t count=std::min(AprsReport::linesPerPage,report.lines.size()-first);
-        // Center short notes like the standard sidebar. The map stays visible.
-        float top=140.f-((count-1)*13.5f+40.f)/2;
-        bool multiple=report.pages()>1;
-        label(config.tr(report.title),x,top,width-(multiple?28.f:0.f),11,hot,false,L"Bahnschrift",true);
-        if(multiple)label(format(L"%d/%u",page+1,unsigned(report.pages())),x+width-28,top,28,9.6f,mint,true,L"Consolas",true);
-        stroke(x,top+9,x+width,top+9,faded(line,165));
+        const auto count=std::min(AprsReport::visibleLines,report.lines.size());
+        const auto steps=report.scrollSteps();
+        const bool timed=std::any_of(pt.fields.begin(),pt.fields.end(),[](const auto& f){return f.instant!=0;});
+        const auto time=pt.utc && !timed?config.timeLabel(pt.utc):wstring{};
+        label(config.tr(report.title),x,65,width-(time.empty()?0:37),11,hot,false,L"Bahnschrift",true);
+        label(time,x+width-36,65,36,10,mint,true,L"Consolas",true);
+        stroke(x,74,x+width,74,faded(line,165));
+        // Move only the text window. Its height and the telemetry baseline
+        // stay constant for the entire time the station is highlighted.
         for(size_t i=0;i<count;++i)
-            label(report.lines[first+i],x,top+20+i*13.5f,width,11.1f,ice,false,L"Consolas",true);
-        float last=top+20+(count-1)*13.5f;
-        stroke(x,last+10,x+width,last+10,faded(line,105));
-        label(config.timeLabel(pt.utc),x,last+21,width,10.5f,mint,false,L"Consolas");
-        for(int i=0;i<3;++i)box(x+width-4-i*6,last+18,4,6,faded(hot,BYTE(255-i*75)));
+            label(report.lines[first+i],x,85+i*13.5f,width-(steps?5:0),11.1f,ice,false,L"Consolas",true);
+        if(steps){
+            constexpr float track=65,thumb=12;
+            box(x+width-2,79,2,track,faded(ice,55));
+            box(x+width-2,79+(track-thumb)*first/steps,2,thumb,hot);
+        }
+        float rule=95+(count-1)*13.5f;
+        stroke(x,rule,x+width,rule,faded(line,150));
+        float row=(224-rule)/std::max<size_t>(1,l.details.size());
+        for(const auto& detail:l.details){
+            float y=rule+row/2;
+            auto value=detail.value;
+            if(!detail.unit.empty())value+=L" "+detail.unit;
+            if(row>=32){
+                label(detail.title,x,y-8,width,10.5f,ice,false,L"Bahnschrift",true);
+                label(value,x,y+7,width,14,hot,false,L"Consolas",true);
+            }else{
+                label(detail.title,x,y,width*.48f,10.1f,ice,false,L"Bahnschrift",true);
+                label(value,x+width*.49f,y,width*.51f,11.5f,hot,true,L"Consolas",true);
+            }
+            rule+=row;
+        }
         return true;
     }
     void draw(bool lead){
-        if(model.layout.panels.empty()){
+        if(model.layout.panels.empty() && model.layout.strips.empty()){
             if(l.meter!=Count)forReading(model.sample[l.meter]).meter();
             if(model.strip.visible())launches();
             else if(model.showSong&&model.sample.song.available())player();
@@ -885,7 +903,7 @@ struct Painter {
 };
 }
 
-void Surface::render(const Model& m,const Config& c,uint32_t* output){
+void Surface::render(const Model& m,const Config& c,uint32_t* output,bool desktopShadow){
     if(!output)output=pixels;
     if(!output)return;
     grid.pack(m,c);
@@ -917,7 +935,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             int x=col*320;
             int center=(grid.laneTop(lane,col)+grid.laneBottom(lane,col))/2;
             bands[i].record(bar.launch?2*Count:bar.music?2*Count+1:bar.cooling?2*Count+2:
-                            bar.network?2*Count+3:bar.timeBar?2*Count+4:extra(bar.auxiliary)?2*Count+bar.auxiliary:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
+                            bar.network?2*Count+3:bar.timeBar?2*Count+4:bar.auxiliary!=Count?2*Count+bar.auxiliary:bar.graph!=Count?Count+bar.graph:int(bar.meter),0,center);
             int y=center-(bar.meter==Count?252:31);
             auto saved=g.Save();
             g.TranslateTransform(float(x),float(y));
@@ -927,12 +945,13 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output){
             else if(bar.cooling)row.coolingStrip();
             else if(bar.network)row.networkStrip();
             else if(bar.timeBar)row.timeStrip();
-            else if(extra(bar.auxiliary))row.dataStrip(bar.auxiliary);
+            else if(bar.auxiliary!=Count)row.dataStrip(bar.auxiliary);
             else if(bar.graph!=Count)row.trace(bar.graph);
             else if(bar.meter!=Count)row.forReading(m.sample[bar.meter]).meter();
             g.Restore(saved);
         }
     }
+    if(!desktopShadow){scrollTitles(GetTickCount64(),output);return;}
     // A small separable alpha blur creates contrast only underneath lit strokes.
     const int rad=std::max(1,size/160), span=2*rad+1;
     // Reuse the scratch space across cells. Unoccupied cells stay transparent

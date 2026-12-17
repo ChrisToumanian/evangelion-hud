@@ -64,12 +64,22 @@ Series parseTelemetry(const wstring& path,Metric feed,const Config& c,Tick utc);
 wstring telemetryPath();
 struct AprsReport {
     enum Source {World,Stream,Csv} source;
-    static constexpr size_t linesPerPage=9;
+    static constexpr size_t visibleLines=5;
+    static constexpr Tick lineSeconds=2, edgeSeconds=4;
     wstring title,text,packet;
     vector<wstring> lines;
     AprsReport(Source source,wstring text,wstring packet={},wstring title=L"COMMENT");
-    size_t pages() const {return (lines.size()+linesPerPage-1)/linesPerPage;}
-    unsigned pageSeconds() const {return lines.size()<=3?5:lines.size()<=6?7:9;}
+    size_t scrollSteps() const {return lines.size()>visibleLines?lines.size()-visibleLines:0;}
+    Tick duration() const {
+        if(lines.empty())return 4;
+        if(!scrollSteps())return lines.size()<=3?5:7;
+        return 2*edgeSeconds+(scrollSteps()-1)*lineSeconds;
+    }
+    int firstLine(Tick elapsed) const {
+        if(lines.empty())return -1;
+        if(elapsed<edgeSeconds)return 0;
+        return int(std::min<Tick>(scrollSteps(),1+(elapsed-edgeSeconds)/lineSeconds));
+    }
 };
 wstring aprsText(string_view bytes);
 wstring recentAprsPackets(const wstring& call,Load get=downloadFeed);

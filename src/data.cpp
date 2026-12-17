@@ -227,6 +227,13 @@ bool loadConfig(const wstring& path, Config& c){
     bool explicitReadings=obj.get("modeReadings").is<picojson::object>();
     flag("explicitReadings",explicitReadings);
     if(!explicitReadings)c.limitToCategory();
+    auto& locks=obj.get("lockedReadings");
+    if(locks.is<picojson::object>())for(int i=0;i<ReadingEnd;i++){
+        auto id=Metric(i);
+        if(!c.readingOn(id))continue;
+        const auto& flag=locks.get(utf8(readingName(id)));
+        if(flag.is<bool>() && flag.get<bool>())c.locks.set(id);
+    }
     // The original top-level weather location is now shared by all four
     // readings. Fall back to an older tracker location if it was missing.
     auto p=location(obj);
@@ -273,6 +280,10 @@ bool saveConfig(const wstring& path,const Config& c){
     picojson::object readings;
     for(auto& spec:channels)readings[utf8(spec.name)]=Json(bool(c.enabled[spec.id]));
     obj["instruments"]=Json(readings);
+    picojson::object locks;
+    for(int i=0;i<ReadingEnd;i++)if(c.locks[i] && c.readingOn(Metric(i)))
+        locks[utf8(readingName(Metric(i)))]=Json(true);
+    obj["lockedReadings"]=Json(locks);
     obj["explicitReadings"]=Json(true);
     return saveObject(path,obj);
 }
