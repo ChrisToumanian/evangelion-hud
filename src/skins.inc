@@ -112,6 +112,10 @@ bool parseSkin(const string& json,Skin& result){
             int motion=obj.contains("motion")?index(str(obj,"motion"),motions):0;
             if(motion<0)return false;
             mark.motion=Skin::Mark::Motion(motion);
+            if(obj.contains("alternate")){
+                if(!obj.get("alternate").is<bool>() || mark.motion!=Skin::Mark::Sweep)return false;
+                mark.alternate=obj.get("alternate").get<bool>();
+            }
             double period=num(obj,"period",motion==Skin::Mark::Sweep?30:6);
             double offset=num(obj,"offset",0);
             if(period<2 || period>180 || offset<0 || offset>180 ||

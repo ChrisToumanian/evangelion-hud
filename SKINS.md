@@ -79,9 +79,10 @@ The root `art` object accepts arrays for `panel`, `side`, `bar`, `readout` and `
 | `shape` and `points` | `line` and `polygon` use alternating x and y coordinates. `rect` and `ellipse` take x, y, width and height. |
 | `ink`, `opacity`, `stroke` | Palette role, opacity 0–1 and stroke width 0–10. Zero fills a closed shape. Lines need a positive width. |
 | `motion` | `still`, `pulse`, `blink` or `sweep`. A blink hides the mark for one second each cycle. A sweep moves a small mark across its layer. |
+| `alternate` | Set to `true` on a sweep to keep every other eligible sweep across the layout. Other animations stay visible. |
 | `period`, `offset` | Whole seconds. Period 2–180, offset 0–180. Default periods are 30 seconds for sweeps and 6 for pulses and blinks. |
 
-Decorations share the HUD clock. **Fade between readings** also controls this motion. Decorative layers do not trigger network requests.
+The live HUD and screensaver stagger animated accents across readings. Sweeps and rotating marks vary their pace slightly around the specified period. **Fade between readings** also controls this motion. Drawing the accents leaves data collection and network requests on their usual schedules.
 
 ## Loading limits
 

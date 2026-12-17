@@ -56,11 +56,48 @@ static int testSkins(){
     c.animate=true;
     auto motion=paint();++m.viewUtc;
     CHECK(motion!=paint());
+    // A paint tick can advance the radar without sweeping the header.
+    s.motion.live=true;
+    auto still=paint();
+    CHECK(!s.motion.tracks.empty());
+    auto countKind=[&](MotionLayer::Kind kind){
+        return std::count_if(s.motion.tracks.begin(),s.motion.tracks.end(),[&](auto& t){return t.kind==kind;});
+    };
+    CHECK(countKind(MotionLayer::Rotate)==3 && countKind(MotionLayer::Sweep)==0);
+    CHECK(countKind(MotionLayer::Pulse)>=3 && countKind(MotionLayer::Blink)>=1);
+    std::set<vector<uint32_t>> frames;
+    for(Tick t=12000;t<12400;t+=40){
+        s.motion.paint(s.pixels,s.grid.width(),s.grid.visibleHeight(),t);
+        CHECK(!s.motion.saved.empty() && s.motion.saved.size()<s.pixelCount()/8);
+        frames.emplace(s.pixels,s.pixels+s.pixelCount());
+        s.motion.restore(s.pixels,s.grid.width());
+        CHECK(std::equal(still.begin(),still.end(),s.pixels));
+    }
+    CHECK(frames.size()==10);
+    // The built-in skin keeps independent sweeps along alternating wide bars.
+    {
+        Model bars;
+        bars.layout.grid=Grid{320,4,1};
+        for(auto metric:{Cpu,Ram,Tx,Rx})bars.layout.strips.emplace_back().graph=metric;
+        Surface view;CHECK(view.resize(bars.layout.grid));
+        view.motion.live=true;
+        view.render(bars,c);
+        std::set<unsigned> periods,delays;
+        unsigned lines=0;
+        for(auto& track:view.motion.tracks)if(track.kind==MotionLayer::Sweep){
+            ++lines;periods.insert(track.periodMs);delays.insert(track.delayMs);
+            CHECK(track.phase(9000)!=track.phase(9040));
+        }
+        CHECK(view.motion.candidates==4 && lines==2 && periods.size()==2 && delays.size()==2);
+    }
+    c.animate=false;CHECK(paint()==full && s.motion.tracks.empty());
+    c.animate=true;
     l.flip=true;
     CHECK(paint()!=full && l.widePlot && l.mainLeft()==l.left());
     l.flip=false;
     c.skin=Skin::Default;
-    CHECK(paint()==original && !l.widePlot);
+    CHECK(paint()==original && !l.widePlot && s.motion.tracks.empty());
+    s.motion.live=false;
     c.skin=Skin::Evangelion;
     Panel p;p.focus=Quakes;m.instruments[Quakes].kind=Instrument::Map;
     CHECK(m.spanPlot(p,c));
@@ -129,6 +166,30 @@ static int testSaver(){
         CHECK(!std::equal(image.begin(),image.begin()+w*(h/6),previous.begin()));
         CHECK(std::equal(image.begin()+w*(h/4),image.end(),previous.begin()+w*(h/4)));
     }
+    {
+        Config eva=c;eva.skin=Skin::Evangelion;eva.animate=true;
+        m.layout.grid=SaverFrame::gridFor(960,540);m.arrange(eva);
+        frame.atlas.motion.live=true;
+        CHECK(frame.render(m,eva,960,540,utc));
+        CHECK(frame.atlas.motion.candidates==0);
+        auto& layer=frame.motion;
+        CHECK(std::none_of(layer.tracks.begin(),layer.tracks.end(),[](auto& t){return t.kind==MotionLayer::Sweep;}));
+        auto base=frame.pixels;
+        Surface out;CHECK(out.resize(Grid{320,3,3}) && out.pixelCount()>=base.size());
+        std::copy(base.begin(),base.end(),out.pixels);
+        for(Tick t=1000;t<1300;t+=40){
+            if(t==1000 || t==1160)frame.present(out.dc,{0,0,960,540},t);
+            else frame.animate(out.dc,{0,0,960,540},t);
+            GdiFlush();
+            CHECK(frame.pixels==base);
+            layer.paint(frame.pixels.data(),960,540,t,frame.brightness);
+            CHECK(frame.pixels!=base);
+            CHECK(std::equal(frame.pixels.begin(),frame.pixels.end(),out.pixels,
+                  [](unsigned a,unsigned b){return !((a^b)&0xffffff);}));
+            layer.restore(frame.pixels.data(),960);
+        }
+        frame.atlas.motion.live=false;
+    }
     // The centered visualization takes both rows. Banks stay horizontal
     // even when more map readings are enabled than can fit beside it.
     {
@@ -170,6 +231,15 @@ static int testSaver(){
         CHECK(wall.featured==Moon && wall.sides.size()==8);
         CHECK(std::find(wall.sides.begin(),wall.sides.end(),wall.featured)==wall.sides.end());
         CHECK(std::set<Metric>(wall.sides.begin(),wall.sides.end()).size()==8);
+        {
+            Config eva=space;eva.skin=Skin::Evangelion;eva.animate=true;
+            SaverFrame lit;lit.atlas.motion.live=true;
+            CHECK(lit.render(sky,eva,3440,1440,utc));
+            // Only the launch bar sweeps, even with nine panel headers.
+            CHECK(lit.atlas.motion.candidates==1);
+            CHECK(std::count_if(lit.motion.tracks.begin(),lit.motion.tracks.end(),
+                                [](auto& t){return t.kind==MotionLayer::Sweep;})==1);
+        }
         space.locks.set(Iss);
         CHECK(wall.render(sky,space,1280,720,utc+1) && wall.sides.size()==4);
         CHECK(spacing());
@@ -242,7 +312,40 @@ static int testSaver(){
         SendMessageW(window,event,event==WM_KEYDOWN?VK_ESCAPE:0,MAKELPARAM(31,20));
         CHECK(saver.leaving && PeekMessageW(&msg,saver.owner,exitSaverMsg,exitSaverMsg,PM_REMOVE));
     }
-    DestroyWindow(window);DestroyWindow(saver.owner);
+    // Render into a hidden window. The UI keeps its previous wall until
+    // a complete replacement arrives, and waiting samples coalesce.
+    saver.window=window;saver.leaving=false;saver.display={0,0,640,360};
+    saver.liveMotion=true;saver.desktop=m.layout;
+    c.skin=Skin::Evangelion;c.animate=true;c.brightness=65;c.setReading(Weather,true);
+    m.sample[Weather].digits=L"18";m.sample[Weather].unit=L"°C";m.sample[Weather].title=L"WEATHER";
+    m.layout.focus=Weather;m.layout.grid=SaverFrame::gridFor(640,360);m.arrange(c);
+    auto pumpUntil=[&](auto done){
+        Tick limit=GetTickCount64()+5000;
+        while(!done() && GetTickCount64()<limit){
+            if(PeekMessageW(&msg,window,0,0,PM_REMOVE))DispatchMessageW(&msg);
+            else MsgWaitForMultipleObjects(0,nullptr,FALSE,5,QS_ALLINPUT);
+        }
+        return done();
+    };
+    saver.update(m,c);
+    CHECK(saver.image.pixels.empty());
+    CHECK(pumpUntil([&]{return saver.ticking;}));
+    CHECK(saver.image.brightness==65 && !saver.image.motion.tracks.empty());
+    auto original=saver.image.pixels;
+    for(int level=70;level<=80;++level){c.brightness=level;saver.update(m,c);}
+    CHECK(saver.image.pixels==original);
+    CHECK(pumpUntil([&]{return saver.ready;}));
+    CHECK(saver.image.pixels==original && saver.ticking);
+    CHECK(pumpUntil([&]{return saver.image.brightness==80;}));
+    CHECK(saver.ticking && saver.image.pixels!=original);
+    c.animate=false;saver.update(m,c);
+    CHECK(pumpUntil([&]{return !saver.ticking;}));
+    CHECK(saver.image.motion.tracks.empty());
+    // Close with a request in flight and release both full-size images.
+    c.animate=true;saver.update(m,c);
+    saver.close(m);
+    CHECK(!saver.window && !saver.renderer && saver.image.pixels.empty());
+    DestroyWindow(saver.owner);
     UnregisterClassW(wc.lpszClassName,wc.hInstance);
     return 0;
 }

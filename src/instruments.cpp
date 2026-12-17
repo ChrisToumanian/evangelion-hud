@@ -292,7 +292,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
                 if(v.jovian->perijoves.empty() && views.count(id) && views.at(id).jovian)
                     v.jovian->perijoves=views.at(id).jovian->perijoves;
             }
-            expires[id]=(id==Dsn?v.stamp:utc)+std::max<unsigned>(8,spec.seconds*2);
+            expires[id]=((id==Dsn || id==PollutionMap)?v.stamp:utc)+std::max<unsigned>(8,spec.seconds*2);
             notices[id]=c.timeLabel(v.stamp==1?utc:v.stamp)+L"  "+spec.source;
             views[id]=std::move(v);
         }

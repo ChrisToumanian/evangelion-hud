@@ -272,7 +272,7 @@ static int testInstruments(){
         {Aircraft,Marine,FlightRestrictions,CruiseShips},
         {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
         {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart},
-        {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},
+        {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation,PollutionMap},
         {TotalQuakes,TotalPlanes,TotalSats,Cables,Water},
         {Rail,Road,Peaks,Lookouts,Snow,Pressure,Stations,Metar},
         {Clock,LocalDate,Uptime,Zulu,Julian,GpsWeek,Sidereal,Locator,Declination,Position,Antipode,WorldTime,EventLog},
@@ -293,6 +293,74 @@ static int testInstruments(){
         CHECK(selected.graph==selected.nowPlaying && selected.meter==selected.nowPlaying);
         CHECK(selected.publicIp==(i==AllMode||i==NetworkMode));
         CHECK(selected.aircraftMap==(i==AllMode||i==TrafficMode) && selected.aircraftMap==selected.marineMap);
+    }
+    {
+        // One batched request, with the center at the configured location
+        // and longitude wrapping across the date line.
+        Config air=c;air.setAllReadings(false);air.setReading(PollutionMap,true);
+        air.place={L"Pacific",0,179.95};
+        static wstring query;
+        static string payload;
+        static int calls=0;
+        auto fetch=[](const wchar_t* host,const wstring& path)->string{
+            if(wcscmp(host,L"air-quality-api.open-meteo.com"))return {};
+            ++calls;query=path;return payload;
+        };
+        auto makeGrid=[](int count,int bad=-1){
+            string s="[";
+            for(int i=0;i<count;i++){
+                if(i)s+=",";
+                s+=R"({"location_id":)"+std::to_string(i==bad?0:i)+
+                    R"(,"current":{"time":1797433951,"us_aqi":)"+std::to_string(i==3?183:30+i)+"}}";
+            }
+            return s+"]";
+        };
+        calls=0;payload=makeGrid(AirField::count);
+        auto data=getViews(PollutionMap,air,time,fetch);
+        CHECK(calls==1 && data.size()==1 && channel(PollutionMap).seconds==3600);
+        CHECK(std::count(query.begin(),query.end(),L',')==2*(AirField::count-1));
+        CHECK(query.find(L"179.9500,-179.")!=wstring::npos && query.find(L"&current=us_aqi")!=wstring::npos);
+        auto& region=data.at(PollutionMap);
+        CHECK(region.aqi==68 && !region.warning && region.kind==Instrument::AirMap);
+        CHECK(region.airField && region.airField->peak==3 && region.airField->sample(0,0)==68);
+        CHECK(region.airField->sample(14,0)==68.5f && region.airField->sample(-140,84)==30);
+        CHECK(getViews(PollutionMap,air,time+7201,fetch).empty());
+        payload=makeGrid(AirField::count-1);CHECK(getViews(PollutionMap,air,time,fetch).empty());
+        payload=makeGrid(AirField::count,4);CHECK(getViews(PollutionMap,air,time,fetch).empty());
+        payload=makeGrid(AirField::count);
+        payload.replace(payload.find("aqi\":68")+5,2,"null");
+        CHECK(getViews(PollutionMap,air,time,fetch).empty());
+        air.place={L"Tokyo",35.6895,139.6917};
+        Model city;city.instruments=data;city.sample.extraViews={PollutionMap};city.viewUtc=time;
+        city.layout.focus=PollutionMap;
+        Surface canvas;CHECK(canvas.resize(400));
+        vector<uint32_t> first;
+        for(auto theme:{Skin::Default,Skin::Evangelion}){
+            air.skin=theme;
+            city.layout.grid=Grid{400};city.layout.side={Ram,Cpu};city.arrange(air);
+            CHECK(city.layout.widePlot && !city.layout.sideCount());
+            canvas.render(city,air);
+            CHECK(canvas.regionalMaps.at(PollutionMap).airField==region.airField);
+            vector<uint32_t> image(canvas.pixels,canvas.pixels+canvas.pixelCount());
+            CHECK(image!=first);
+            // The normal header is transparent between the two labels.
+            // Only the header gets a desktop shadow, never the raster edges.
+            int top=canvas.grid.origin(0).y+canvas.grid.px(57);
+            CHECK((image[(top+canvas.grid.px(13))*400+200]>>24)==0);
+            canvas.render(city,air,nullptr,false);
+            int plot=(top+canvas.grid.px(30))*400;
+            CHECK(std::equal(image.begin()+plot,image.end(),canvas.pixels+plot));
+            first.swap(image);
+            city.layout.grid=SaverFrame::gridFor(960,540);city.arrange(air);
+            SaverFrame wall;
+            CHECK(wall.render(city,air,960,540,time) && wall.featured==PollutionMap);
+            CHECK(wall.featureMap.airField==region.airField && wall.featureMap.width>wall.featureMap.height);
+        }
+        auto& map=canvas.regionalMaps.at(PollutionMap);
+        auto before=map.pixels;
+        auto next=std::make_shared<AirField>();next->values.fill(188);
+        CHECK(map.prepare(air.place,140,480,false,104,next) && before!=map.pixels);
+        CHECK(map.prepare(air.place,140,480,false,104) && !map.airField);
     }
     CHECK(!c.on(Latency) && c.on(Dsn) && channel(Dsn).seconds==300);
     {

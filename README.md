@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.12.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.12.0)** adds [skins](#choose-a-skin). Try the new Evangelion layout in **Settings → General → Skin** or [build your own](Skins/). [Upgrade from an earlier version](#upgrading).
+**[Version 1.13.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.13.0)** adds an [air pollution map](INSTRUMENTS.md#environment) and smoother screensaver transitions. In **Settings → Readings → Environment**, enable **Air pollution map** to compare your local US AQI with the regional peak. [Upgrade from an earlier version](#upgrading).
 
 ## Choose what rotates
 
@@ -34,7 +34,7 @@ Open **Settings → Readings**. Choose a category on the left or scroll the enti
 
 ![A sample desktop with volume and antipode coordinates flanking the weather panel](docs/locked-bars.png)
 
-**Environment** has separate switches for satellite **Fire hotspots** and **Active fires**. The [active fire map](INSTRUMENTS.md#environment) shows nearby US incidents, acreage, reported containment and update times. **Air quality** adds a color-coded US AQI label. The examples below use simulated reports.
+**Environment** has separate switches for satellite **Fire hotspots** and **Active fires**. The [active fire map](INSTRUMENTS.md#environment) shows nearby US incidents, acreage, reported containment and update times. **Air quality** adds a color-coded US AQI label. Turn on **Air pollution map** for a separate, full-width view of modeled air quality across 280 miles. Both skins show local and regional values. The examples below use simulated reports.
 
 ![Simulated wildfire with red caution frame and containment](docs/fire-alert.png) ![Simulated air quality reading with green Good label](docs/air-good.png)
 

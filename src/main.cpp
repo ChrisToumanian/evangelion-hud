@@ -231,7 +231,11 @@ struct App {
             }
         }
         BLENDFUNCTION alpha{AC_SRC_OVER,0,BYTE(config.brightness*255/100),AC_SRC_ALPHA};
-        if(!UpdateLayeredWindow(hud,nullptr,layer.parent?nullptr:&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA)){
+        auto& lights=screen.motion;
+        if(!lights.tracks.empty())lights.paint(screen.pixels,size.cx,size.cy,GetTickCount64());
+        BOOL shown=UpdateLayeredWindow(hud,nullptr,layer.parent?nullptr:&position,&size,screen.dc,&start,0,&alpha,ULW_ALPHA);
+        if(!lights.tracks.empty())lights.restore(screen.pixels,size.cx);
+        if(!shown){
             RemovePropW(hud,frameProperty);
             if(layer.parent && !layerFailed){
                 layerFailed=true;
@@ -351,8 +355,9 @@ struct App {
             stagger=crossfade=scrolling=false;
         }
         auto render=[&](uint32_t* dest){
+            screen.motion.live=anim;
             screen.render(model,active,dest);
-            if(screen.titles.empty())KillTimer(host,Marquee);
+            if(screen.titles.empty() && screen.motion.tracks.empty())KillTimer(host,Marquee);
             else SetTimer(host,Marquee,40,nullptr);
         };
         const auto count=screen.pixelCount();
@@ -631,6 +636,7 @@ struct App {
     void startSaver(){
         if(!saver.open(host,workArea,model,hidden))return;
         KillTimer(host,Marquee);
+        saver.liveMotion=anim;
         hidden=false;update();
         if(saver.wasHidden && config.anyReading())worker.request(config.active(),displayId);
     }
@@ -704,7 +710,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.12.0   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.13.0   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
@@ -813,7 +819,8 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         }else if(wp==SaveSoon)a.save();
         else if(wp==Fade)a.frame();
         else if(wp==Reveal)a.reveal();
-        else if(wp==Marquee && !a.hidden && !a.transition && a.screen.scrollTitles(GetTickCount64()))a.present();
+        else if(wp==Marquee && !a.hidden && !a.saver.window && !a.transition &&
+                (a.screen.scrollTitles(GetTickCount64()) || !a.screen.motion.tracks.empty()))a.present();
         return 0;
     case WM_SETTINGCHANGE:case WM_DISPLAYCHANGE:case WM_DPICHANGED:
         if(a.hud&&!a.placing){

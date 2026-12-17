@@ -3,6 +3,10 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <cmath>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 namespace hud {
 using namespace Gdiplus;
@@ -185,6 +189,7 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
     bool shuffle=config.shuffle;
     int w=f.width,h=f.height;
     auto& source=f.atlas;
+    f.motion.clear();f.previous.clear();f.brightness=config.brightness;
     Bitmap texture(source.grid.width(),source.grid.height(),source.grid.width()*4,PixelFormat32bppPARGB,
                    reinterpret_cast<BYTE*>(source.pixels));
     Bitmap wall(w,h,w*4,PixelFormat32bppRGB,reinterpret_cast<BYTE*>(f.flat.data()));
@@ -208,6 +213,13 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
         for(auto& t:row.tiles){
             RectF dest(left,y,t.w*packed.scale,height);
             g.DrawImage(&texture,dest,REAL(t.x),REAL(t.y),REAL(t.w),REAL(t.h),UnitPixel);
+            for(auto& track:source.motion.tracks){
+                auto p=track.path.front();
+                if(p.x<t.x || p.x>=t.x+t.w || p.y<t.y || p.y>=t.y+t.h)continue;
+                float sx=dest.Width/t.w,sy=dest.Height/t.h;
+                f.motion.tracks.push_back(track);
+                f.motion.tracks.back().map(sx,sy,left-t.x*sx,y-t.y*sy);
+            }
             left+=t.w*packed.scale;
         }
     };
@@ -234,7 +246,12 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
         g.TranslateTransform(left,top);
         g.ScaleTransform(unit,unit);
         g.SetClip(RectF(0,0,640,352),CombineModeIntersect);
+        // The featured plot is already drawn in wall coordinates.
+        auto first=source.motion.tracks.size();
         drawFeature(g,source,f.featureMap,m,config,feature);
+        auto& tracks=source.motion.tracks;
+        for(size_t i=first;i<tracks.size();++i)f.motion.tracks.push_back(std::move(tracks[i]));
+        tracks.resize(first);
         g.Restore(saved);
         top+=height;
         for(size_t i=upper;i<packed.bars.size();i++)paint(packed.bars[i],50*unit);
@@ -386,6 +403,7 @@ Panel SaverFrame::chooseFeature(const Model& m,const Config& c,Tick utc){
             switch(v.kind){
             case Instrument::Map:case Instrument::World:case Instrument::Solar:case Instrument::Lunar:break;
             case Instrument::Planetary:if(v.points.size()!=8)return;break;
+            case Instrument::AirMap:if(!v.airField)return;break;
             case Instrument::StationTrack:if(!v.station)return;break;
             case Instrument::Jovian:if(!v.jovian)return;break;
             case Instrument::StarDome:if(!v.sky)return;break;
@@ -504,6 +522,99 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc){
     return true;
 }
 
+namespace {
+constexpr UINT frameReadyMsg=WM_APP+29;
+constexpr UINT_PTR motionTimer=1;
+constexpr UINT motionInterval=40;
+
+Tick motionTime(){
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+}
+
+// One renderer per open saver. Keep at most one waiting snapshot and one
+// completed image, so delayed frames never accumulate behind a slow map.
+class SaverRenderer {
+    struct Request {
+        Model model;
+        Config config;
+        int w,h;
+        bool live;
+        Tick utc;
+    };
+    HWND target;
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::unique_ptr<Request> pending;
+    SaverImage slot;
+    bool stopping=false,complete=false;
+    std::thread worker;
+
+    void run(){
+        // Create and release the atlas DC on this same long-lived thread.
+        SaverFrame frame;
+        for(;;){
+            std::unique_lock<std::mutex> lock(mutex);
+            wake.wait(lock,[&]{return stopping || (pending && !complete);});
+            if(stopping)return;
+            auto request=std::move(pending);
+            auto& output=static_cast<SaverImage&>(frame);
+            output=std::move(slot);
+            lock.unlock();
+            frame.atlas.motion.live=request->live;
+            bool ok=frame.render(request->model,request->config,request->w,request->h,request->utc);
+            request.reset();
+            lock.lock();
+            if(stopping)return;
+            if(ok){slot=std::move(output);complete=true;}
+            if(!PostMessageW(target,frameReadyMsg,ok,0) || !ok)return;
+        }
+    }
+public:
+    explicit SaverRenderer(HWND window):target(window),worker([this]{
+        try{run();}
+        catch(const std::exception&){
+            std::lock_guard<std::mutex> lock(mutex);
+            if(!stopping)PostMessageW(target,frameReadyMsg,FALSE,0);
+        }
+    }){}
+    void cancel(){
+        std::lock_guard<std::mutex> lock(mutex);
+        stopping=true;
+        wake.notify_one();
+    }
+    ~SaverRenderer(){
+        cancel();
+        worker.join();
+    }
+    void submit(const Model& m,const Config& c,const RECT& r,bool live){
+        auto next=std::make_unique<Request>(Request{m,c,r.right-r.left,r.bottom-r.top,live,utcSeconds()});
+        // These otherwise shared objects can be updated in place by a feed.
+        for(auto& item:next->model.instruments){
+            auto& data=item.second;
+            if(data.jovian)data.jovian=std::make_shared<JovianView>(*data.jovian);
+            if(data.station)data.station=std::make_shared<StationView>(*data.station);
+            if(data.sky)data.sky=std::make_shared<StarView>(*data.sky);
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        pending.swap(next);
+        wake.notify_one();
+    }
+    bool take(SaverImage& image){
+        std::lock_guard<std::mutex> lock(mutex);
+        if(!complete)return false;
+        // Return the old front buffer for reuse on the next request.
+        std::swap(slot,image);
+        complete=false;
+        wake.notify_one();
+        return true;
+    }
+};
+
+ScreenSaver::ScreenSaver()=default;
+ScreenSaver::~ScreenSaver()=default;
+
 bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden){
     if(window)return false;
     MONITORINFO monitor{sizeof(MONITORINFO),{},{},0};
@@ -521,7 +632,7 @@ bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden){
         WS_POPUP,x,y,GetSystemMetrics(SM_CXVIRTUALSCREEN),GetSystemMetrics(SM_CYVIRTUALSCREEN),
         nullptr,nullptr,wc.hInstance,this);
     if(!window)return false;
-    frame=std::make_unique<SaverFrame>();
+    ready=ticking=false;
     desktop=std::move(model.layout);
     model.layout=Layout{};
     model.layout.grid=SaverFrame::gridFor(display.right-display.left,display.bottom-display.top);
@@ -535,21 +646,89 @@ bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden){
 void ScreenSaver::close(Model& model){
     if(!window)return;
     leaving=true;
+    KillTimer(window,motionTimer);
+    if(renderer)renderer->cancel();
     DestroyWindow(window);window=nullptr;
-    frame.reset();
+    renderer.reset();
+    image={};ready=ticking=false;
     model.layout=std::move(desktop);
     SetCursor(LoadCursorW(nullptr,IDC_ARROW));
 }
-void ScreenSaver::update(Model& model,const Config& settings){
+void SaverImage::animate(HDC dc,const RECT& display,Tick now){
+    if(motion.tracks.empty())return;
+    motion.paint(pixels.data(),width,height,now,brightness);
+    // Update just the tiny previous and current footprints, including the
+    // erased end of a wrapping sweep. Never upload another full wall here.
+    BITMAPINFO bi{};
+    auto& header=bi.bmiHeader;
+    header.biSize=sizeof(header);header.biPlanes=1;header.biBitCount=32;
+    auto blit=[&](RECT r){
+        int w=r.right-r.left,h=r.bottom-r.top;
+        patch.resize(size_t(w)*h);
+        for(int i=0;i<h;++i)std::copy_n(pixels.data()+(i+r.top)*width+r.left,w,patch.data()+i*w);
+        header.biWidth=w;header.biHeight=-h;
+        int dw=display.right-display.left,dh=display.bottom-display.top;
+        int x=MulDiv(r.left,dw,width),y=MulDiv(r.top,dh,height);
+        StretchDIBits(dc,display.left+x,display.top+y,MulDiv(r.right,dw,width)-x,MulDiv(r.bottom,dh,height)-y,
+                      0,0,w,h,patch.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
+    };
+    auto& current=motion.regions;
+    for(size_t i=0;i<std::max(previous.size(),current.size());++i){
+        if(i>=current.size()){blit(previous[i]);continue;}
+        RECT r=current[i],overlap{};
+        if(i<previous.size()){
+            if(IntersectRect(&overlap,&previous[i],&r))UnionRect(&r,&previous[i],&current[i]);
+            else blit(previous[i]);
+        }
+        blit(r);
+    }
+    motion.restore(pixels.data(),width);
+    previous.swap(current);
+}
+void SaverImage::present(HDC dc,const RECT& r,Tick now){
+    // Composite before the single full blit. Even on a swap there is no
+    // intermediate frame with the animated marks missing.
+    bool moving=!motion.tracks.empty();
+    if(moving)motion.paint(pixels.data(),width,height,now,brightness);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=width;
+    bi.bmiHeader.biHeight=-height;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
+    if(width==r.right-r.left && height==r.bottom-r.top){
+        SetDIBitsToDevice(dc,r.left,r.top,width,height,0,0,0,height,pixels.data(),&bi,DIB_RGB_COLORS);
+    }else{
+        SetStretchBltMode(dc,HALFTONE);
+        SetBrushOrgEx(dc,0,0,nullptr);
+        StretchDIBits(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,0,0,width,height,
+                      pixels.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
+    }
+    if(moving){
+        motion.restore(pixels.data(),width);
+        previous.swap(motion.regions);
+    }
+}
+
+void ScreenSaver::update(const Model& model,const Config& settings){
     if(!window || leaving)return;
     try{
-        if(frame->render(model,settings,display.right-display.left,display.bottom-display.top,utcSeconds())){
-            InvalidateRect(window,&display,FALSE);
-            UpdateWindow(window);
-            return;
-        }
-    }catch(const std::bad_alloc&){}
-    PostMessageW(owner,exitSaverMsg,0,0);
+        if(!renderer)renderer=std::make_unique<SaverRenderer>(window);
+        renderer->submit(model,settings,display,liveMotion);
+    }catch(const std::exception&){
+        leaving=true;
+        PostMessageW(owner,exitSaverMsg,0,0);
+    }
+}
+
+void ScreenSaver::presentNext(){
+    ready=false;
+    if(!renderer || !renderer->take(image))return;
+    if(image.motion.tracks.empty()){
+        if(ticking)KillTimer(window,motionTimer);
+        ticking=false;
+    }else if(!ticking){
+        ticking=SetTimer(window,motionTimer,motionInterval,nullptr)!=0;
+    }
+    InvalidateRect(window,&display,FALSE);
+    UpdateWindow(window);
 }
 LRESULT CALLBACK ScreenSaver::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_NCCREATE)SetWindowLongPtrW(w,GWLP_USERDATA,LONG_PTR(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
@@ -558,22 +737,28 @@ LRESULT CALLBACK ScreenSaver::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_SETCURSOR:SetCursor(nullptr);return TRUE;
     case WM_ERASEBKGND:return 1;
+    case frameReadyMsg:
+        if(s->leaving || !s->renderer)return 0;
+        if(!wp)break;
+        // Already moving? Adopt the finished background on the next tick
+        // without resetting the timer or inserting an extra short frame.
+        if(s->ticking)s->ready=true;
+        else s->presentNext();
+        return 0;
+    case WM_TIMER:
+        if(wp==motionTimer && s->ticking && !s->leaving){
+            if(s->ready)s->presentNext();
+            else if(HDC dc=GetDC(w)){
+                s->image.animate(dc,s->display,motionTime());
+                ReleaseDC(w,dc);
+            }
+        }
+        return 0;
     case WM_PAINT:{
         PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);
-        if(s->frame && !s->frame->pixels.empty()){
-            auto& f=*s->frame;auto& r=s->display;
-            BITMAPINFO bi{};
-            bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=f.width;
-            bi.bmiHeader.biHeight=-f.height;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
-            if(f.width==r.right-r.left && f.height==r.bottom-r.top){
-                SetDIBitsToDevice(dc,r.left,r.top,f.width,f.height,0,0,0,f.height,
-                                  f.pixels.data(),&bi,DIB_RGB_COLORS);
-            }else{
-                SetStretchBltMode(dc,HALFTONE);
-                SetBrushOrgEx(dc,0,0,nullptr);
-                StretchDIBits(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,0,0,f.width,f.height,
-                              f.pixels.data(),&bi,DIB_RGB_COLORS,SRCCOPY);
-            }
+        if(!s->image.pixels.empty()){
+            auto& r=s->display;
+            s->image.present(dc,r,motionTime());
             ExcludeClipRect(dc,r.left,r.top,r.right,r.bottom);
         }
         FillRect(dc,&ps.rcPaint,HBRUSH(GetStockObject(BLACK_BRUSH)));

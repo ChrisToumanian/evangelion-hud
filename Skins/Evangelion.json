@@ -125,7 +125,6 @@
       {"shape": "polygon", "ink": "primary", "points": [2,164,2,157,9,164], "stroke": 0},
       {"shape": "line", "ink": "primary", "points": [12,164,187,164,187,155], "opacity": 0.74},
       {"shape": "line", "ink": "guide", "points": [145,25,185,25], "opacity": 0.4},
-      {"shape": "line", "ink": "guide", "points": [0,25,7,25], "motion": "sweep", "stroke": 1.4},
       {"shape": "line", "ink": "guide", "points": [171,25,185,25], "motion": "blink", "period": 5, "opacity": 0.95, "stroke": 1.15}
     ],
     "side": [
@@ -136,7 +135,7 @@
     "bar": [
       {"shape": "line", "ink": "primary", "points": [0,1,60,1,65,5,292,5], "opacity": 0.65, "stroke": 0.7},
       {"shape": "line", "ink": "primary", "points": [0,44,292,44], "stroke": 0.8, "opacity": 0.52},
-      {"shape": "line", "ink": "guide", "points": [0,44,12,44], "motion": "sweep", "stroke": 1.4},
+      {"shape": "line", "ink": "guide", "points": [0,44,12,44], "motion": "sweep", "alternate": true, "stroke": 1.4},
       {"shape": "line", "ink": "primary", "points": [251,2,289,2], "motion": "pulse", "stroke": 0.75, "opacity": 0.76}
     ],
     "readout": [

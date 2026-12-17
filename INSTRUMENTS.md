@@ -114,6 +114,10 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 
 **Air quality** uses the [AirNow US AQI categories](https://www.airnow.gov/aqi/aqi-basics/). The status label is green for Good (0–50), your primary color for Moderate (51–100) and Unhealthy for Sensitive Groups (101–150) and red for Unhealthy (151–200), Very Unhealthy (201–300) and Hazardous (301+). The side column keeps your primary color.
 
+**Air pollution map** fills a whole block in both skins and can take the center position in the screensaver. The crosshair marks your selected location and the number beside its name is the modeled US AQI. **Peak AQI** is the highest of the 77 model samples across the region.
+
+Once an hour, the map sends an 11 × 7 grid of coordinates around your chosen location to [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) in one request. The grid spans 280 miles from west to east. The HUD interpolates the [Copernicus Atmosphere Monitoring Service (CAMS)](https://atmosphere.copernicus.eu/) estimates between samples, then groups the hexagons into color bands. Nearby city values are regional estimates. Small hexagons do not imply street-level accuracy. The map discards incomplete grids and expires the last good data after two hours.
+
 ![Simulated active fire report](docs/fire-alert.png) ![Simulated unhealthy air quality](docs/air-bad.png)
 
 | Reading | Data and coverage | Refresh |
@@ -123,6 +127,7 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 | Active fires | Up to ten reported US wildfires within 250 miles, ordered by warning status and distance, from [NIFC WFIGS](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0). Distance is to the reported origin. Shows acreage, containment, last update and discovery time when available. The HUD filters the national feed locally. | 30 min |
 | Lightning | [WxAlerts](https://api.wxalerts.org/) GOES GLM optical flashes in the previous 30 minutes in covered parts of the Americas. Flashes can occur within clouds. Reports within 10 miles can trigger priority. | 5 min |
 | Air quality | [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) and [CAMS](https://atmosphere.copernicus.eu/) modeled US AQI, PM₂.₅, PM₁₀, ozone and CO. Where available, an overhead [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) smoke polygon via [WildfireData](https://wildfiredata.dev/) is dated separately. | Hourly |
+| Air pollution map | Regional US AQI estimates from [CAMS](https://atmosphere.copernicus.eu/) via [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api), interpolated locally over the built-in coastline and city atlas. | Hourly |
 | Weather radar | [RainViewer](https://www.rainviewer.com/api.html) up to four recent radar frames where covered. The timestamp follows the current frame. The map projection is approximate. | 15 min |
 | Volcanoes | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/) monitored US volcanoes at elevated alert levels. | Hourly |
 | Ocean buoys | [NOAA NDBC](https://www.ndbc.noaa.gov/) latest nearby marine observations including water temperature, waves, period and wind. When available the closest wave buoy uses a separate spectral swell report. | Hourly |

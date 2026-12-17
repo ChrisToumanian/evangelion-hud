@@ -662,6 +662,95 @@
             label(format(L"%03d°  +%.0f°",int(std::round(obj.lon))%360,obj.lat),88+moreX,151+moreY,90,11.5f,mint,true,mono,true);
         }else if(count)label(sky.figures[selected].name,9,151+moreY,170+moreX,11.6f,hot,false,mono,true,true);
     }
+    void pollutionPanel(const Instrument& v){
+        const auto& field=*v.airField;
+        const float width=188+moreX,height=165+moreY,cx=width/2,cy=(airPlotTop+height)/2;
+        const bool large=moreY>0;
+        auto& map=featureMap?*featureMap:surface.regionalMaps[PollutionMap];
+        // The weather layer fills the entire plot, including the usual sidebar.
+        // Cache the sampled field and coastline together at display resolution.
+        bool mapped=map.prepare(config.place,AirField::span/2,std::max(480,surface.size),false,
+                                int(moreX),v.airField);
+        if(mapped){
+            Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
+                         reinterpret_cast<BYTE*>(map.pixels.data()));
+            ImageAttributes edges;
+            edges.SetWrapMode(WrapModeTileFlipXY);
+            // Crop equally north and south so the plot keeps its scale and
+            // the city labels stay registered with the underlying coastline.
+            float crop=map.height*airPlotTop/(2.f*height);
+            g.DrawImage(&patch,RectF(0,airPlotTop,width,height-airPlotTop),0,crop,
+                        REAL(map.width),map.height-2*crop,UnitPixel,&edges);
+        }else box(0,airPlotTop,width,height-airPlotTop,Color(15,13,28));
+        const auto font=skin?L"Arial":L"Bahnschrift";
+        const int weight=skin?FontStyleBold:FontStyleRegular;
+        const Color amber=skin && config.color==orange?Color(255,161,53):hot;
+        const Color dark(10,7,17);
+        if(!skin){
+            for(float x:{1.f,width-1})for(float y:{1.f,height-1}){
+                stroke(x,y,x+(x<cx?13:-13),y,line,2.2f);
+                stroke(x,y,x,y+(y<cy?10:-10),line,2.2f);
+            }
+        }
+        auto upper=[](wstring s){CharUpperBuffW(s.data(),DWORD(s.size()));return s;};
+        auto plaque=[&](const RectF& r,Color tint,float strokeWidth){
+            float x=r.X,y=r.Y,w=r.Width,h=r.Height;
+            GraphicsPath outline;
+            if(skin){
+                float d=std::min(h*.4f,4.f);
+                outline.AddArc(x,y,d,d,180,90);outline.AddArc(x+w-d,y,d,d,270,90);
+                outline.AddArc(x+w-d,y+h-d,d,d,0,90);outline.AddArc(x,y+h-d,d,d,90,90);
+                outline.CloseFigure();
+                Pen glow(faded(tint,52),strokeWidth+1.7f);g.DrawPath(&glow,&outline);
+            }else outline.AddRectangle(r);
+            SolidBrush base(faded(dark,195));g.FillPath(&base,&outline);
+            Pen border(tint,strokeWidth);g.DrawPath(&border,&outline);
+        };
+        auto tag=[&](const RectF& r,const wstring& s,float size,Color tint,bool strong){
+            plaque(r,tint,strong?1.15f:.7f);
+            label(s,r.X+2,r.Y+r.Height*.5f,r.Width-4,size,tint,false,font,true,true,weight);
+        };
+        if(!mapped)return;
+
+        // Labels sit next to the exact projected points. Try both sides of
+        // each city, prioritizing the selected place and the largest cities.
+        vector<RectF> busy;
+        auto local=upper(config.place.name)+L"  "+v.headline;
+        float lw=std::min(width*.54f,textWidth(local,12,font,weight)+9);
+        RectF main(cx-lw/2,cy-27,lw,17);
+        tag(main,local,12,amber,true);
+        Pen ring(amber,1.25f);
+        g.DrawEllipse(&ring,cx-4,cy-4,8.f,8.f);
+        stroke(cx,cy-9,cx,cy-3,amber);stroke(cx-7,cy,cx+7,cy,amber);
+        stroke(cx,cy+3,cx,cy+7,amber);
+        busy.push_back(main);busy.emplace_back(cx-12,cy-10,24,20);
+        auto room=[&](RectF r){
+            r.Inflate(3,3);
+            if(r.X<2 || r.Y<airPlotTop+2 || r.GetRight()>width-2 || r.GetBottom()>height-2)return false;
+            for(auto& other:busy)if(r.IntersectsWith(other))return false;
+            return true;
+        };
+        int remaining=large?12:5;
+        for(const auto& city:map.cities){
+            if(!remaining)break;
+            float x=cx+city.x,y=cy+city.y;
+            if(!room({x-1,y-1,2,2}) || !_wcsicmp(city.name.c_str(),config.place.name.c_str()))continue;
+            float miles=AirField::span/width;
+            int aqi=int(std::round(field.sample(city.x*miles,-city.y*miles)));
+            auto text=upper(city.name)+L"  "+std::to_wstring(aqi);
+            float w=textWidth(text,9.4f,font,weight)+8;
+            if(w>width*.41f)continue;
+            for(auto offset:{PointF(-w/2,-18),PointF(-w/2,5),PointF(5,-6.5f),PointF(-w-5,-6.5f)}){
+                RectF pos(x+offset.X,y+offset.Y,w,13);
+                if(!room(pos))continue;
+                auto tint=skin?amber:ice;
+                tag(pos,text,9.4f,tint,false);
+                box(x-1.2f,y-1.2f,2.4f,2.4f,tint);
+                busy.push_back(pos);busy.emplace_back(x-2,y-2,4,4);
+                --remaining;break;
+            }
+        }
+    }
     void instrument(){
         auto found=model.instruments.find(l.focus);if(found==model.instruments.end())return;
         auto& v=found->second;
@@ -670,9 +759,11 @@
         const auto* mono=L"Consolas";
         bool local=v.aqi>=0 || v.kind==Instrument::Map || v.kind==Instrument::Precipitation ||
                    v.kind==Instrument::Solar || v.kind==Instrument::Lunar || v.kind==Instrument::StarDome;
-        auto title=l.focus==FlightRestrictions?wstring(L"FAA TFR"):wstring(config.tr(channel(l.focus).name));
-        for(auto& ch:title)ch=towupper(ch);
+        auto title=l.focus==FlightRestrictions?wstring(L"FAA TFR"):
+                   wstring(config.tr(l.focus==PollutionMap?L"Air pollution":channel(l.focus).name));
+        CharUpperBuffW(title.data(),DWORD(title.size()));
         float chip=std::clamp(22+title.size()*6.25f,68.f,126.f);
+        if(!skin && v.airField)chip=std::min(168.f,textWidth(title,11.5f,L"Bahnschrift")+20);
         if(fireAlert){
             box(1,1,186+moreX,163+moreY,faded(Color(200,10,10),28));
             if(!skin)for(float x=chip+1;x<119;x+=6)
@@ -686,8 +777,10 @@
         bool caution=fireAlert || (v.warning && !local);
         wstring right=caution?config.tr(L"CAUTION"):local?config.place.name:v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
         if(v.kind==Instrument::StationTrack)right=v.headline;
+        if(v.airField)right=format(L"%ls  %d",config.tr(L"PEAK AQI"),v.airField->values[v.airField->peak]);
         if(skin)masthead(title,right,caution?red:ice,local?L"Segoe UI":mono,11.7f);
         else label(right,chip,16,180+moreX-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
+        if(v.airField){pollutionPanel(v);return;}
         if(skin && !v.offline){
             if(v.kind==Instrument::Lunar||v.kind==Instrument::Jovian||v.kind==Instrument::Solar)
                 calibration(17,38,154+moreX,80+moreY);
@@ -702,7 +795,7 @@
             label(b,102+moreX,y,76,11.6f,active?mint:ice,true,mono,true);
         };
         auto center=[&](wstring text,float y,float height,Color ink){
-            label(text,9,y,170,height,ink,false,mono,true,true);
+            label(text,9,y,170+moreX,height,ink,false,mono,true,true);
         };
         switch(v.kind){
         case Instrument::StationTrack:stationPanel(v);return;

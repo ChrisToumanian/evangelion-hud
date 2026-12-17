@@ -30,7 +30,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, EndMetric,
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, PollutionMap, EndMetric,
     // Non-sensor rows in Readings. Keep outside the sampled metric arrays.
     LaunchBar, MusicBar, MeterBar, GraphBar, ReadingEnd };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
@@ -129,6 +129,7 @@ inline constexpr Channel channels[]{
     {SolarPotential,L"Solar potential",Snow,EnergyGroup,L"Open-Meteo",3600},
     {FlightRestrictions,L"Flight restrictions",FlightRestrictions,TrafficGroup,L"FAA TFR",300},
     {CruiseShips,L"Cruise ships",CruiseShips,TrafficGroup,L"Open Waters AIS",300},
+    {PollutionMap,L"Air pollution map",PollutionMap,EarthGroup,L"CAMS / Open-Meteo",3600},
 };
 static_assert(std::size(channels)==EndMetric-Count-1);
 constexpr const Channel& channel(Metric id){return channels[int(id)-Count-1];}
@@ -198,6 +199,7 @@ struct Skin {
         float stroke=1,opacity=1;
         enum Motion {Still,Sweep,Pulse,Blink} motion=Still;
         int period=6,offset=0;
+        bool alternate=false;
     };
     struct Field {
         float x,y,width,size;
@@ -556,12 +558,21 @@ struct Contact {
 struct JovianView;
 struct StationView;
 struct StarView;
+// Regular north-up grid in the same azimuthal equidistant projection as
+// the coastline atlas. Each model sample covers tens of miles.
+struct AirField {
+    static constexpr int cols=11,rows=7,count=cols*rows,spacing=28,span=(cols-1)*spacing;
+    std::array<int,count> values{};
+    int peak=0;
+    float sample(float east,float north) const;
+};
 struct Instrument {
-    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome,Mix} kind=Numeric;
+    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome,Mix,AirMap} kind=Numeric;
     wstring headline,unit,caption,legend;
     vector<FieldValue> fields;
     vector<Contact> points;
     vector<DsnLink> links;
+    std::shared_ptr<const AirField> airField;
     std::shared_ptr<JovianView> jovian;
     std::shared_ptr<StationView> station;
     std::shared_ptr<StarView> sky;
@@ -771,9 +782,39 @@ struct MapLayer {
     vector<uint32_t> pixels;
     int width=0,height=0,range=0;
     double lat=0,lon=0;
-    bool prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth=0);
+    std::shared_ptr<const AirField> airField;
+    bool prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth=0,
+                 std::shared_ptr<const AirField> air={});
+};
+// Small animated accents live above the sampled image. Coordinates are
+// physical pixels in the desktop DIB or in the unprojected screensaver wall.
+struct MotionLayer {
+    struct Point {float x=0,y=0;};
+    enum Kind {Sweep,Pulse,Blink,Rotate,Chase};
+    struct Track {
+        Kind kind;
+        vector<Point> path;
+        Point pivot,travel;
+        uint32_t color;
+        float stroke;
+        unsigned periodMs,delayMs;
+        int steps=0;
+        float phase(Tick now) const {return float((now+delayMs)%periodMs)/periodMs;}
+        void map(float sx,float sy,float dx,float dy);
+    };
+    bool live=false;
+    unsigned candidates=0;
+    vector<Track> tracks;
+    void clear(){candidates=0;tracks.clear();}
+    // Restore in reverse order so overlapping accents cannot leave trails or
+    // contaminate a subsequent frame comparison, row slide or crossfade.
+    vector<RECT> regions;
+    vector<uint32_t> saved;
+    void paint(uint32_t* pixels,int width,int height,Tick now,int wallBrightness=-1);
+    void restore(uint32_t* pixels,int width);
 };
 struct Surface {
+    MotionLayer motion;
     MapLayer airMap,satMap,seaMap;
     std::map<Metric,MapLayer> regionalMaps;
     struct Part { unsigned delayMs; RECT area; bool moving=false; };

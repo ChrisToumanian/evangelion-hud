@@ -8,6 +8,33 @@
     float phase(int period,int offset=0) const {
         return config.animate?float((model.viewUtc+offset)%period)/period:0;
     }
+    bool liveArt() const {return config.animate && surface.motion.live;}
+    // Capture only decorations. Hold the phase for a whole reading across
+    // sample updates, even if a different label or sensor value comes in.
+    void animatePath(MotionLayer::Kind kind,Color color,float stroke,vector<PointF> path,
+                     unsigned seconds,unsigned salt,int offset=0,PointF pivot={},PointF travel={},int steps=0){
+        if(path.empty() || path.size()>48)return;
+        unsigned key=unsigned(l.focus)+salt*131u;
+        key^=key>>16;key*=0x7feb352du;key^=key>>15;key*=0x846ca68bu;key^=key>>16;
+        auto& track=surface.motion.tracks.emplace_back();
+        track.kind=kind;track.color=color.GetValue();
+        track.periodMs=seconds*1000;
+        if(kind==MotionLayer::Sweep || kind==MotionLayer::Rotate)
+            track.periodMs=seconds*(870+(key>>16)%261);
+        track.delayMs=(key%track.periodMs+offset*1000u)%track.periodMs;
+        track.steps=steps;
+        PointF axes[]={{0,0},{1,0},pivot,travel};
+        g.TransformPoints(CoordinateSpaceDevice,CoordinateSpaceWorld,axes,4);
+        track.pivot={axes[2].X,axes[2].Y};
+        track.travel={axes[3].X-axes[0].X,axes[3].Y-axes[0].Y};
+        track.stroke=stroke*std::hypot(axes[1].X-axes[0].X,axes[1].Y-axes[0].Y);
+        g.TransformPoints(CoordinateSpaceDevice,CoordinateSpaceWorld,path.data(),int(path.size()));
+        track.path.reserve(path.size());
+        for(auto p:path)track.path.push_back({p.X,p.Y});
+    }
+    void lamps(float x,float y,float w,float h,Color color,int count,PointF step,unsigned salt){
+        animatePath(MotionLayer::Chase,color,0,{{x,y},{x+w,y},{x+w,y+h},{x,y+h}},count,salt,0,{},step,count);
+    }
     static int faceStyle(Skin::Face face){
         return face==Skin::Title?FontStyleBold:face==Skin::Serif?FontStyleBoldItalic:FontStyleRegular;
     }
@@ -31,13 +58,16 @@
         const float w=baseWidth?baseWidth:layer==Skin::BarArt?292:layer==Skin::SideArt?91:layer==Skin::PlotArt?172:188;
         const float h=baseHeight?baseHeight:layer==Skin::BarArt?46:layer==Skin::SideArt?41:layer==Skin::PlotArt?95:165;
         for(auto& mark:list){
+            if(layer==Skin::PanelArt && l.focus==SystemInfo && mark.points[1]>=21 && mark.points[1]<=38)continue;
+            if(mark.alternate && (surface.motion.candidates++&1))continue;
+            bool live=liveArt() && mark.motion!=Skin::Mark::Still;
             float opacity=mark.opacity;
             float t=phase(mark.period,mark.offset+int(l.focus)*7);
-            if(config.animate && mark.motion==Skin::Mark::Pulse)opacity*=.62f+.38f*cosf(6.2831853f*t);
-            if(config.animate && mark.motion==Skin::Mark::Blink && t<1.f/mark.period)continue;
+            if(!live && config.animate && mark.motion==Skin::Mark::Pulse)opacity*=.62f+.38f*cosf(6.2831853f*t);
+            if(!live && config.animate && mark.motion==Skin::Mark::Blink && t<1.f/mark.period)continue;
             bool sweep=mark.motion==Skin::Mark::Sweep;
             Color color=faded(ink(mark.ink),BYTE(opacity*255));
-            float dx=sweep?(width-12)*t:0;
+            float dx=sweep && !live?(width-12)*t:0;
             // Keep the header and footer registration marks at text scale
             // when the center screen grows. Stretch the plotting area only.
             float sx=sweep?1:width/w,sy=layer==Skin::PanelArt?1:height/h;
@@ -49,6 +79,36 @@
                 if(layer!=Skin::PanelArt || sweep)return dx+u*sx;
                 return u<w/2?u:u+(width-w);
             };
+            if(live){
+                vector<PointF> path;
+                if(mark.shape==Skin::Mark::Ellipse || mark.shape==Skin::Mark::Rectangle){
+                    float a=projectX(p[0]),b=projectX(p[0]+p[2]),u=dy+p[1]*sy,v=u+p[3]*sy;
+                    if(mark.shape==Skin::Mark::Rectangle)path={{a,u},{b,u},{b,v},{a,v}};
+                    else for(int i=0;i<24;++i){
+                        float theta=i*6.2831853f/24;
+                        path.push_back({(a+b+(b-a)*cosf(theta))*.5f,(u+v+(v-u)*sinf(theta))*.5f});
+                    }
+                }else for(size_t k=0;k<p.size();k+=2)path.push_back({projectX(p[k]),dy+p[k+1]*sy});
+                // Keep out-of-bounds custom art in the normal clipped painter.
+                bool inside=true;
+                for(auto v:path)inside&=v.X>=0 && v.X+(sweep?width-12:0)<=width && v.Y>=0 && v.Y<=height;
+                if(inside){
+                    if(mark.stroke && mark.shape!=Skin::Mark::Line)path.push_back(path.front());
+                    auto kind=sweep?MotionLayer::Sweep:mark.motion==Skin::Mark::Blink?MotionLayer::Blink:MotionLayer::Pulse;
+                    // Wide strips often have no focus metric. Give them an
+                    // independent identity even on a one-cell desktop.
+                    unsigned salt=1+layer*1024+mark.motion*256;
+                    if(layer==Skin::BarArt)
+                        salt+=l.launch?1:l.music?2:l.cooling?3:l.network?4:l.timeBar?5:
+                              l.auxiliary!=Count?6+l.auxiliary:l.graph!=Count && y>8?6+EndMetric+l.graph:
+                              y<=8?6+2*EndMetric+l.meter:6+3*EndMetric;
+                    animatePath(kind,color,mark.stroke,std::move(path),mark.period,salt,mark.offset,{},{width-12,0});
+                    continue;
+                }
+                if(sweep)dx=(width-12)*t;
+                if(mark.motion==Skin::Mark::Pulse)color=faded(color,BYTE(opacity*255*(.62f+.38f*cosf(6.2831853f*t))));
+                if(mark.motion==Skin::Mark::Blink && t<1.f/mark.period)continue;
+            }
             Pen pen(color,mark.stroke);
             SolidBrush brush(color);
             if(mark.shape==Skin::Mark::Ellipse || mark.shape==Skin::Mark::Rectangle){
@@ -108,8 +168,17 @@
         for(float r:{.48f*radius,.96f*radius})
             g.DrawEllipse(&ring,cx-r,cy-r,r*2,r*2);
         Pen segment(mint,1.8f);
-        for(int i=0;i<3;++i)g.DrawArc(&segment,cx-radius,cy-radius,2*radius,2*radius,
-                                      i*120.f+360*phase(60,int(l.focus)),13.f);
+        for(int i=0;i<3;++i){
+            if(liveArt()){
+                vector<PointF> arc;
+                for(int j=0;j<=8;++j){
+                    float a=(i*120+13.f*j/8)*rad;
+                    arc.push_back({cx+radius*cosf(a),cy+radius*sinf(a)});
+                }
+                animatePath(MotionLayer::Rotate,mint,1.8f,std::move(arc),60,6001,0,{cx,cy});
+            }else g.DrawArc(&segment,cx-radius,cy-radius,2*radius,2*radius,
+                            i*120.f+360*phase(60,int(l.focus)),13.f);
+        }
         for(float offset:{-.7f,.7f})for(int i=-2;i<=2;++i){
             float x=cx+i*radius*.7f,y=cy+offset*radius;
             stroke(x-2,y,x+2,y,mint,.65f);stroke(x,y-2,x,y+2,mint,.65f);
@@ -160,9 +229,10 @@
         field(skin->unit,r.percent?L"%":r.unit,180);
         for(int i=0;i<10;++i){
             float y=122-i*7;
-            bool lit=r.percent?i*10<r.value:i==int(phase(10)*10);
+            bool lit=r.percent?i*10<r.value:!liveArt() && i==int(phase(10)*10);
             box(133,y,lit?8:4,2,lit?mint:faded(hot,115));
         }
+        if(!r.percent && liveArt())lamps(133,122,8,2,mint,10,{0,-7},6002);
         type(r.detail,9,148,66,12,hot,Skin::Title);
         type(r.note,76,148,103,12,ink(Skin::Paper),Skin::Digits,2);
     }
@@ -287,7 +357,8 @@
                 }else{
                     polygon({{x,y},{b,y},{b-5,y+11},{x,y+11}},primary);
                     type(d.title,x+3,y+5.6f,w-9-reserve,10.5f,ink(Skin::Dark),Skin::Title);
-                    for(int k=0;k<3;k++)box(edge+dir*(k+1)*3-1,y+29,2,2,k==int(phase(3)*3)?accent:primary);
+                    for(int k=0;k<3;k++)box(edge+dir*(k+1)*3-1,y+29,2,2,!liveArt() && k==int(phase(3)*3)?accent:primary);
+                    if(liveArt())lamps(edge+dir*3-1,y+29,2,2,accent,3,{dir*3,0},6010+i);
                 }
                 if(topUnit){
                     type(d.unit,b-(vector&&right?2:6)-unit,y+6,unit,9,vector?primary:ink(Skin::Dark),Skin::Digits,2);
@@ -372,10 +443,14 @@
                     if(j)stroke(3+(j-1)*step,py,3+j*step,h,accent,.9f);
                     py=h;
                 }
-            }else for(int j=0;j<18;j++){
-                bool lit=d.percent>=0?j<d.percent*.18:j==int(phase(18,i*3)*18);
-                float u=3+j*(w-5)/18;
-                stroke(u,39,u+1,j%3?36:34,lit?accent:faded(primary,117),1.9f);
+            }else{
+                for(int j=0;j<18;j++){
+                    bool lit=d.percent>=0?j<d.percent*.18:!liveArt() && j==int(phase(18,i*3)*18);
+                    float u=3+j*(w-5)/18;
+                    stroke(u,39,u+1,j%3?36:34,lit?accent:faded(primary,117),1.9f);
+                }
+                if(d.percent<0 && liveArt())
+                    animatePath(MotionLayer::Chase,accent,1.9f,{{3,39},{4,36}},18,6020+i,0,{},{(w-5)/18,0},18);
             }
         }
         int align=mode==Skin::Orbit?2:0;
@@ -476,9 +551,11 @@
             if(s.unit==Sensor::RPM){
                 auto compass=g.Save();
                 g.TranslateTransform(gx-1,246);
-                if(s.value>0)g.RotateTransform(phase(12)*360);
+                bool turn=s.value>0 && liveArt();
+                if(s.value>0 && !turn)g.RotateTransform(phase(12)*360);
                 for(int j=0;j<3;++j){
-                    polygon({{0,-1},{1,-7},{5,-4},{3,-2}},signal);
+                    if(turn)animatePath(MotionLayer::Rotate,signal,0,{{0,-1},{1,-7},{5,-4},{3,-2}},12,6030+i);
+                    else polygon({{0,-1},{1,-7},{5,-4},{3,-2}},signal);
                     g.RotateTransform(120);
                 }
                 g.Restore(compass);
@@ -581,6 +658,7 @@
             }
         }else{
             for(int j=0;j<17;++j)box(9+j*5,118,3,j%4?2:4,faded(hot,171));
-            box(9+int(phase(17)*17)*5,114,3,4,mint);
+            if(liveArt())lamps(9,114,3,4,mint,17,{5,0},6040);
+            else box(9+int(phase(17)*17)*5,114,3,4,mint);
         }
     }

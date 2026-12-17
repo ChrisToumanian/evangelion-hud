@@ -328,6 +328,43 @@ bool containsPoint(const J& polygon,const Place& p){
     }
     return hit;
 }
+// Inverse of the local map projection. Sample all 77 positions in a
+// single hourly request, with the same physical spacing at any latitude.
+void pollution(Series& out,Load get,const Place& p,Tick utc){
+    if(!p.valid())return;
+    wstring latitudes,longitudes;
+    double phi=p.lat*deg,sl=std::sin(phi),cl=std::cos(phi);
+    for(int i=0;i<AirField::count;++i){
+        int x=i%AirField::cols-AirField::cols/2,y=AirField::rows/2-i/AirField::cols;
+        double angle=std::hypot(x,y)*AirField::spacing/3958.76,bearing=std::atan2(double(x),double(y));
+        double s=std::sin(angle),c=std::cos(angle);
+        double lat=std::asin(std::clamp(sl*c+cl*s*std::cos(bearing),-1.,1.));
+        double lon=p.lon+std::atan2(s*std::sin(bearing),cl*c-sl*s*std::cos(bearing))/deg;
+        if(i){latitudes+=L",";longitudes+=L",";}
+        latitudes+=format(L"%.4f",lat/deg);
+        longitudes+=format(L"%.4f",std::remainder(lon,360.));
+    }
+    auto root=json(get(L"air-quality-api.open-meteo.com",L"/v1/air-quality?latitude="+latitudes+
+        L"&longitude="+longitudes+L"&current=us_aqi&timeformat=unixtime"));
+    const auto& cells=arr(root);
+    if(cells.size()!=AirField::count)return;
+    auto field=std::make_shared<AirField>();
+    field->values.fill(-1);
+    Tick stamp=0;
+    for(size_t i=0;i<cells.size();++i){
+        auto& current=at(cells[i],"current");
+        Tick t=epoch(num(current,"time"));
+        double id=num(cells[i],"location_id",double(i)),aqi=num(current,"us_aqi");
+        if(!(id>=0 && id<AirField::count && std::floor(id)==id) || field->values[int(id)]!=-1 ||
+           !(aqi>=0 && aqi<=9999) || !recent(t,utc,7200) || (stamp && t!=stamp))return;
+        stamp=t;
+        field->values[int(id)]=int(std::round(aqi));
+        if(field->values[int(id)]>field->values[field->peak])field->peak=int(id);
+    }
+    auto& v=out[PollutionMap];
+    v.kind=Instrument::AirMap;v.stamp=stamp;v.aqi=field->values[AirField::count/2];
+    v.headline=std::to_wstring(v.aqi);v.unit=L"US AQI";v.airField=std::move(field);
+}
 void air(Series& out,Load get,const Place& p,Tick utc){
     auto root=json(get(L"air-quality-api.open-meteo.com",L"/v1/air-quality?"+params(p)+
         L"&current=us_aqi,pm2_5,pm10,ozone,carbon_monoxide,aerosol_optical_depth&timeformat=unixtime"));
@@ -829,6 +866,7 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     case Wildfires:wildfires(out,get,p,utc);break;
     case Lightning:lightning(out,get,p,utc);break;
     case AirQuality:air(out,get,p,utc);break;
+    case PollutionMap:pollution(out,get,p,utc);break;
     case Radar:radar(out,get,p,utc);break;
     case Volcano:volcano(out,get,p);break;
     case Ocean:buoys(out,get,c,utc);break;

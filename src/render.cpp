@@ -6,6 +6,143 @@
 
 namespace hud {
 using namespace Gdiplus;
+void MotionLayer::Track::map(float sx,float sy,float dx,float dy){
+    auto move=[&](Point& p){p.x=p.x*sx+dx;p.y=p.y*sy+dy;};
+    for(auto& p:path)move(p);
+    move(pivot);travel.x*=sx;travel.y*=sy;stroke*=sy;
+}
+
+namespace {
+// Invert the wall sampler for the handful of animated vertices. Static
+// maps, labels, bloom and floor reflections remain in the cached frame.
+PointF onWall(float x,float y,int width,int height){
+    float target=(2*x+1)/width-1,u=target;
+    for(int i=0;i<3;++i)u=target/(1+.045f*(1-u*u));
+    return {(.5f+.5f*u)*width-.5f,y+(y-height*.49f)*.105f*u*u};
+}
+// GDI+ can serialize even unrelated draws while the background thread
+// scales a tile. Rasterize the small projected accents directly against the
+// opaque wall. Edge distance gives fractional-pixel coverage at any angle.
+void wallAccent(uint32_t* pixels,int stride,const RECT& bounds,const PointF* path,
+                int count,float stroke,Color color){
+    struct Edge {float x,y,dx,dy,inverse;};
+    Edge edges[48];
+    int n=0;
+    for(int i=stroke?1:0;i<count;++i){
+        auto a=path[i?i-1:count-1],b=path[i];
+        float dx=b.X-a.X,dy=b.Y-a.Y,len2=dx*dx+dy*dy;
+        if(len2>0)edges[n++]={a.X,a.Y,dx,dy,1.f/len2};
+    }
+    if(!n)return;
+    const float radius=stroke*.5f;
+    const unsigned rgb=color.GetValue();
+    for(int y=bounds.top;y<bounds.bottom;++y)for(int x=bounds.left;x<bounds.right;++x){
+        float distance2=1e20f;
+        bool inside=false;
+        for(int i=0;i<n;++i){
+            const auto& e=edges[i];
+            float u=x-e.x,v=y-e.y;
+            if(!stroke && (v<0)!=(v<e.dy) && u<e.dx*v/e.dy)inside=!inside;
+            float t=std::clamp((u*e.dx+v*e.dy)*e.inverse,0.f,1.f);
+            u-=e.dx*t;v-=e.dy*t;
+            distance2=std::min(distance2,u*u+v*v);
+        }
+        float d=std::sqrt(distance2);
+        float coverage=stroke?std::min(stroke,.5f+radius-d):.5f+(inside?d:-d);
+        if(coverage<=0)continue;
+        unsigned a=unsigned(std::min(1.f,coverage)*color.GetA()+.5f);
+        auto& pixel=pixels[y*stride+x];
+        unsigned result=0;
+        for(int shift:{0,8,16}){
+            auto channel=[shift](unsigned p){return (p>>shift)&255;};
+            result|=((channel(pixel)*(255-a)+channel(rgb)*a+127)/255)<<shift;
+        }
+        pixel=result;
+    }
+}
+}
+
+void MotionLayer::paint(uint32_t* pixels,int width,int height,Tick now,int wallBrightness){
+    regions.clear();saved.clear();
+    bool curved=wallBrightness>=0;
+    for(auto& track:tracks){
+        const float t=track.phase(now);
+        float opacity=1,angle=0,at=0;
+        switch(track.kind){
+        case Sweep:at=t;opacity=std::min({1.f,50*t,50*(1-t)});break;
+        case Pulse:opacity=.62f+.38f*cosf(6.2831853f*t);break;
+        case Blink:opacity=std::clamp((t*track.periodMs-940)/120,0.f,1.f);
+            opacity*=std::min(1.f,(1-t)*track.periodMs/120);break;
+        case Rotate:angle=t*6.2831853f;break;
+        case Chase:at=t*track.steps;break;
+        }
+        const float c=cosf(angle),s=sinf(angle);
+        // Cross-fade neighbouring indicator lamps without changing the data
+        // bars beneath them. A wrap never draws a line through the whole row.
+        for(int pass=0;pass<=(track.kind==Chase);++pass){
+            float offset=at,alpha=opacity;
+            if(track.kind==Chase){
+                float frac=at-int(at);
+                alpha=pass?frac:1-frac;
+                offset=float((int(at)+pass)%track.steps);
+            }
+            if(alpha<=0)continue;
+            PointF path[48];
+            int count=0;
+            float x0=float(width),y0=float(height),x1=0,y1=0;
+            for(auto p:track.path){
+                float x=p.x-track.pivot.x,y=p.y-track.pivot.y;
+                PointF v(track.pivot.x+x*c-y*s+offset*track.travel.x,
+                         track.pivot.y+x*s+y*c+offset*track.travel.y);
+                if(curved)v=onWall(v.X,v.Y,width,height);
+                x0=std::min(x0,v.X);y0=std::min(y0,v.Y);x1=std::max(x1,v.X);y1=std::max(y1,v.Y);
+                path[count++]=v;
+            }
+            int pad=2+int(track.stroke);
+            RECT r{std::max(0,int(x0)-pad),std::max(0,int(y0)-pad),
+                   std::min(width,int(x1)+pad+1),std::min(height,int(y1)+pad+1)};
+            if(IsRectEmpty(&r))continue;
+            regions.push_back(r);
+            auto start=pixels+r.top*width+r.left;
+            int w=r.right-r.left,h=r.bottom-r.top;
+            for(int i=0;i<h;++i)saved.insert(saved.end(),start+i*width,start+i*width+w);
+            Color ink(track.color);
+            float scale=curved?std::clamp(wallBrightness,20,100)*.011f:1.f;
+            auto channel=[&](BYTE v){return BYTE(std::min(255.f,scale*v));};
+            Color color(BYTE(ink.GetA()*alpha),channel(ink.GetR()),channel(ink.GetG()),channel(ink.GetB()));
+            // Bound the per-pixel work for unusually large paths in custom skins.
+            if(curved && size_t(w)*h*count<=250000){
+                wallAccent(pixels,width,r,path,count,track.stroke,color);
+                continue;
+            }
+            Bitmap patch(w,h,width*4,curved?PixelFormat32bppRGB:PixelFormat32bppPARGB,
+                         reinterpret_cast<BYTE*>(start));
+            Graphics g(&patch);
+            g.SetPageUnit(UnitPixel);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.TranslateTransform(-float(r.left),-float(r.top));
+            if(track.stroke){
+                Pen pen(color,track.stroke);
+                g.DrawLines(&pen,path,count);
+            }else{
+                SolidBrush brush(color);
+                g.FillPolygon(&brush,path,count);
+            }
+        }
+    }
+}
+void MotionLayer::restore(uint32_t* pixels,int width){
+    size_t end=saved.size();
+    for(auto it=regions.rbegin();it!=regions.rend();++it){
+        int w=it->right-it->left;
+        for(int y=it->bottom;y>it->top;){
+            end-=w;
+            std::copy_n(saved.data()+end,w,pixels+(--y)*width+it->left);
+        }
+    }
+    saved.clear();
+}
+
 Surface::~Surface(){
     if(dc){SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);}
 }
@@ -15,7 +152,7 @@ bool Surface::resize(Grid next){
         grid=next;
         return true;
     }
-    titles.clear();
+    motion.clear();titles.clear();
     BITMAPINFO bi{};
     auto& b=bi.bmiHeader;
     b.biSize=sizeof(b);b.biWidth=next.width();b.biHeight=-next.height();b.biPlanes=1;b.biBitCount=32;
@@ -33,7 +170,7 @@ bool Surface::resize(Grid next){
 
 namespace {
 const Color red(255,65,39);
-constexpr int instrumentY=57,rowsY=42,rowHeight=20;
+constexpr int instrumentY=57,rowsY=42,rowHeight=20,airPlotTop=31;
 Color faded(Color c,BYTE opacity){return Color(opacity,c.GetR(),c.GetG(),c.GetB());}
 
 struct Painter {
@@ -547,6 +684,10 @@ struct Painter {
     }
 #include "instruments-paint.inc"
     void frame(){
+        if(!skin && l.focus==PollutionMap){
+            auto it=model.instruments.find(l.focus);
+            if(it!=model.instruments.end() && it->second.airField)return;
+        }
         float width=188+moreX,height=165+moreY;
         auto edge=faded(line,210);
         if(l.focus==Wildfires){
@@ -577,9 +718,9 @@ struct Painter {
     }
     void mainReading(const Reading& r,bool weather){
         auto saved=g.Save();
-        if(skin && l.widePlot)moreX=l.right()-l.left()-Panel::instrument;
+        if(l.widePlot)moreX=l.right()-l.left()-Panel::instrument;
         g.TranslateTransform(float(l.mainLeft()),float(instrumentY));
-        if(skin)g.SetClip(RectF(0,0,188+moreX,165+moreY),CombineModeIntersect);
+        if(skin || l.widePlot)g.SetClip(RectF(0,0,188+moreX,165+moreY),CombineModeIntersect);
         frame();
         if(extra(l.focus)){instrument();g.Restore(saved);return;}
         if(l.focus==SystemInfo){
@@ -1042,7 +1183,9 @@ void drawFeature(Graphics& g,Surface& atlas,MapLayer& map,const Model& model,con
     auto saved=g.Save();
     g.TranslateTransform(separate?118.f:14.f,4);
     p.frame();
-    g.SetClip(RectF(2,2,184+p.moreX,161+p.moreY),CombineModeIntersect);
+    // The air map paints all the way to its edges, including its corner marks.
+    float inset=panel.focus==PollutionMap?0.f:2.f;
+    g.SetClip(RectF(inset,inset,188+p.moreX-2*inset,165+p.moreY-2*inset),CombineModeIntersect);
     switch(panel.focus){
     case Aircraft:p.trafficGrid(model.air,model.air.feed.planes);break;
     case Marine:p.trafficGrid(model.marine,model.marine.ships());break;
@@ -1063,9 +1206,11 @@ void drawFeature(Graphics& g,Surface& atlas,MapLayer& map,const Model& model,con
 
 void Surface::render(const Model& m,const Config& c,uint32_t* output,bool desktopShadow,
                      const Channels* visiblePanels,Metric omitStrip){
+    motion.clear();
     if(!output)output=pixels;
     if(!output)return;
     grid.pack(m,c);
+    RECT unshaded{};
     {
         Bitmap buffer(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
         Graphics g(&buffer);
@@ -1086,6 +1231,17 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output,bool deskto
             if(!panels.empty())instruments[i].record(panel.focus,panel.mainLeft(),origin.y);
             auto saved=g.Save();
             g.TranslateTransform(float(origin.x/size*320),float(origin.y)*320/size);
+            if(desktopShadow && panel.focus==PollutionMap){
+                auto view=m.instruments.find(PollutionMap);
+                if(view!=m.instruments.end() && view->second.airField){
+                    // A solid raster needs no contrast shadow at its outside
+                    // edges. Record the packed location, including row shifts.
+                    float scale=size/320.f;
+                    float x=origin.x+panel.mainLeft()*scale,y=origin.y+instrumentY*scale;
+                    unshaded={LONG(std::floor(x)),LONG(std::floor(y+airPlotTop*scale)),
+                              LONG(std::ceil(x+(panel.right()-panel.left())*scale)),LONG(std::ceil(y+165*scale))};
+                }
+            }
             Painter(g,*this,m,c,panel,origin).draw(i==0);
             g.Restore(saved);
         }
@@ -1128,6 +1284,15 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output,bool deskto
                 if(x>rad)sum-=region[y*pitch+x-rad-1]>>24;
                 if(x>=0)blur[y*width+x]=sum;
             }
+        }
+        // Discard the map's horizontal blur before the vertical pass.
+        // Adjacent labels and bands keep their ordinary desktop shadows.
+        RECT area{left,top,left+width,top+height},skip{};
+        if(IntersectRect(&skip,&unshaded,&area)){
+            int start=std::max(0,int(skip.left-left)-rad-1);
+            int end=std::min(width,int(skip.right-left)+rad+1);
+            for(int y=skip.top;y<skip.bottom;++y)
+                std::fill_n(blur.data()+(y-top)*width+start,end-start,0u);
         }
         for(int x=0;x<width;x++){
             int sum=0;

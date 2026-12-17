@@ -219,6 +219,10 @@ bool loadConfig(const wstring& path, Config& c){
                 flags.get("UTC clock"):flags.get(utf8(spec.name));
             if(v.is<bool>())c.enabled[spec.id]=v.get<bool>();
         }
+        // Keep custom modes and Clear all intact when an older file lacks the map.
+        if(!flags.get("Air pollution map").is<bool>())
+            c.enabled.set(PollutionMap,(c.mode==AllMode || c.mode==EnvironmentMode) &&
+                          c.enabled[AirQuality] && (c.mask || c.mode==EnvironmentMode));
         // Move existing presets with their categories, but keep custom switches.
         if(!flags.get("PC power").is<bool>() &&
            (c.mode==NetworkMode || c.mode==GlobalMode || c.mode==HardwareMode)){
