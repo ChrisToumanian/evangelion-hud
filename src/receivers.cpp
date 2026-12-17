@@ -194,7 +194,7 @@ Instrument readAprs(const Config& c,Tick utc){
     Session stream;
     if(!stream.open(region,"14580",3000))return {};
     char request[128];
-    snprintf(request,sizeof(request),"user %s pass -1 vers norad-at-home 1.10 filter r/%.1f/%.1f/820\r\n",
+    snprintf(request,sizeof(request),"user %s pass -1 vers norad-at-home 1.11 filter r/%.1f/%.1f/820\r\n",
             call.c_str(),p.lat,p.lon);
     return aprsPositions(stream.read(request,12000),c,utc);
 }

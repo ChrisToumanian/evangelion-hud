@@ -98,7 +98,7 @@ struct Coast {
     }
 };
 
-void collect(Reader r,const Projection& project,int south,int west,int halfHeight,vector<MapLayer::City>& cities){
+void collect(Reader r,const Projection& project,int south,int west,int halfWidth,int halfHeight,vector<MapLayer::City>& cities){
     // Records are already in descending priority within each tile.
     constexpr size_t limit=48;
     while(r.left()>=6){
@@ -108,7 +108,7 @@ void collect(Reader r,const Projection& project,int south,int west,int halfHeigh
         auto name=reinterpret_cast<const char*>(r.p);
         r.p+=len;
         auto pos=project(south+double(y)/unit,west+double(x)/unit);
-        if(std::abs(pos.X)>83 || std::abs(pos.Y)>halfHeight-2)continue;
+        if(std::abs(pos.X)>halfWidth-3 || std::abs(pos.Y)>halfHeight-2)continue;
         wchar_t text[80];
         int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name,len,text,80);
         if(count<=0)continue;
@@ -127,20 +127,24 @@ double Satellite::groundMiles() const {
     return earth*std::atan2(miles*std::cos(angle),earth+miles*std::sin(angle));
 }
 
-bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite){
+bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth){
     using namespace Gdiplus;
     static const Atlas atlas;
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
-    const int extent=satellite?43:48,halfHeight=satellite?47:54;
+    // The larger viewport keeps the same geographic range and aspect
+    // ratio around the observer, including the extra area at each side.
+    const int extraHalf=extraWidth?88:0;
+    const int extent=(satellite?43:48)+extraHalf,halfHeight=(satellite?47:54)+extraHalf;
+    const int halfWidth=86+extraWidth/2;
     const int resolution=std::min(cell,960);
-    const int w=std::max(1,MulDiv(172,resolution,320)),h=std::max(1,MulDiv(halfHeight*2,resolution,320));
+    const int w=std::max(1,MulDiv(2*halfWidth,resolution,320)),h=std::max(1,MulDiv(halfHeight*2,resolution,320));
     if(width==w && height==h && lat==place.lat && lon==place.lon && range==miles)return true;
     range=0;cities.clear();
     double phi=place.lat*rad;
     Projection project{std::sin(phi),std::cos(phi),place.lon,earth*extent/miles};
     // Reject tiles outside the enclosing circle, allowing for half a tile
     // diagonal. The spherical test wraps naturally at the international date line.
-    double angle=std::hypot(86.,double(halfHeight))/project.scale + step*.71*rad;
+    double angle=std::hypot(double(halfWidth),double(halfHeight))/project.scale + step*.71*rad;
     double bound=std::cos(std::min(angle,175*rad));
     double dx[cols];
     for(int col=0;col<cols;++col)dx[col]=std::cos(((col+.5)*step-180-place.lon)*rad);
@@ -159,7 +163,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite){
             auto mid=r.p+fine,end=mid+coarse;
             int west=col*step-180;
             if(!coast.add(miles<240?Reader{r.p,mid}:Reader{mid,end},project,south,west))return false;
-            collect({end,r.end},project,south,west,halfHeight,cities);
+            collect({end,r.end},project,south,west,halfWidth,halfHeight,cities);
         }
     }
 
@@ -171,7 +175,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite){
     canvas.SetPageUnit(UnitPixel);
     canvas.Clear(Color(54,25,108,156));
     canvas.TranslateTransform(w*.5f,h*.5f);
-    canvas.ScaleTransform(w/172.f,h/(2.f*halfHeight));
+    canvas.ScaleTransform(w/(2.f*halfWidth),h/(2.f*halfHeight));
     if(coast.land.GetPointCount()){
         canvas.SetCompositingMode(CompositingModeSourceCopy);
         SolidBrush clear(Color(0,0,0,0));
@@ -188,8 +192,8 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite){
     // adding opaque boxes. This runs only when the cached map is rebuilt.
     canvas.Flush(FlushIntentionSync);
     for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-        float u=x*172.f/w,v=y*(halfHeight*2.f)/h;
-        float gap=std::min(std::max(u-10,v-26),std::max(134-u,std::min(v,halfHeight*2.f-v)-12));
+        float u=x*(2.f*halfWidth)/w,v=y*(halfHeight*2.f)/h;
+        float gap=std::min(std::max(u-10,v-26),std::max(134+extraWidth-u,std::min(v,halfHeight*2.f-v)-12));
         if(gap>=5)continue;
         auto& px=pixels[y*w+x];
         unsigned factor=unsigned(64+192*std::max(0.f,gap)/5);

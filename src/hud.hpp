@@ -711,6 +711,7 @@ struct Model {
     void shuffleOnce(const Config& c);
     void arrange(const Config& c,Tick now=GetTickCount64());
     void details(Panel& panel,const Config& c) const;
+    void readingDetails(Panel& panel,const Config& c,Tick now) const;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };
 // Only two small projected patches are cached. The atlas itself stays in
@@ -721,7 +722,7 @@ struct MapLayer {
     vector<uint32_t> pixels;
     int width=0,height=0,range=0;
     double lat=0,lon=0;
-    bool prepare(const Place& place,int miles,int cell,bool satellite);
+    bool prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth=0);
 };
 struct Surface {
     MapLayer airMap,satMap,seaMap;
@@ -761,7 +762,8 @@ struct Surface {
     ~Surface();
     bool resize(Grid next);
     bool resize(int cell){return resize(Grid{cell});}
-    void render(const Model& m,const Config& c,uint32_t* output=nullptr,bool desktopShadow=true);
+    void render(const Model& m,const Config& c,uint32_t* output=nullptr,bool desktopShadow=true,
+                const Channels* visiblePanels=nullptr,Metric omitStrip=Count);
     vector<Part> changes(const Layout& layout,const vector<uint32_t>& frame) const;
     void reveal(const Part& part,const vector<uint32_t>& frame);
     void scrollRows(const Layout& layout,const vector<uint32_t>& before,const vector<uint32_t>& after,double progress);

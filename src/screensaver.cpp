@@ -40,22 +40,60 @@ vector<Row> split(const vector<Tile>& tiles,int count){
 struct Wall {
     vector<Row> panels,bars;
     float scale=0,height=0;
+    std::array<Row,2> left,right;
 };
-Wall fit(const Layout& layout,const Grid& grid,int w,int h){
+// The center always spans both rows. Surrounding panels can only occupy
+// the left and right banks. Only wide strips may cross above or below.
+Wall featureFit(const vector<Tile>& tiles,const vector<Tile>& bars,const Grid& grid,int w,int h){
+    Wall best;
+    const float cell=float(grid.cell);
+    const int count=int(bars.size());
+    int span=0;
+    for(size_t i=0;i<tiles.size();i++){
+        auto& side=i%2?best.right:best.left;
+        auto& row=side[i/2%2];
+        row.add(tiles[i]);
+        span=std::max(span,row.width);
+    }
+    for(int b=count?1:0;b<=count;++b){
+        float width=std::max(2*(cell+span),b?cell*((count+b-1)/b):0.f);
+        float height=cell*(352+50*b)/320;
+        float scale=std::min(.942f*w/width,.694f*h/height);
+        if(scale<=best.scale)continue;
+        best.scale=scale;best.height=height*scale;
+        best.bars=split(bars,b);
+    }
+    return best;
+}
+Metric plotId(const Panel& p){
+    if(p.focus!=Count)return p.focus;
+    if(p.auxiliary!=Count)return p.auxiliary;
+    return p.graph!=Count?p.graph:p.meter;
+}
+Wall fit(const Layout& layout,const Grid& grid,int w,int h,const SaverFrame& frame){
+    Metric feature=frame.featured;
     vector<Tile> panels,bars;
-    for(size_t i=0;i<layout.panels.size();i++){
-        auto& p=layout.panels[i];
-        if(p.focus==Count)continue;
+    auto add=[&](size_t i){
+        const auto& p=layout.panels[i];
+        if(p.focus==Count || p.focus==feature)return;
         int inset=p.sideCount()?0:55;
         int top=grid.bodyTop(int(i)/grid.columns);
         panels.push_back({int(i%grid.columns)*grid.cell+grid.px(inset),grid.px(top),
                           grid.cell-2*grid.px(inset),grid.px(top+176)-grid.px(top)});
+    };
+    if(feature==Count){
+        for(size_t i=0;i<layout.panels.size();i++)add(i);
+    }else for(auto id:frame.sides){
+        auto it=std::find_if(layout.panels.begin(),layout.panels.end(),[&](auto& p){return p.focus==id;});
+        if(it!=layout.panels.end())add(it-layout.panels.begin());
     }
     for(size_t i=0;i<layout.strips.size();i++){
+        if(feature!=Count && plotId(layout.strips[i])==feature)continue;
         int col=int(i)%grid.columns,lane=int(i)/grid.columns;
         int top=grid.px(grid.laneTop(lane,col));
         bars.push_back({col*grid.cell,top,grid.cell,grid.px(grid.laneBottom(lane,col))-top});
     }
+    if(feature!=Count)return featureFit(panels,bars,grid,w,h);
     // Choose the packing with the largest uniform, legible scale. Never
     // create placeholder panels to fill the end of a short row.
     Wall best;
@@ -71,7 +109,7 @@ Wall fit(const Layout& layout,const Grid& grid,int w,int h){
             float scale=std::min(w*.942f/width,h*.694f/height);
             // A single line of numbers needn't become a billboard.
             scale=std::min(scale,std::min(.89f*w,.995f*h)/grid.cell);
-            if(scale>best.scale)best={bodies,strips,scale,height*scale};
+            if(scale>best.scale)best={bodies,strips,scale,height*scale,{},{}};
         }
     }
     return best;
@@ -127,7 +165,7 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty){
     int pairs=w>=1350 && w>h?3:w>=820?2:1;
     if(w<510)pairs=0;
     float spacing=w*.91f/(2*pairs+1);
-    float size=std::min(h*(empty?.061f:.034f),spacing*.182f);
+    float size=std::min(h*(empty?.054f:.030f),spacing*.16f);
     float y=h*(empty?.5f:.104f);
     ledTime(g,L"UTC",zulu,w*.5f,y,size*1.26f,true);
     const wchar_t* west[]={L"São Paulo",L"New York",L"Los Angeles"};
@@ -143,7 +181,8 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty){
 }
 
 struct WallEdges {float bottom,floor;};
-WallEdges compose(SaverFrame& f,const Model& m,bool shuffle,Tick utc){
+WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel& feature,Tick utc){
+    bool shuffle=config.shuffle;
     int w=f.width,h=f.height;
     auto& source=f.atlas;
     Bitmap texture(source.grid.width(),source.grid.height(),source.grid.width()*4,PixelFormat32bppPARGB,
@@ -155,23 +194,53 @@ WallEdges compose(SaverFrame& f,const Model& m,bool shuffle,Tick utc){
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
-    auto packed=fit(m.layout,source.grid,w,h);
+    auto packed=fit(m.layout,source.grid,w,h,f);
     clockRow(g,w,h,utc,packed.height==0);
     if(!packed.height)return {float(h),float(h)};
-    float top=h*.513f-packed.height/2;
-    // Pull the instruments toward the clocks without moving the reflection.
-    // Sparse walls can use more of the headroom than full ones.
-    float lift=std::round(std::min(.035f*h,.4f*(top-.126f*h)));
-    top-=lift;
-    auto paint=[&](const Row& row){
-        float left=(w-row.width*packed.scale)*.5f;
+    const float centeredTop=h*.513f-packed.height/2;
+    const float floor=centeredTop+packed.height+.016f*h;
+    // The UTC digits end at 12.5% of the screen. Keep a third of the
+    // available clearance and limit the shift on sparse, short walls.
+    const float lift=std::round(std::min(.092f*h,(centeredTop-.125f*h)*2/3));
+    float top=centeredTop-lift;
+    const float unit=source.grid.cell*packed.scale/320,step=176*unit;
+    auto drawRow=[&](const Row& row,float left,float y,float height){
         for(auto& t:row.tiles){
-            RectF dest(left,top,t.w*packed.scale,t.h*packed.scale);
+            RectF dest(left,y,t.w*packed.scale,height);
             g.DrawImage(&texture,dest,REAL(t.x),REAL(t.y),REAL(t.w),REAL(t.h),UnitPixel);
             left+=t.w*packed.scale;
         }
-        top+=row.height*packed.scale;
     };
+    auto paint=[&](const Row& row,float height){
+        drawRow(row,(w-row.width*packed.scale)*.5f,top,height);
+        top+=height;
+    };
+    if(feature.focus!=Count){
+        const float height=step*2;
+        size_t upper=(packed.bars.size()+1)/2;
+        for(size_t i=0;i<upper;i++)paint(packed.bars[i],50*unit);
+        float left=w*.5f-320*unit;
+        auto flank=[&](const std::array<Row,2>& wing,bool right){
+            int count=0;
+            for(auto& row:wing)if(row.width)++count;
+            float y=top+(height-count*step)*.5f;
+            for(auto& row:wing)if(row.width){
+                drawRow(row,right?w-left:left-row.width*packed.scale,y,step);
+                y+=step;
+            }
+        };
+        flank(packed.left,false);flank(packed.right,true);
+        auto saved=g.Save();
+        g.TranslateTransform(left,top);
+        g.ScaleTransform(unit,unit);
+        g.SetClip(RectF(0,0,640,352),CombineModeIntersect);
+        drawFeature(g,source,f.featureMap,m,config,feature);
+        g.Restore(saved);
+        top+=height;
+        for(size_t i=upper;i<packed.bars.size();i++)paint(packed.bars[i],50*unit);
+        f.bandSlot=0;f.lastStripAt=0;
+        return {top,floor};
+    }
     // Start a lone band below the clocks. Move it only on a strip shuffle,
     // never on a clock tick, and keep a row of panels at the foot of the wall.
     int bars=int(packed.bars.size()),rows=int(packed.panels.size());
@@ -188,11 +257,13 @@ WallEdges compose(SaverFrame& f,const Model& m,bool shuffle,Tick utc){
     int slots=bars<=rows?rows:rows+1;
     int next=0;
     for(int i=0;i<=rows;i++){
-        while(next<bars && (bars==1?f.bandSlot:next*slots/bars)==i)
-            paint(packed.bars[next++]);
-        if(i<rows)paint(packed.panels[i]);
+        while(next<bars && (bars==1?f.bandSlot:next*slots/bars)==i){
+            auto& band=packed.bars[next++];
+            paint(band,band.height*packed.scale);
+        }
+        if(i<rows)paint(packed.panels[i],packed.panels[i].height*packed.scale);
     }
-    return {top,top+lift+.016f*h};
+    return {top,floor};
 }
 
 // Downsample the light field before blurring. The same small texture
@@ -302,6 +373,99 @@ void project(SaverFrame& f,int brightness,WallEdges edges){
 }
 }
 
+// Select by metric, not slot. Normal shuffles can move a panel without
+// resetting its turn in the center. Include plots waiting in the rotation.
+Panel SaverFrame::chooseFeature(const Model& m,const Config& c,Tick utc){
+    vector<Metric> pool;
+    auto add=[&](Metric id){
+        if(id==Count || !c.on(id) || std::find(pool.begin(),pool.end(),id)!=pool.end())return;
+        if(extra(id)){
+            auto it=m.instruments.find(id);
+            if(it==m.instruments.end() || it->second.offline)return;
+            const auto& v=it->second;
+            switch(v.kind){
+            case Instrument::Map:case Instrument::World:case Instrument::Solar:case Instrument::Lunar:break;
+            case Instrument::Planetary:if(v.points.size()!=8)return;break;
+            case Instrument::StationTrack:if(!v.station)return;break;
+            case Instrument::Jovian:if(!v.jovian)return;break;
+            case Instrument::StarDome:if(!v.sky)return;break;
+            case Instrument::Dish:if(v.links.empty())return;break;
+            case Instrument::Precipitation:if(v.frames.empty())return;break;
+            case Instrument::Mix:if(v.trace.size()!=6)return;break;
+            case Instrument::Chart:case Instrument::Equalizer:if(v.trace.empty())return;break;
+            default:return;
+            }
+        }else if(id!=Aircraft && id!=Marine && id!=Satellites && m.history[id].empty())return;
+        pool.push_back(id);
+    };
+    for(auto& p:m.layout.panels)if(extra(p.focus)||p.focus==Aircraft||p.focus==Marine||p.focus==Satellites)add(p.focus);
+    for(auto& b:m.layout.strips)add(plotId(b));
+    for(auto id:m.sample.extraViews)add(id);
+    if(pool.empty()){featured=Count;return {};}
+    if(std::find(pool.begin(),pool.end(),featured)==pool.end() ||
+       (c.shuffle && !m.layout.held && utc>=changeAt)){
+        featured=*std::min_element(pool.begin(),pool.end(),[&](Metric a,Metric b){
+            return lastShown[a]<lastShown[b];
+        });
+        lastShown[featured]=++sequence;
+        changeAt=utc+std::max(1,c.switchSeconds);
+    }
+    Panel panel;
+    for(auto& p:m.layout.panels)if(p.focus==featured){panel=p;break;}
+    if(panel.focus==Count){
+        panel.focus=featured;
+        m.readingDetails(panel,c,GetTickCount64());
+        m.details(panel,c);
+    }
+    panel.flip=panel.compact=panel.innerLeft=panel.innerRight=false;
+    panel.shift=0;
+    return panel;
+}
+
+void SaverFrame::chooseSides(const Layout& layout,const Config& c){
+    if(featured==Count){sides.clear();lastMoveAt=0;return;}
+    vector<Metric> pool;
+    Channels pinned;
+    for(auto& p:layout.panels){
+        if(p.focus==Count || p.focus==featured)continue;
+        pool.push_back(p.focus);
+        if(c.locks[p.focus] || std::any_of(p.side.begin(),p.side.end(),[&](Metric id){return c.locks[id];}))
+            pinned.set(p.focus);
+    }
+    // One column at each side on 16:9, two on ultrawides. Honor existing
+    // locks even if the user has pinned more than that many instruments.
+    size_t capacity=std::max<size_t>(width>=2*height?8:4,pinned.count());
+    bool move=c.shuffle && !layout.held && lastMoveAt && lastMoveAt!=layout.moveAt;
+    lastMoveAt=layout.moveAt;
+    if(pool.size()<=capacity){sides=std::move(pool);return;}
+    auto contains=[](const vector<Metric>& v,Metric id){
+        return std::find(v.begin(),v.end(),id)!=v.end();
+    };
+    // Preserve the unaffected slots, even when the center changes to a
+    // graph from a strip or to a reading previously outside the grid.
+    std::stable_partition(pool.begin(),pool.end(),[&](Metric id){return pinned[id];});
+    for(auto& id:sides)if(!contains(pool,id))id=Count;
+    sides.resize(capacity,Count);
+    auto freeSlot=[&](){
+        return std::find(sides.begin(),sides.end(),Count);
+    };
+    for(auto id:pool)if(!contains(sides,id)){
+        auto slot=freeSlot();
+        if(slot==sides.end()){
+            if(!pinned[id])break;
+            slot=std::find_if(sides.begin(),sides.end(),[&](Metric x){return !pinned[x];});
+        }
+        if(slot!=sides.end())*slot=id;
+    }
+    if(!move || pinned.count()>=capacity)return;
+    vector<Metric> waiting;
+    for(auto id:pool)if(!contains(sides,id))waiting.push_back(id);
+    size_t index=sideTurn%capacity;
+    while(pinned[sides[index]])index=(index+1)%capacity;
+    sides[index]=waiting[sideTurn%waiting.size()];
+    ++sideTurn;
+}
+
 Grid SaverFrame::gridFor(int width,int height){
     float aspect=float(width)/std::max(height,1);
     int cols=std::clamp(int(std::round(5*std::sqrt(width/1920.))),2,maxGrid);
@@ -321,9 +485,15 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc){
         p.shift=0;p.compact=p.innerLeft=p.innerRight=false;
     }
     if(!atlas.resize(layout.grid))return false;
-    atlas.render(model,config,nullptr,false);
+    auto feature=chooseFeature(model,config,utc);
+    chooseSides(layout,config);
+    // Leave the center out of the small tile atlas. Avoid rendering hidden
+    // panels or preparing their map caches until they actually rotate in.
+    Channels visible;
+    for(auto id:sides)visible.set(id);
+    atlas.render(model,config,nullptr,false,featured==Count?nullptr:&visible,featured);
     flat.resize(size_t(width)*height);pixels.resize(flat.size());
-    auto edges=compose(*this,model,config.shuffle,utc);
+    auto edges=compose(*this,model,config,feature,utc);
     bloom(*this);
     sharpen(*this);
     project(*this,config.brightness,edges);

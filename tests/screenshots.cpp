@@ -416,7 +416,7 @@ bool captureSaver(){
     zone.headline=L"15:14";zone.caption=L"UTC";zone.legend=L"2026-12-16";
     zone.add(L"JULIAN",L"2461391.13");zone.add(L"GPS WEEK",L"2449");zone.add(L"SIDEREAL",L"06:13");
     l.meter=Cpu;l.graph=Ram;
-    auto& power=m.instruments[CpuWatts];power.headline=L"38.2";power.unit=L"W";power.trace={21,22,41,56,22,28,39,40,31,23,28,42,37,61,42,19,23,38};
+    auto& power=m.instruments[CpuWatts];power.kind=Instrument::Chart;power.headline=L"38.2";power.unit=L"W";power.trace={21,22,41,56,22,28,39,40,31,23,28,42,37,61,42,19,23,38};
     l.focus=Aircraft;
     l.sources={Aircraft,Moon,CrewStations,Weather,Marine,Sun,Quakes,StarChart,AirQuality,Planets,Daylight,Dsn,Satellites,Weekly,Zulu};
     sample.extraViews={Moon,CrewStations,Sun,Quakes,StarChart,AirQuality,Planets,Daylight,Dsn,CpuWatts,Zulu};

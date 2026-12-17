@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.10.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.10.0)** adds [flight restrictions, cruise ships and expanded APRS traffic](#flight-restrictions-and-cruise-ships). Click **Shuffle sections** for a one-time shuffle and use the switch beside it to control automatic shuffling. [Upgrade from an earlier version](#upgrading).
+**[Version 1.11.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.11.0)** adds a [full-screen screensaver](#screensaver) with world clocks, a rotating central map or chart and smaller readings on either side. You can also [lock readings](#choose-what-rotates) to keep them visible through shuffles. [Upgrade from an earlier version](#upgrading).
 
 ## Choose what rotates
 
@@ -427,7 +427,11 @@ Right-click the NORAD@home tray icon and choose **Screensaver**. Move the mouse,
 
 ![Sample full-screen view with a red world clock above curved, glowing instruments and a soft floor reflection on black](docs/screensaver.png)
 
-The full-screen view sizes and centers your enabled readings on the widget’s monitor. Other monitors go black. A single wide bar starts above the panels and can move between rows when shuffle is on. The red clock row keeps UTC in the center and fits additional cities across the available width. Windows supplies the time zones, including seasonal clock changes. The screenshot uses simulated readings.
+The full-screen view sizes and centers your enabled readings on the widget’s monitor. Other monitors go black. The red clock row keeps UTC in the center and fits additional cities across the available width. Windows supplies the time zones, including seasonal clock changes. The screenshot uses simulated readings.
+
+One enabled map, chart, history graph or astronomy view takes the center of the screensaver. It spans two rows and two columns, including its sidebar. The plot expands while labels, borders and sidebar text keep their usual sizes. With shuffle on, the featured reading rotates at the selected switching pace. **Hold layout** keeps it in place.
+
+A 16:9 screen fits two smaller panels per side. Ultrawide screens (2:1 or wider) fit four per side. Extra readings rotate through those positions, with room for additional locked readings if needed. Only wide bars can cross above or below the feature. When no eligible plot is available, the regular layout fills the space.
 
 The screensaver shares the widget’s live feeds and update intervals. It starts manually from the tray. It leaves Windows lock, idle and sleep settings unchanged. Anyone looking at the screen can see enabled readings, including addresses or media titles.
 

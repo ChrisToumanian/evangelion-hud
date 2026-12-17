@@ -2,12 +2,13 @@
     void ring(float x,float y,float radius,Color tint,float width=1){
         Pen pen(tint,width);g.DrawEllipse(&pen,x-radius,y-radius,2*radius,2*radius);
     }
-    void graph(const Instrument& v,float x,float y,float width,float height){
+    void graph(const Instrument& v,float x,float y,float width,float height,double fixedHigh=-1){
         for(int i=0;i<=3;i++)stroke(x,y+height*i/3,x+width,y+height*i/3,faded(ice,72),.65f);
         for(int i=0;i<=8;i++)stroke(x+width*i/8,y,x+width*i/8,y+height,faded(ice,54),.65f);
         if(v.trace.empty())return;
         double low=0,high=1;
-        if(v.kind!=Instrument::Equalizer){
+        if(fixedHigh>=0)high=fixedHigh?fixedHigh:std::max(1.,*std::max_element(v.trace.begin(),v.trace.end())*1.15);
+        else if(v.kind!=Instrument::Equalizer){
             auto [lo,hi]=std::minmax_element(v.trace.begin(),v.trace.end());
             low=*lo;high=*hi;
             if(!v.second.empty()){
@@ -81,31 +82,43 @@
     }
     void diskOfMoon(double phase){
         // Scan the illuminated half of a sphere. The terminator is an ellipse.
-        constexpr float r=39;
-        SolidBrush dark(faded(ice,27));g.FillEllipse(&dark,55.f,39.f,78.f,78.f);
+        const float cx=94+moreX/2,cy=78+moreY/2;
+        const float zoom=1+moreY/104,r=39*zoom;
+        SolidBrush dark(faded(ice,27));g.FillEllipse(&dark,cx-r,cy-r,2*r,2*r);
         float cosine=float(cos(phase*deg));
-        for(int y=-39;y<39;++y){
+        if(moreY){
+            // Draw the terminator as a continuous curve at wall resolution.
+            vector<PointF> limb;
+            float sign=phase<180?1.f:-1.f;
+            for(int i=-90;i<=90;i++)limb.emplace_back(cx+sign*r*cos(i*deg),cy+r*sin(i*deg));
+            for(int i=90;i>=-90;i--)limb.emplace_back(cx+sign*r*cosine*cos(i*deg),cy+r*sin(i*deg));
+            SolidBrush lit(faded(hot,226));
+            g.FillPolygon(&lit,limb.data(),int(limb.size()));
+        }else for(int y=-39;y<39;++y){
             float dx=sqrt(r*r-(y+.5f)*(y+.5f));
             float x=phase<180?cosine*dx:-dx;
             box(94+x,78+y,dx*(1-cosine),1.18f,faded(hot,226));
         }
         for(auto pt:{PointF(86,55),PointF(76,72),PointF(83,83),PointF(110,64),PointF(120,75),PointF(98,100)}){
-            float r=pt.X==76?9.f:pt.X==98?4.f:6.f;
+            float r=(pt.X==76?9.f:pt.X==98?4.f:6.f)*zoom;
+            pt.X=cx+(pt.X-94)*zoom;pt.Y=cy+(pt.Y-78)*zoom;
             SolidBrush maria(Color(50,17,9,4));g.FillEllipse(&maria,pt.X-r,pt.Y-r,r*2,r*2);
             ring(pt.X,pt.Y,r,faded(ice,63),.6f);
         }
-        ring(94,78,r,faded(ice,200));ring(94,78,45,faded(ice,76),.6f);
+        ring(cx,cy,r,faded(ice,200));ring(cx,cy,45*zoom,faded(ice,76),.6f);
         for(int i=0;i<36;i++){
             double a=i*10*deg;
-            auto n=i%9?47.f:51.f;stroke(94+45*cos(a),78+45*sin(a),94+n*cos(a),78+n*sin(a),i%9?ice:mint,.8f);
+            auto n=i%9?47.f:51.f;stroke(cx+45*zoom*cos(a),cy+45*zoom*sin(a),cx+n*zoom*cos(a),cy+n*zoom*sin(a),i%9?ice:mint,.8f);
         }
-        for(auto side:{-1,1})for(int i=-3;i<=3;i++)stroke(94+side*62,78+9*i,94+side*(i?66:73),78+9*i,faded(line,150));
+        for(auto side:{-1,1})for(int i=-3;i<=3;i++)stroke(cx+side*62*zoom,cy+9*i*zoom,cx+side*(i?66:73)*zoom,cy+9*i*zoom,faded(line,150));
     }
     void worldPanel(const Instrument& v,size_t focus){
-        auto project=[](double lat,double lon){return PointF(float(94+lon*.475),float(78-lat*.475));};
-        auto state=g.Save();g.SetClip(RectF(8,31,172,94),CombineModeIntersect);
-        for(int j=-2;j<=2;j++)stroke(9,78+j*14.25f,179,78+j*14.25f,faded(ice,60),.6f);
-        for(int j=-5;j<=5;j++)stroke(94+j*14.25f,34,94+j*14.25f,122,faded(ice,60),.6f);
+        const float cx=94+moreX/2,cy=78+moreY/2;
+        double scale=std::min((171.+moreX)/360,(94.+moreY)/180);
+        auto project=[=](double lat,double lon){return PointF(float(cx+lon*scale),float(cy-lat*scale));};
+        auto state=g.Save();g.SetClip(RectF(8,31,172+moreX,94+moreY),CombineModeIntersect);
+        for(int j=-2;j<=2;j++)stroke(9,cy+j*30*scale,179+moreX,cy+j*30*scale,faded(ice,60),.6f);
+        for(int j=-5;j<=5;j++)stroke(cx+j*30*scale,34,cx+j*30*scale,122+moreY,faded(ice,60),.6f);
         auto paths=[&](const vector<vector<POINT>>& data,bool fill){
             Pen pen(fill?faded(ice,190):faded(hot,144),fill?.65f:.52f);
             SolidBrush brush(faded(ice,48));vector<PointF> poly;
@@ -118,11 +131,12 @@
         };
         paths(continents(),true);
         if(l.focus==Daylight){
-            for(int i=0;i<171;i++){
-                double lon=i/.475-180;
+            for(int i=0;i<int(scale*360);i++){
+                double lon=i/scale-180;
                 double y=atan(-cos((lon-v.angle)*deg)/tan(v.phase*deg))/deg;
                 float edge=project(y,lon).Y;
-                box(8.5f+i,v.phase>=0?35.25f:edge,1.05f,v.phase>=0?edge-35.25f:120.75f-edge,faded(hot,93));
+                float north=cy-90*scale,south=cy+90*scale;
+                box(cx-180*scale+i,v.phase>=0?north:edge,1.05f,v.phase>=0?edge-north:south-edge,faded(hot,93));
             }
             auto sun=project(v.phase,std::remainder(v.angle,360.));ring(sun.X,sun.Y,3,hot,2);
         }else paths(v.paths,false);
@@ -136,7 +150,8 @@
         g.Restore(state);
     }
     void planetPanel(const Instrument& v,size_t focus){
-        constexpr float cx=94,cy=81;
+        const float cx=94+moreX/2,cy=81+moreY/2;
+        float zoom=1+moreY/102;
         constexpr float sizes[]={1.85f,2.3f,2.5f,2.f,3.3f,2.9f,2.4f,2.4f};
         if(v.points.size()!=std::size(sizes))return;
         const Color gold(255,209,100);
@@ -147,7 +162,7 @@
         std::array<PointF,8> dots;
         for(size_t i=0;i<dots.size();++i){
             double angle=v.points[i].lon*deg;
-            float r=9.5f+5.2f*i;
+            float r=(9.5f+5.2f*i)*zoom;
             ring(cx,cy,r,i==focus?faded(hot,195):faded(ice,85),i==focus?1.f:.65f);
             dots[i]={cx+r*float(cos(angle)),cy-r*float(sin(angle))};
         }
@@ -158,14 +173,14 @@
             for(size_t i=0;i<dots.size();++i)if((dots[i].X>=cx)==right)order.push_back(i);
             if(order.empty())continue;
             std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return dots[a].Y<dots[b].Y;});
-            float gap=std::min(17.f,87.f/std::max(1.f,float(order.size()-1)));
-            float x=right?142:46;
+            float gap=std::min(17.f+moreY*.11f,(87.f+moreY)/std::max(1.f,float(order.size()-1)));
+            float x=right?cx+48*zoom:cx-48*zoom;
             // Start near the marker, spreading out the innermost callouts.
             std::array<float,8> rows;
             for(size_t j=0;j<order.size();++j){
                 auto p=dots[order[j]];
-                float y=p.Y+(p.Y-cy)*std::abs(x-p.X)/58.f;
-                rows[j]=std::clamp(y,37+gap*j,124.f);
+                float y=p.Y+(p.Y-cy)*std::abs(x-p.X)/(58.f*zoom);
+                rows[j]=std::clamp(y,37+gap*j,124.f+moreY);
             }
             for(size_t j=order.size()-1;j>0;--j)rows[j-1]=std::min(rows[j-1],rows[j]-gap);
             for(size_t j=0;j<order.size();++j){
@@ -173,48 +188,50 @@
                 float y=rows[j];
                 auto ink=i==focus?mint:ice;
                 stroke(x,y,p.X,p.Y,faded(ink,i==focus?235:128),i==focus?1.f:.7f);
-                label(config.tr(v.points[i].name),right?145:8,y,35,10.3f,ink,!right,L"Bahnschrift",true);
+                label(config.tr(v.points[i].name),right?x+3:8,y,cx-48*zoom-11,10.3f,ink,!right,L"Bahnschrift",true);
             }
         }
-        disk(cx,cy,5.3f,hot);disk(cx,cy,3.6f,gold);
+        disk(cx,cy,5.3f*zoom,hot);disk(cx,cy,3.6f*zoom,gold);
         for(int k=0;k<12;k++){
             auto a=k*30*deg;
-            stroke(cx+6*cos(a),cy+6*sin(a),cx+7.3*cos(a),cy+7.3*sin(a),hot,.9f);
+            stroke(cx+6*zoom*cos(a),cy+6*zoom*sin(a),cx+7.3*zoom*cos(a),cy+7.3*zoom*sin(a),hot,.9f);
         }
         for(size_t i=0;i<dots.size();++i){
-            auto x=dots[i].X,y=dots[i].Y,r=sizes[i];
+            auto x=dots[i].X,y=dots[i].Y,r=sizes[i]*zoom;
             auto ink=i==2?ice:i>=6?Color(121,186,240):i==1||i==5?gold:hot;
             disk(x,y,r+.75f,Color(12,19,28));
             disk(x,y,r,ink);
-            if(i==4)stroke(x-2.8f,y,x+2.8f,y,gold,1.f);
-            if(i==5)stroke(x-4.9f,y+1.9f,x+4.9f,y-1.9f,gold,1.1f);
+            if(i==4)stroke(x-2.8f*zoom,y,x+2.8f*zoom,y,gold,1.f);
+            if(i==5)stroke(x-4.9f*zoom,y+1.9f*zoom,x+4.9f*zoom,y-1.9f*zoom,gold,1.1f);
             if(i==focus)ring(x,y,r+1.85f,mint,1.f);
         }
-        stroke(9,135,179,135,faded(line,165));
+        if(moreY)g.TranslateTransform(0,moreY);
+        stroke(9,135,179+moreX,135,faded(line,165));
         label(format(L"%02u",unsigned(focus+1)),9,149,16,11.5f,mint,false,L"Consolas");
-        label(config.tr(v.points[focus].name),29,149,78,13,hot,false,L"Bahnschrift",true);
-        label(v.points[focus].subtitle,107,149,72,12.5f,ice,true,L"Consolas",true);
+        label(config.tr(v.points[focus].name),29,149,78+moreX,13,hot,false,L"Bahnschrift",true);
+        label(v.points[focus].subtitle,107+moreX,149,72,12.5f,ice,true,L"Consolas",true);
     }
     void region(const Instrument& v,size_t focus){
         const bool sky=v.kind==Instrument::Solar;
         const bool rain=v.kind==Instrument::Precipitation;
-        float radius=43,span=v.range;
+        float cx=94+moreX/2,cy=78+moreY/2;
+        float radius=43+moreY/2,span=v.range;
         for(auto& row:v.points)span=std::max(span,float(row.miles));
         if(!rain)for(int n:{5,10,20,35,50,75,100,150,200,250,500})if(span<=n){span=float(n);break;}
-        auto state=g.Save();g.SetClip(RectF(8,30,172,95),CombineModeIntersect);
+        auto state=g.Save();g.SetClip(RectF(8,30,172+moreX,95+moreY),CombineModeIntersect);
         vector<PointF> dots;
         for(auto& pt:v.points){
             auto r=sky?radius*(1-pt.strength/90.):radius*pt.miles/span;
-            dots.emplace_back(94+r*sin(pt.bearing*deg),78-r*cos(pt.bearing*deg));
+            dots.emplace_back(cx+r*sin(pt.bearing*deg),cy-r*cos(pt.bearing*deg));
         }
         if(!sky){
-            auto& map=surface.regionalMaps[l.focus];
+            auto& map=featureMap?*featureMap:surface.regionalMaps[l.focus];
             auto loaded=backdrop(map,int(round(span)),true);
             if(rain && !v.frames.empty()){
                 auto& data=v.frames[(model.viewUtc-v.stamp)%v.frames.size()];
                 if(data.size()==256*256){
                     Bitmap frame(256,256,1024,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(const_cast<uint32_t*>(data.data())));
-                    g.DrawImage(&frame,RectF(8,-8,172,172));
+                    g.DrawImage(&frame,RectF(cx-2*radius,cy-2*radius,4*radius,4*radius));
                 }
             }
             if(l.focus==FlightRestrictions){
@@ -227,36 +244,36 @@
                     Pen edge(faded(color,i==focus?235:155),i==focus?1.2f:.8f);
                     for(const auto& outline:area.outlines){
                         vector<PointF> shape;shape.reserve(outline.size());
-                        for(auto pos:outline)shape.emplace_back(94+radius*pos.east/span,78-radius*pos.north/span);
+                        for(auto pos:outline)shape.emplace_back(cx+radius*pos.east/span,cy-radius*pos.north/span);
                         g.FillPolygon(&fill,shape.data(),int(shape.size()));
                         g.DrawPolygon(&edge,shape.data(),int(shape.size()));
                     }
                 }
             }
             if(loaded)cityLabels(map,true,dots.data(),dots.size());
-            for(int i=-3;i<=3;i++)stroke(94+i*21.5f,31,94+i*21.5f,125,faded(ice,68),.6f);
-            for(int i=-2;i<=2;i++)stroke(8,78+i*21.5f,180,78+i*21.5f,faded(ice,68),.6f);
-            label(format(L"%.0f %ls",span,config.tr(L"MI")),129,36,49,9.5f,ice,true,L"Consolas");
+            for(int i=-3;i<=3;i++)stroke(cx+i*radius/2,31,cx+i*radius/2,125+moreY,faded(ice,68),.6f);
+            for(int i=-2;i<=2;i++)stroke(8,cy+i*radius/2,180+moreX,cy+i*radius/2,faded(ice,68),.6f);
+            label(format(L"%.0f %ls",span,config.tr(L"MI")),129+moreX,36,49,9.5f,ice,true,L"Consolas");
         }else{
             for(int i=0;i<36;++i){
-                double a=i*10*deg;float r=i%3?45:48;
-                stroke(94+43*sin(a),78-43*cos(a),94+r*sin(a),78-r*cos(a),ice,.75f);
+                double a=i*10*deg;float r=radius+(i%3?2:5);
+                stroke(cx+radius*sin(a),cy-radius*cos(a),cx+r*sin(a),cy-r*cos(a),ice,.75f);
             }
-            label(L"W",28,78,15,11,ice);label(L"E",151,78,15,11,ice);
+            label(L"W",cx-radius-23,cy,15,11,ice);label(L"E",cx+radius+14,cy,15,11,ice);
         }
-        for(float r:{21.5f,43.f})ring(94,78,r,faded(ice,127),.75f);
-        stroke(94,31,94,125,faded(ice,105),.7f);stroke(8,78,180,78,faded(ice,105),.7f);
+        for(float r:{radius/2,radius})ring(cx,cy,r,faded(ice,127),.75f);
+        stroke(cx,31,cx,125+moreY,faded(ice,105),.7f);stroke(8,cy,180+moreX,cy,faded(ice,105),.7f);
         label(L"N",10,37,10,10,ice);stroke(13,44,13,53,ice);
         polygon({{10,47},{13,42},{16,47}},ice);
-        polygon({{91,78},{94,75},{97,78},{94,81}},mint);
+        polygon({{cx-3,cy},{cx,cy-3},{cx+3,cy},{cx,cy+3}},mint);
         if(l.focus==Sun){
-            float r=43*(1-std::abs(v.phase)/90);
-            float x=94+r*sin(v.angle*deg),y=78-r*cos(v.angle*deg);
-            stroke(94,78,x,y,hot);ring(x,y,4,hot,2);
+            float r=radius*(1-std::abs(v.phase)/90);
+            float x=cx+r*sin(v.angle*deg),y=cy-r*cos(v.angle*deg);
+            stroke(cx,cy,x,y,hot);ring(x,y,4,hot,2);
             for(int i=0;i<8;i++){
                 auto a=i*45*deg;stroke(x+6*cos(a),y+6*sin(a),x+9*cos(a),y+9*sin(a),hot);
             }
-            label(v.phase<0?L"EL −":L"EL +",135,37,40,10,mint,true,L"Consolas");
+            label(v.phase<0?L"EL −":L"EL +",135+moreX,37,40,10,mint,true,L"Consolas");
         }
         // A city or port can have several reports at this scale. Keep every
         // entry in the rotation while drawing one count at each tight group.
@@ -327,6 +344,14 @@
         const auto* mono=L"Consolas";
         // Elevation view. The rim and hoops are sections of a projected paraboloid.
         const auto dim=faded(ice,100);
+        auto diagram=g.Save();
+        if(moreY){
+            // Only the antenna schematic uses the expanded drawing scale.
+            float zoom=1+moreY/94;
+            g.TranslateTransform(9,31);
+            g.ScaleTransform(zoom,zoom);
+            g.TranslateTransform(-9,-31);
+        }
         for(int k=0;k<5;k++)stroke(12,40+k*20,95,40+k*20,faded(ice,36),.75f);
         for(int k=0;k<5;k++)stroke(14+k*20,37,14+k*20,120,faded(ice,36),.75f);
         stroke(18,121,88,121,ice);
@@ -367,6 +392,22 @@
         ring(51,85,4.5f,hot,1.6f);
         box(49.5f,83.5f,3,3,ice);
 
+        g.Restore(diagram);
+        if(moreX){
+            const float left=286,right=178+moreX,span=right-left;
+            label(format(L"%02u/%02u",unsigned(index+1),unsigned(count)),left,38,span,10.6f,ice,true,mono);
+            label(a.craft,left,74,span,23,hot,true,L"Bahnschrift",true);
+            stroke(left,96,right,96,dim);
+            label(a.band,left,113,span-65,13,ice,false,mono,true);
+            label(L"RX",right-52,113,18,12,a.receiving?mint:dim,true,mono);
+            label(L"TX",right-18,113,18,12,a.transmitting?mint:dim,true,mono);
+            double level=a.power<0?(a.power+180)/120:a.power/100;
+            for(int i=0;i<32;i++)box(left+span*i/32,135,span/32-2,20,i<level*32?line:faded(line,50));
+            Instrument series;series.trace.assign(a.history.begin(),a.history.end());
+            if(series.trace.empty())series.trace.push_back(a.power);
+            graph(series,left,170,span,127);
+            return;
+        }
         label(format(L"%02u/%02u",unsigned(index+1),unsigned(count)),105,38,73,10.6f,ice,true,mono);
         label(a.craft,104,58,74,23,hot,true,L"Bahnschrift",true);
         stroke(105,73,178,73,dim);
@@ -396,13 +437,13 @@
         const auto& m=*view.jovian;
         const auto* mono=L"Consolas";
         const auto gold=Color(255,209,100);
-        const float cx=94,cy=79,r=std::max(6.f,m.radius);
-        for(float x:{10.f,178.f})for(float y:{32.f,125.f}){
+        const float cx=94+moreX/2,cy=79+moreY/2,zoom=1+moreY/96,r=zoom*std::max(6.f,m.radius);
+        for(float x:{10.f,178.f+moreX})for(float y:{32.f,125.f+moreY}){
             stroke(x,y,x+(x<cx?6:-6),y,faded(ice,145));
             stroke(x,y,x,y+(y<cy?5:-5),faded(ice,145));
         }
         for(int i=-3;i<=3;++i){
-            float x=cx+i*20;
+            float x=cx+i*20*zoom;
             stroke(x,cy-1,x,cy+1,faded(ice,68),.75f);
             stroke(x-1,cy,x+1,cy,faded(ice,68),.75f);
         }
@@ -428,7 +469,7 @@
         };
         if(m.tracked){
             auto a=m.craft;
-            float x=cx+a.x,y=cy+a.y;
+            float x=cx+a.x*zoom,y=cy+a.y*zoom;
             auto ink=a.hidden?faded(gold,145):gold;
             if(m.outside){
                 float h=std::hypot(a.x,a.y),dx=a.x/h,dy=a.y/h;
@@ -449,7 +490,7 @@
         const float widths[]={50,50,38,16};
         for(int k=0;k<4;k++){
             auto a=m.moons[3-k];
-            float x=cx+a.x,y=cy+a.y;
+            float x=cx+a.x*zoom,y=cy+a.y*zoom;
             auto ink=a.hidden?faded(ice,143):ice;
             ring(x,y,2,ink,1.2f);
             if(!a.hidden)box(x-.65f,y-.65f,1.3f,1.3f,mint);
@@ -463,8 +504,8 @@
             RectF best;
             for(float dy:{0.f,-13.f,13.f,-26.f,26.f,-39.f,39.f,-52.f,52.f})for(int side:{1,-1,0}){
                 if(!dy && !side)continue;
-                float left=std::clamp(a.x+side*(a.w/2+a.radius+3)-a.w/2,11.f,177-a.w);
-                float top=std::clamp(a.y+dy-6,32.f,113.f);
+                float left=std::clamp(a.x+side*(a.w/2+a.radius+3)-a.w/2,11.f,177+moreX-a.w);
+                float top=std::clamp(a.y+dy-6,32.f,113.f+moreY);
                 RectF area(left,top,a.w,12);
                 float cost=std::hypot(left+a.w/2-a.x,top+6-a.y)+(side<0?2:0);
                 for(auto& other:occupied)if(area.IntersectsWith(other))cost+=1000;
@@ -476,20 +517,21 @@
             if(d>a.radius+6)stroke(a.x+(x-a.x)*a.radius/d,a.y+(y-a.y)*a.radius/d,x,y,faded(a.ink,133),.75f);
             label(a.name,best.X,best.Y+6,a.w,10.6f,a.ink,false,mono,true,true);
         }
-        stroke(9,130,179,130,faded(line,165));
+        if(moreY)g.TranslateTransform(0,moreY);
+        stroke(9,130,179+moreX,130,faded(line,165));
         if(m.nextObservation && m.tracked){
             label(view.caption,9,147,60,13,hot,false,mono);
-            label(config.timeLabel(m.nextObservation,true),68,147,111,12.5f,mint,true,mono,true);
+            label(config.timeLabel(m.nextObservation,true),68+moreX,147,111,12.5f,mint,true,mono,true);
         }else{
             label(m.tracked?L"JPL / HORIZONS":config.tr(L"Moons only"),9,147,100,11.5f,hot,false,mono,true);
-            label(config.place.name,111,147,68,11.5f,ice,true,L"Segoe UI",true);
+            label(config.place.name,111+moreX,147,68,11.5f,ice,true,L"Segoe UI",true);
         }
     }
     void stationPanel(const Instrument& v){
         if(!v.station)return;
         const auto& orbit=*v.station;
-        auto& layer=surface.regionalMaps[CrewStations];
-        constexpr float cx=94,cy=78,r=43;
+        auto& layer=featureMap?*featureMap:surface.regionalMaps[CrewStations];
+        const float cx=94+moreX/2,cy=78+moreY/2,r=43+moreY/2;
         const int mid=int(orbit.track.size()/2);
         const auto* mono=L"Consolas";
         auto point=[&](int i){
@@ -497,15 +539,15 @@
             return PointF(cx+r*pt.east/orbit.radius,cy-r*pt.north/orbit.radius);
         };
         auto saved=g.Save();
-        g.SetClip(RectF(8,31,172,94),CombineModeIntersect);
+        g.SetClip(RectF(8,31,172+moreX,94+moreY),CombineModeIntersect);
         // A separate north-up map follows the station, regardless of the
         // observer's location or the satellite grid's sky/map switch.
         bool mapped=backdrop(layer,orbit.radius,true,&orbit.center);
         for(int i=-3;i<=3;++i){
             float d=r*i/2;
             auto guide=faded(ice,i?36:86);
-            stroke(cx+d,31,cx+d,125,guide,.65f);
-            if(std::abs(i)<=2)stroke(8,cy+d,180,cy+d,guide,.65f);
+            stroke(cx+d,31,cx+d,125+moreY,guide,.65f);
+            if(std::abs(i)<=2)stroke(8,cy+d,180+moreX,cy+d,guide,.65f);
         }
         ring(cx,cy,r,faded(ice,110),.75f);
         PointF markers[]{point(-6),point(-3),point(3),point(6)};
@@ -535,18 +577,18 @@
         label(L"N",9,36,12,10,ice,false,mono);
         stroke(12,45,12,55,ice,.8f);
         polygon({{9,46},{12,41},{15,46}},ice);
-        label(L"500 MI",131,36,48,10,ice,true,mono);
-        label(format(L"#%u",orbit.id),130,120,49,9.5f,ice,true,mono);
-        if(model.satellites.sky.cached)label(config.tr(L"CACHED"),9,120,51,9.5f,mint,false,mono,true);
-        stroke(9,130,179,130,faded(ice,138),.8f);
-        label(v.caption,10,146,78,14,hot,false,mono,true);
-        label(v.legend,93,146,85,14,hot,true,mono,true);
-        stroke(94,138,94,154,faded(ice,130),.8f);
+        label(L"500 MI",131+moreX,36,48,10,ice,true,mono);
+        label(format(L"#%u",orbit.id),130+moreX,120+moreY,49,9.5f,ice,true,mono);
+        if(model.satellites.sky.cached)label(config.tr(L"CACHED"),9,120+moreY,51,9.5f,mint,false,mono,true);
+        stroke(9,130+moreY,179+moreX,130+moreY,faded(ice,138),.8f);
+        label(v.caption,10,146+moreY,78+moreX/2,14,hot,false,mono,true);
+        label(v.legend,93+moreX/2,146+moreY,85+moreX/2,14,hot,true,mono,true);
+        stroke(cx,138+moreY,cx,154+moreY,faded(ice,130),.8f);
     }
     void skyPanel(const Instrument& v,size_t focus){
         if(!v.sky)return;
         const auto& sky=*v.sky;
-        constexpr float cx=61,cy=83,r=46;
+        const float cx=61+moreX*.36f,cy=83+moreY/2,r=46+moreY/2;
         const auto* mono=L"Consolas";
         auto elapsed=model.viewUtc>v.stamp?model.viewUtc-v.stamp:0;
         const bool day=sky.sunAltitude>=0;
@@ -585,28 +627,30 @@
             auto p=marker(obj);
             dot(p.X,p.Y,obj.strength<-8?2.7f:1.55f,hot);
         }
-        label(config.tr(v.headline),118,38,61,11.5f,day?ice:mint,true,mono,true);
-        stroke(121,48,179,48,faded(ice,130),.75f);
-        label(config.tr(L"CONSTELLATIONS"),117,58,63,8.8f,ice,true,L"Bahnschrift",true);
-        for(size_t i=selected/4*4;i<std::min(count,selected/4*4+4);++i){
-            float y=73+17*(i%4);
-            if(i==selected)polygon({{117,y-3},{121,y},{117,y+3}},hot);
+        float list=moreX?cx+r+22:118,span=179+moreX-list;
+        label(config.tr(v.headline),list,38,span,11.5f,day?ice:mint,true,mono,true);
+        stroke(list+3,48,179+moreX,48,faded(ice,130),.75f);
+        label(config.tr(L"CONSTELLATIONS"),list-1,58,span+2,8.8f,ice,true,L"Bahnschrift",true);
+        size_t visible=moreY?12:4,start=selected/visible*visible;
+        for(size_t i=start;i<std::min(count,start+visible);++i){
+            float y=73+(moreY?20:17)*(i%visible);
+            if(i==selected)polygon({{list-1,y-3},{list+3,y},{list-1,y+3}},hot);
             auto color=i==selected?hot:ice;
             const auto& name=sky.figures[i].name;
             auto split=name.find(L' ');
-            if(name.size()>12 && split!=wstring::npos){
+            if(!moreX && name.size()>12 && split!=wstring::npos){
                 label(name.substr(0,split),122,y-4,57,8.6f,color,true,L"Bahnschrift",true);
                 label(name.substr(split+1),122,y+4,57,8.6f,color,true,L"Bahnschrift",true);
-            }else label(name,122,y,57,name.size()>11?9.2f:10.6f,color,true,L"Bahnschrift",true);
+            }else label(name,list+4,y,span-4,name.size()>11?9.2f:10.6f,color,true,L"Bahnschrift",true);
         }
-        stroke(9,139,179,139,faded(ice,138),.8f);
+        stroke(9,139+moreY,179+moreX,139+moreY,faded(ice,138),.8f);
         if(!v.points.empty()){
             auto& obj=v.points[focus];
             auto p=marker(obj);
             ring(p.X,p.Y,4,mint,1);
-            label(config.tr(obj.name),10,151,80,12.6f,hot,false,L"Bahnschrift",true);
-            label(format(L"%03d°  +%.0f°",int(std::round(obj.lon))%360,obj.lat),88,151,90,11.5f,mint,true,mono,true);
-        }else if(count)label(sky.figures[selected].name,9,151,170,11.6f,hot,false,mono,true,true);
+            label(config.tr(obj.name),10,151+moreY,80+moreX,12.6f,hot,false,L"Bahnschrift",true);
+            label(format(L"%03d°  +%.0f°",int(std::round(obj.lon))%360,obj.lat),88+moreX,151+moreY,90,11.5f,mint,true,mono,true);
+        }else if(count)label(sky.figures[selected].name,9,151+moreY,170+moreX,11.6f,hot,false,mono,true,true);
     }
     void instrument(){
         auto found=model.instruments.find(l.focus);if(found==model.instruments.end())return;
@@ -620,7 +664,7 @@
         for(auto& ch:title)ch=towupper(ch);
         float chip=std::clamp(22+title.size()*6.25f,68.f,126.f);
         if(fireAlert){
-            box(1,1,186,163,faded(Color(200,10,10),28));
+            box(1,1,186+moreX,163+moreY,faded(Color(200,10,10),28));
             for(float x=chip+1;x<119;x+=6)
                 polygon({{x,21},{x+3,21},{x+7,11},{x+4,11}},red);
         }
@@ -630,13 +674,13 @@
         bool caution=fireAlert || (v.warning && !local);
         wstring right=caution?config.tr(L"CAUTION"):local?config.place.name:v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
         if(v.kind==Instrument::StationTrack)right=v.headline;
-        label(right,chip,16,180-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
+        label(right,chip,16,180+moreX-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
         auto line1=config.tr(v.caption),line2=config.tr(v.legend);
         if(v.showZone)line2=config.zoneLabel();
         auto row=[&](wstring a,wstring b,float y,bool active){
             if(active)polygon({{9,y-4},{14,y},{9,y+4}},mint);
-            label(a,17,y,84,11.8f,active?mint:hot,false,L"Bahnschrift",true);
-            label(b,102,y,76,11.6f,active?mint:ice,true,mono,true);
+            label(a,17,y,84+moreX,11.8f,active?mint:hot,false,L"Bahnschrift",true);
+            label(b,102+moreX,y,76,11.6f,active?mint:ice,true,mono,true);
         };
         auto center=[&](wstring text,float y,float height,Color ink){
             label(text,9,y,170,height,ink,false,mono,true,true);
@@ -695,14 +739,14 @@
             float x=10;
             for(int i=0;i<6;++i){
                 double share=v.trace[i]/total;
-                float width=float(168*share);
-                if(width>1)box(x,35,width-1,14,palette[i]);
+                float width=float((168+moreX)*share);
+                if(width>1)box(x,35,width-1,14+moreY*.42f,palette[i]);
                 x+=width;
-                float left=10+(i%2)*87,y=65+(i/2)*22;
+                float left=10+(i%2)*(87+moreX/2),y=65+moreY*.45f+(i/2)*(22+moreY*.2f);
                 box(left,y-5,3,10,palette[i]);
-                label(config.tr(names[i]),left+6,y,44,10.2f,hot,false,L"Bahnschrift",true);
-                label(format(L"%.0f%%",100*share),left+50,y,30,11.2f,ice,true,mono,true);
-                box(left,y+8,80,1,faded(ice,64));
+                label(config.tr(names[i]),left+6,y,44+moreX/2,10.2f,hot,false,L"Bahnschrift",true);
+                label(format(L"%.0f%%",100*share),left+50+moreX/2,y,30,11.2f,ice,true,mono,true);
+                box(left,y+8,80+moreX/2,1,faded(ice,64));
             }
             break;
         }
@@ -712,13 +756,13 @@
                     auto& pt=v.points[i];row(wstring(config.tr(pt.name))+L" "+config.timeLabel(pt.utc),pt.subtitle,40+i*17,!i);
                 }
             }else{
-                label(v.headline,10,48,104,26,hot,false,mono,true);
-                label(v.unit,115,52,64,13.5f,ice,true,mono,true);
+                label(v.headline,10,48,104+moreX,26,hot,false,mono,true);
+                label(v.unit,115+moreX,52,64,13.5f,ice,true,mono,true);
             }
             if(l.focus==Vram && !v.trace.empty()){
-                for(int i=0;i<28;i++)box(10+i*6,70,4.6f,13,i<v.trace.back()*.28?hot:faded(hot,49));
-                graph(v,10,88,168,34);
-            }else graph(v,10,70,168,52);
+                for(int i=0;i<28;i++)box(10+i*(6+moreX/28),70,4.6f+moreX/28,13,i<v.trace.back()*.28?hot:faded(hot,49));
+                graph(v,10,88,168+moreX,34+moreY);
+            }else graph(v,10,70,168+moreX,52+moreY);
             break;
         }
         default:{
@@ -732,11 +776,12 @@
             break;
         }
         }
-        stroke(9,130,179,130,faded(line,165));
+        if(moreY)g.TranslateTransform(0,moreY);
+        stroke(9,130,179+moreX,130,faded(line,165));
         if(!v.points.empty() && (v.kind==Instrument::Map || v.kind==Instrument::World)){
             auto& pt=v.points[focus];
-            label(config.tr(pt.name),10,140,130,12.2f,hot,false,L"Bahnschrift",true);
-            label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140,140,39,10.5f,fireAlert?ice:mint,true,mono);
+            label(config.tr(pt.name),10,140,130+moreX,12.2f,hot,false,L"Bahnschrift",true);
+            label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140+moreX,140,39,10.5f,fireAlert?ice:mint,true,mono);
             auto dist=format(pt.miles<100?L"%.1f %ls":L"%.0f %ls",pt.miles,config.tr(L"MI"));
             auto desc=pt.description(config);
             if(l.focus==Cables)desc=v.caption;
@@ -745,12 +790,12 @@
             else if(v.kind==Instrument::Map){
                 desc=format(L"%03d°  ",int(pt.bearing+.5)%360)+desc;
             }else if(l.focus!=Cables)dist=v.caption;
-            label(config.tr(desc),10,154,107,l.focus==CruiseShips?9.3f:10.7f,ice,false,L"Bahnschrift",true);
-            label(dist,117,154,62,11,ice,true,mono,true);
+            label(config.tr(desc),10,154,107+moreX,l.focus==CruiseShips?9.3f:10.7f,ice,false,L"Bahnschrift",true);
+            label(dist,117+moreX,154,62,11,ice,true,mono,true);
         }else{
             if(line1.empty())line1=channel(l.focus).source;
             if(line2.empty())line2=config.timeLabel(v.stamp);
-            label(line1,9,147,100,11.6f,hot,false,L"Bahnschrift",true);
-            label(line2,109,147,70,11.8f,v.aqi>=0?ice:mint,true,mono,true);
+            label(line1,9,147,100+moreX,11.6f,hot,false,L"Bahnschrift",true);
+            label(line2,109+moreX,147,70,11.8f,v.aqi>=0?ice:mint,true,mono,true);
         }
     }

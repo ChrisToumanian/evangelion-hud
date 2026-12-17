@@ -190,87 +190,88 @@ void Model::chooseBars(const Config& c,Channels& used){
     for(auto& bar:bars)for(auto id:{bar.auxiliary,bar.meter,bar.graph})if(id!=Count)used.set(id);
 }
 
-void Model::arrange(const Config& c,Tick now){
-    // Keep the column, highlighted marker and name on a single report.
-    auto trafficReadings=[&](Panel& p){
-        auto row=[&](const wchar_t* title,wstring value,const wchar_t* unit){
-            p.details.push_back({c.tr(title),std::move(value),unit});
-        };
-        if(extra(p.focus)){
-            auto it=instruments.find(p.focus);
-            if(it==instruments.end())return;
-            const auto& v=it->second;
-            if(!v.links.empty()){
+// Keep the column, highlighted marker and name on a single report.
+void Model::readingDetails(Panel& p,const Config& c,Tick now) const {
+    auto row=[&](const wchar_t* title,wstring value,const wchar_t* unit){
+        p.details.push_back({c.tr(title),std::move(value),unit});
+    };
+    if(extra(p.focus)){
+        auto it=instruments.find(p.focus);
+        if(it==instruments.end())return;
+        const auto& v=it->second;
+        if(!v.links.empty()){
+            p.side.clear();
+            const auto& a=v.links[v.pick(viewUtc)];
+            if(a.rate>0){
+                auto unit=a.rate>=1e6?L"Mb/s":a.rate>=1000?L"kb/s":L"b/s";
+                double rate=a.rate/(a.rate>=1e6?1e6:a.rate>=1000?1000:1);
+                auto value=format(L"%.*f",rate==std::floor(rate)?0:rate>=100?1:2,rate);
+                row(a.receiving?L"DOWNLINK":L"UPLINK",value,unit);
+            }
+            if(a.power<0)row(L"RX POWER",format(L"%.0f",a.power),L"dBm");
+            if(a.power>0)row(L"TX POWER",format(L"%.1f",a.power),L"kW");
+            row(L"AZIMUTH",format(L"%03d",int(std::round(a.azimuth))%360),L"°");
+            row(L"ELEVATION",format(L"%02d",int(std::round(a.elevation))),L"°");
+            return;
+        }
+        auto fields=v.fields;
+        if(!v.points.empty()){
+            const auto& pt=v.points[v.pick(viewUtc)];
+            if(pt.restriction){
+                const auto& area=*pt.restriction;
+                auto window=area.next(viewUtc);
+                if(!window)return;
                 p.side.clear();
-                const auto& a=v.links[v.pick(viewUtc)];
-                if(a.rate>0){
-                    auto unit=a.rate>=1e6?L"Mb/s":a.rate>=1000?L"kb/s":L"b/s";
-                    double rate=a.rate/(a.rate>=1e6?1e6:a.rate>=1000?1000:1);
-                    auto value=format(L"%.*f",rate==std::floor(rate)?0:rate>=100?1:2,rate);
-                    row(a.receiving?L"DOWNLINK":L"UPLINK",value,unit);
-                }
-                if(a.power<0)row(L"RX POWER",format(L"%.0f",a.power),L"dBm");
-                if(a.power>0)row(L"TX POWER",format(L"%.1f",a.power),L"kW");
-                row(L"AZIMUTH",format(L"%03d",int(std::round(a.azimuth))%360),L"°");
-                row(L"ELEVATION",format(L"%02d",int(std::round(a.elevation))),L"°");
+                row(L"NOTAM",area.id,L"");
+                row(L"START",c.timeLabel(window->start,true),L"");
+                row(L"EXPIRES",c.timeLabel(window->end,true),L"");
+                if(!area.altitude.empty())row(L"ALTITUDE",c.tr(area.altitude),L"");
                 return;
             }
-            auto fields=v.fields;
-            if(!v.points.empty()){
-                const auto& pt=v.points[v.pick(viewUtc)];
-                if(pt.restriction){
-                    const auto& area=*pt.restriction;
-                    auto window=area.next(viewUtc);
-                    if(!window)return;
-                    p.side.clear();
-                    row(L"NOTAM",area.id,L"");
-                    row(L"START",c.timeLabel(window->start,true),L"");
-                    row(L"EXPIRES",c.timeLabel(window->end,true),L"");
-                    if(!area.altitude.empty())row(L"ALTITUDE",c.tr(area.altitude),L"");
-                    return;
-                }
-                if(!pt.fields.empty())fields=pt.fields;
-                if(v.kind==Instrument::Map && pt.utc && (pt.utc<=viewUtc || pt.aprs) && fields.size()<4){
-                    // An APRS sender's clock can be slightly ahead. Keep its
-                    // sidebar reserved even if the comment is the only data.
-                    Tick age=viewUtc>pt.utc?viewUtc-pt.utc:0;
-                    fields.push_back({L"AGE",std::to_wstring(age/60),L"min"});
-                }
-                if(pt.utc && pt.utc>viewUtc && v.kind!=Instrument::Map && !v.deadline && fields.size()<4)
-                    fields.insert(fields.begin(),{L"T−",remaining(pt.utc,viewUtc),L""});
+            if(!pt.fields.empty())fields=pt.fields;
+            if(v.kind==Instrument::Map && pt.utc && (pt.utc<=viewUtc || pt.aprs) && fields.size()<4){
+                // An APRS sender's clock can be slightly ahead. Keep its
+                // sidebar reserved even if the comment is the only data.
+                Tick age=viewUtc>pt.utc?viewUtc-pt.utc:0;
+                fields.push_back({L"AGE",std::to_wstring(age/60),L"min"});
             }
-            if(!fields.empty()){
-                p.side.clear();
-                for(auto& f:fields){
-                    if(p.details.size()==4)break;
-                    row(f.instant && f.title.empty()?c.zoneLabel():f.title.c_str(),f.text(c),f.unit.c_str());
-                }
+            if(pt.utc && pt.utc>viewUtc && v.kind!=Instrument::Map && !v.deadline && fields.size()<4)
+                fields.insert(fields.begin(),{L"T−",remaining(pt.utc,viewUtc),L""});
+        }
+        if(!fields.empty()){
+            p.side.clear();
+            for(auto& f:fields){
+                if(p.details.size()==4)break;
+                row(f.instant && f.title.empty()?c.zoneLabel():f.title.c_str(),f.text(c),f.unit.c_str());
             }
-            return;
         }
-        if(p.focus==Marine){
-            if(marine.status(now) || marine.index>=marine.ships().size())return;
-            const auto& ship=marine.ships()[marine.index];
-            if(ship.speed>=0)row(L"SPEED",format(L"%.1f",ship.speed),L"KT");
-            if(ship.track>=0)row(L"COURSE",format(L"%03d",int(std::round(ship.track))%360),L"°");
-            else if(ship.heading>=0)row(L"HEADING",format(L"%03d",int(std::round(ship.heading))%360),L"°");
-            if(ship.length>0)row(L"LENGTH",std::to_wstring(ship.length),L"m");
-            if(auto category=ship.category())row(L"VESSEL TYPE",c.tr(category),L"");
-            else if(ship.type)row(L"AIS TYPE",std::to_wstring(ship.type),L"");
-            if(!p.details.empty())p.side.clear();
-            return;
-        }
-        if(p.focus!=Aircraft || air.status(now) || air.index>=air.feed.planes.size())return;
-        const auto& plane=air.feed.planes[air.index];
-        if(plane.altitudeFt)row(L"ALTITUDE",std::to_wstring(*plane.altitudeFt),L"FT");
-        if(plane.groundSpeedKt)row(L"GND SPEED",std::to_wstring(*plane.groundSpeedKt),L"KT");
-        if(plane.verticalFpm){
-            int rate=*plane.verticalFpm;
-            row(L"VERT SPEED",format(rate>0?L"+%d":L"%d",rate),L"FPM");
-        }
-        if(plane.track>=0)row(L"TRACK",format(L"%03d",int(std::round(plane.track))%360),L"°");
+        return;
+    }
+    if(p.focus==Marine){
+        if(marine.status(now) || marine.index>=marine.ships().size())return;
+        const auto& ship=marine.ships()[marine.index];
+        if(ship.speed>=0)row(L"SPEED",format(L"%.1f",ship.speed),L"KT");
+        if(ship.track>=0)row(L"COURSE",format(L"%03d",int(std::round(ship.track))%360),L"°");
+        else if(ship.heading>=0)row(L"HEADING",format(L"%03d",int(std::round(ship.heading))%360),L"°");
+        if(ship.length>0)row(L"LENGTH",std::to_wstring(ship.length),L"m");
+        if(auto category=ship.category())row(L"VESSEL TYPE",c.tr(category),L"");
+        else if(ship.type)row(L"AIS TYPE",std::to_wstring(ship.type),L"");
         if(!p.details.empty())p.side.clear();
-    };
+        return;
+    }
+    if(p.focus!=Aircraft || air.status(now) || air.index>=air.feed.planes.size())return;
+    const auto& plane=air.feed.planes[air.index];
+    if(plane.altitudeFt)row(L"ALTITUDE",std::to_wstring(*plane.altitudeFt),L"FT");
+    if(plane.groundSpeedKt)row(L"GND SPEED",std::to_wstring(*plane.groundSpeedKt),L"KT");
+    if(plane.verticalFpm){
+        int rate=*plane.verticalFpm;
+        row(L"VERT SPEED",format(rate>0?L"+%d":L"%d",rate),L"FPM");
+    }
+    if(plane.track>=0)row(L"TRACK",format(L"%03d",int(std::round(plane.track))%360),L"°");
+    if(!p.details.empty())p.side.clear();
+}
+
+void Model::arrange(const Config& c,Tick now){
     auto& cells=layout.panels;
     auto& bars=layout.strips;
     const auto& grid=layout.grid;
@@ -289,7 +290,7 @@ void Model::arrange(const Config& c,Tick now){
                 [&](Metric id){return claimed[id];}),layout.side.end());
             if(layout.bands && bars.size()==2)std::swap(bars[0],bars[1]);
         }else layout.overflow=false;
-        trafficReadings(layout);
+        readingDetails(layout,c,now);
         layout.grid.stacks.strips=0;
         layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
         layout.companions.clear();layout.cycleSlot=0;
@@ -366,7 +367,7 @@ void Model::arrange(const Config& c,Tick now){
     }
     bars.swap(placedBars);
     // Reserve traffic columns before distributing unrelated system readings.
-    for(auto& p:cells)trafficReadings(p);
+    for(auto& p:cells)readingDetails(p,c,now);
     // Refill only vacated side slots when a reading changes roles.
     auto& companions=layout.companions;
     companions.resize(cells.size());

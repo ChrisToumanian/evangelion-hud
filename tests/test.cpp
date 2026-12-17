@@ -27,6 +27,7 @@ static int testSaver(){
         m.layout.grid=SaverFrame::gridFor(w,h);m.arrange(c);
         CHECK(m.layout.shows(Weather) && m.layout.shows(Moon));
         CHECK(frame.render(m,c,w,h,utc) && frame.pixels.size()==size_t(w)*h);
+        CHECK(frame.featured==Moon && frame.sides==vector<Metric>{Weather});
         auto& image=frame.pixels;
         CHECK(!image.front() && !image.back());
         auto red=[](uint32_t px){return (px>>16)>170 && ((px>>8)&255)<90;};
@@ -46,23 +47,73 @@ static int testSaver(){
         CHECK(!std::equal(image.begin(),image.begin()+w*(h/6),previous.begin()));
         CHECK(std::equal(image.begin()+w*(h/4),image.end(),previous.begin()+w*(h/4)));
     }
-    // A single launch strip starts at the top and moves only on the shuffle
-    // timer. Keep the ultrawide frame at 1:1 for small type and map labels.
+    // The centered visualization takes both rows. Banks stay horizontal
+    // even when more map readings are enabled than can fit beside it.
     {
         Config space;space.selectMode(SpaceMode);space.shuffle=true;
         Model sky;sky.viewUtc=utc;ephemeris(sky.instruments,space.place,utc);
-        sky.sample.extraViews={Moon,Sun,Daylight,Planets,Meteors};
+        sky.sample.extraViews={Moon,Sun,Daylight,Planets,Meteors,StarChart,Dsn,Juno,SpaceWx,Iss};
+        sky.instruments[StarChart]=starChart(space.place,utc);
+        projectJuno(sky.instruments[Juno],space.place,utc);
+        auto& solar=sky.instruments[SpaceWx];solar.kind=Instrument::Chart;
+        solar.trace={1,5,2,4,3};solar.headline=L"5";
+        sky.instruments[Iss].kind=Instrument::Table;
+        sky.instruments[Dsn].kind=Instrument::Table;
         sky.strip={L"demo",L"JAXA",L"Demo flight",L"Japan",L"12:00",L"T-1h",L"GO"};
         auto& layout=sky.layout;
         layout.grid=SaverFrame::gridFor(3440,1440);
         layout.focus=Moon;layout.stripAt=1000;sky.arrange(space);
         CHECK(layout.strips.size()==1 && layout.strips.front().launch);
         SaverFrame wall;
+        // In the Space layout the launch strip should sit closer to UTC
+        // than the lower panels do to their reflections.
+        auto spacing=[&]{
+            int w=wall.width,h=wall.height;
+            auto lit=[&](int y,int threshold){
+                auto row=wall.pixels.begin()+y*w;
+                return std::any_of(row+w/3,row+2*w/3,[=](auto p){return int(p>>16)>threshold;});
+            };
+            int clock=h*13/100,first=clock,last=h-1;
+            while(clock>0 && !lit(clock,160))--clock;
+            while(first<h && !lit(first,160))++first;
+            while(last>0 && !lit(last,160))--last;
+            int reflection=last+h/50;
+            while(reflection<h && !lit(reflection,45))++reflection;
+            return clock>h/10 && first-clock>h/100 && first<last && reflection<h &&
+                   first-clock<reflection-last;
+        };
         CHECK(wall.render(sky,space,3440,1440,utc));
+        CHECK(spacing());
         CHECK(wall.width==3440 && wall.height==1440 && wall.bandSlot==0);
-        // Exercise the timer at small size to avoid multiple large renders.
-        layout.grid=SaverFrame::gridFor(800,800);sky.arrange(space);
-        CHECK(wall.render(sky,space,800,800,utc+1) && wall.bandSlot==0);
+        CHECK(wall.featured==Moon && wall.sides.size()==8);
+        CHECK(std::find(wall.sides.begin(),wall.sides.end(),wall.featured)==wall.sides.end());
+        CHECK(std::set<Metric>(wall.sides.begin(),wall.sides.end()).size()==8);
+        space.locks.set(Iss);
+        CHECK(wall.render(sky,space,1280,720,utc+1) && wall.sides.size()==4);
+        CHECK(spacing());
+        CHECK(std::find(wall.sides.begin(),wall.sides.end(),Iss)!=wall.sides.end());
+        auto before=wall.sides;
+        layout.held=true;
+        layout.moveAt+=5000;
+        CHECK(wall.render(sky,space,1280,720,wall.changeAt+1));
+        CHECK(wall.sides==before && wall.featured==Moon);
+        layout.held=false;
+        CHECK(wall.render(sky,space,1280,720,wall.changeAt+2) && wall.featured!=Moon);
+        std::set<Metric> plots;
+        for(int i=0;i<12;i++){
+            plots.insert(wall.chooseFeature(sky,space,wall.changeAt).focus);
+            wall.chooseSides(layout,space);
+            CHECK(wall.sides.size()==4 && std::find(wall.sides.begin(),wall.sides.end(),wall.featured)==wall.sides.end());
+        }
+        for(auto id:{Daylight,Planets,Juno,Sun,Moon,StarChart,SpaceWx})CHECK(plots.count(id));
+        CHECK(!plots.count(Meteors) && !plots.count(Iss));
+        // With only plain readings, the original moving strip layout applies.
+        sky.sample.extraViews.clear();
+        layout.grid=SaverFrame::gridFor(800,800);
+        layout.panels.assign(4,Panel{});
+        int idx=0;
+        for(auto id:{Weather,Cpu,Ram,Gpu})layout.panels[idx++].focus=id;
+        CHECK(wall.render(sky,space,800,800,utc+1) && wall.bandSlot==0 && wall.featured==Count);
         layout.stripAt+=1000;
         CHECK(wall.render(sky,space,800,800,utc+2) && wall.bandSlot>0);
         int previous=wall.bandSlot;
@@ -71,6 +122,17 @@ static int testSaver(){
         layout.held=false;space.shuffle=false;
         CHECK(wall.render(sky,space,800,800,utc+4) && wall.bandSlot==0);
         CHECK(layout.strips.size()==1 && layout.strips.front().launch);
+    }
+    // A history strip can supply the entire feature without any large panels.
+    {
+        Model graph;Config pc;pc.setAllReadings(false);pc.setReading(Cpu,true);pc.graph=true;
+        graph.layout.grid=SaverFrame::gridFor(960,540);
+        graph.layout.strips.emplace_back().graph=Cpu;graph.history[Cpu]={20,55,12,60};
+        graph.sample[Cpu].digits=L"60";graph.sample[Cpu].title=L"CPU";
+        SaverFrame wall;
+        CHECK(wall.render(graph,pc,960,540,utc) && wall.featured==Cpu && wall.sides.empty());
+        CHECK(std::none_of(wall.atlas.pixels,wall.atlas.pixels+wall.atlas.pixelCount(),[](auto pixel){return pixel!=0;}));
+        CHECK(std::any_of(wall.pixels.begin()+960*200,wall.pixels.begin()+960*400,[](auto p){return p!=0;}));
     }
     // A black background and ticking clock remain with all readings disabled.
     c.setAllReadings(false);
