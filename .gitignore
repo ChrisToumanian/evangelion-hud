@@ -1,6 +1,10 @@
 /build/
 /dist/
 /References/
+norad-at-home*.json
+norad-at-home*.json.*.tmp
+norad-at-home.satellites.csv*
+# Pre-rename portable files may still be present after upgrading.
 EvangelionHUD.json
 EvangelionHUD.json.*.tmp
 EvangelionHUD.weather.json

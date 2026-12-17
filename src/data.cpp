@@ -46,12 +46,39 @@ wstring settingsPath(bool fallback){
     if(fallback) {
         wchar_t folder[MAX_PATH]{};
         if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,0,folder)))return {};
-        return wstring(folder)+L"\\EvangelionHUD.json";
+        return wstring(folder)+L"\\norad-at-home.json";
     }
     wchar_t exe[32768]{};
     GetModuleFileNameW(nullptr,exe,32768);
     const wstring path(exe);
-    return path.substr(0,path.find_last_of(L"\\/")+1)+L"EvangelionHUD.json";
+    return path.substr(0,path.find_last_of(L"\\/")+1)+L"norad-at-home.json";
+}
+// Copy only app data from the same directory. Never overwrite a new profile
+// or touch the old files, so older portable copies remain usable.
+wstring restorePreferences(const wstring& portable,const wstring& local,Config& c){
+    auto legacy=[](const wstring& file){
+        return file.substr(0,file.find_last_of(L"\\/")+1)+L"EvangelionHUD";
+    };
+    auto plain=[](const wstring& file){
+        DWORD a=GetFileAttributesW(file.c_str());
+        return a!=INVALID_FILE_ATTRIBUTES && !(a&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT));
+    };
+    if(!local.empty()){
+        auto prefix=local.substr(0,local.find_last_of(L'.'));
+        for(auto suffix:{L".weather.json",L".satellites.csv",L".satellites.csv.retry",L".energy.json"}){
+            auto dest=prefix+suffix,old=legacy(local)+suffix;
+            if(!plain(dest) && plain(old))CopyFileW(old.c_str(),dest.c_str(),TRUE);
+        }
+    }
+    for(auto file:{portable,local})if(!file.empty() && loadConfig(file,c))return file;
+    for(auto file:{portable,local})if(!file.empty()){
+        auto old=legacy(file)+L".json";
+        if(!plain(old) || !loadConfig(old,c))continue;
+        if(CopyFileW(old.c_str(),file.c_str(),TRUE))return file;
+        if(file!=local && !local.empty() && CopyFileW(old.c_str(),local.c_str(),TRUE))return local;
+        return file;
+    }
+    return portable;
 }
 static bool loadObject(const wstring& path,Json& obj){
     FILE* f=_wfopen(path.c_str(),L"rb");
@@ -361,7 +388,7 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     const bool marine=!wcscmp(host,L"ais.openwaters.io");
     const size_t limit=cap?cap:orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
-    Handle session(WinHttpOpen(L"EvangelionHUD/1.3 (https://github.com/ChrisToumanian/evangelion-hud)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+    Handle session(WinHttpOpen(L"norad-at-home/1.9 (https://github.com/ChrisToumanian/norad-at-home)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
     // Assembling the 100-event global schedule can take tens of seconds.
     // This call runs on the dedicated launch worker, independent of weather.

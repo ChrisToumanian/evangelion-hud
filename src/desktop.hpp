@@ -2,8 +2,8 @@
 #include "hud.hpp"
 
 namespace hud {
-constexpr wchar_t hudName[]=L"EvangelionHUD.Windshield.1";
-constexpr wchar_t frameProperty[]=L"EvangelionHUD.PresentedFrame";
+constexpr wchar_t hudName[]=L"norad-at-home.Windshield.1";
+constexpr wchar_t frameProperty[]=L"norad-at-home.PresentedFrame";
 
 // On current Windows the HUD is a sibling of the icon view. On older
 // desktops it is a child of a separate wallpaper window below the icons.

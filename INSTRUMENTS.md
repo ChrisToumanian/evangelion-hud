@@ -1,6 +1,6 @@
-# Instrument guide
+# NORAD@home instrument guide
 
-This guide covers Auto, eleven category modes and 81 additional readings in Evangelion HUD. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, eleven category modes and 81 additional readings in NORAD@home. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -140,7 +140,7 @@ Choose **Settings → Readings → Energy**. The buttons on the left jump to a s
 
 With **Smart plug** enabled and an address set, the HUD uses the outlet alone. Connect only the PC to measure its wall power. A failed poll pauses the outlet totals. Changing the address resets them. The HUD sends only a read-only HTTP GET to `/rpc/Switch.GetStatus?id=0` on the specified private LAN address. It never scans the network, sends credentials, follows redirects or changes the switch. Leave the address empty to avoid any plug requests.
 
-The HUD integrates successive valid power samples while energy readings run. Gaps longer than eight seconds and changes of source break the interval. **Today** and **Month** follow the PC’s local calendar even with UTC display enabled. The HUD saves aggregate Wh and the plug address in `%LOCALAPPDATA%\EvangelionHUD.energy.json` about once a minute and on clean exit. Session totals reset at startup.
+The HUD integrates successive valid power samples while energy readings run. Gaps longer than eight seconds and changes of source break the interval. **Today** and **Month** follow the PC’s local calendar even with UTC display enabled. The HUD saves aggregate Wh and the plug address in `%LOCALAPPDATA%\norad-at-home.energy.json` about once a minute and on clean exit. Session totals reset at startup.
 
 ### Global and local
 

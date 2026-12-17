@@ -16,10 +16,10 @@ enum Control {
     GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
-constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
+constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
 // The control coordinates below use this compact layout as their reference.
 constexpr int layoutWidth=460,layoutHeight=540;
-constexpr wchar_t readingClass[]=L"EvangelionHUD.Readings";
+constexpr wchar_t readingClass[]=L"norad-at-home.Readings";
 constexpr auto categories=modes+1;
 constexpr int categoryCount=ModeCount-1;
 void fill(HDC dc,RECT r,COLORREF color){
@@ -276,7 +276,7 @@ void Settings::open(HWND parent,Config& settings,bool show){
     int h=borderY+std::clamp<int>(a.bottom-a.top-borderY,px(layoutHeight),px(584));
     int x=a.left+std::max(0L,(a.right-a.left-w)/2);
     int y=a.top+std::max(0L,(a.bottom-a.top-h)/2);
-    CreateWindowExW(0,settingsClass,L"Evangelion HUD",style,x,y,w,h,nullptr,nullptr,instance,this);
+    CreateWindowExW(0,settingsClass,L"NORAD@home",style,x,y,w,h,nullptr,nullptr,instance,this);
     if(window&&show){
         presentSettings(window);
         SetFocus(GetDlgItem(window,Appearance));
@@ -431,7 +431,7 @@ void Settings::build(){
     // suspend and restore painting for an already visible settings window.
     const bool visible=IsWindowVisible(window);
     if(visible)SendMessageW(window,WM_SETREDRAW,FALSE,0);
-    SetWindowTextW(window,(wstring(L"Evangelion HUD   /   ")+cfg->tr(L"Settings")).c_str());
+    SetWindowTextW(window,(wstring(L"NORAD@home   /   ")+cfg->tr(L"Settings")).c_str());
     readingList=nullptr;
     while(HWND child=GetWindow(window,GW_CHILD))DestroyWindow(child);
     DeleteObject(ui);DeleteObject(heading);
@@ -806,8 +806,8 @@ void Settings::action(int id,int code){
             runAtStartup=startup.enabled();
             InvalidateRect(GetDlgItem(window,Startup),nullptr,FALSE);
             if(!changed || runAtStartup!=requested)
-                MessageBoxW(window,cfg->tr(L"Could not update the startup shortcut. Check Evangelion HUD.lnk in shell:startup."),
-                            L"Evangelion HUD",MB_OK|MB_ICONWARNING);
+                MessageBoxW(window,cfg->tr(L"Could not update the startup shortcut. Check NORAD@home.lnk in shell:startup."),
+                            L"NORAD@home",MB_OK|MB_ICONWARNING);
             return;
         }
         case Decorative:cfg->decorativeJapanese=!cfg->decorativeJapanese;break;

@@ -7,8 +7,8 @@
 6 RCDATA "third_party/sky/LICENSE"
 7 RCDATA "third_party/energy/plants.bin"
 1 VERSIONINFO
-FILEVERSION 1,8,0,0
-PRODUCTVERSION 1,8,0,0
+FILEVERSION 1,9,0,0
+PRODUCTVERSION 1,9,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -16,11 +16,11 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "Evangelion HUD\0"
-   VALUE "FileVersion", "1.8.0\0"
-   VALUE "ProductName", "Evangelion HUD\0"
-   VALUE "ProductVersion", "1.8.0\0"
-   VALUE "OriginalFilename", "EvangelionHUD.exe\0"
+   VALUE "FileDescription", "NORAD@home\0"
+   VALUE "FileVersion", "1.9.0\0"
+   VALUE "ProductName", "NORAD@home\0"
+   VALUE "ProductVersion", "1.9.0\0"
+   VALUE "OriginalFilename", "norad-at-home.exe\0"
   END
  END
  BLOCK "VarFileInfo"

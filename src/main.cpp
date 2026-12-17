@@ -12,7 +12,7 @@
 #include <chrono>
 
 namespace hud {
-constexpr wchar_t hostName[]=L"EvangelionHUD.Tray.1";
+constexpr wchar_t hostName[]=L"norad-at-home.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
 enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20,ModeFirst=40 };
@@ -118,11 +118,11 @@ struct App {
         if(saveConfig(path,config)){dirty=false;return;}
         if(!saveFailed){
             saveFailed=true;
-            MessageBoxW(settings.window,config.tr(L"Could not save settings. Changes will last until Quit."),L"Evangelion HUD",MB_OK|MB_ICONWARNING);
+            MessageBoxW(settings.window,config.tr(L"Could not save settings. Changes will last until Quit."),L"NORAD@home",MB_OK|MB_ICONWARNING);
         }
     }
     void tip(){
-        auto text=config.tr(L"Evangelion HUD  ·  Right-click for Settings");
+        auto text=config.tr(L"NORAD@home  ·  Right-click for Settings");
         if(!wcscmp(tray.szTip,text))return;
         wcscpy_s(tray.szTip,text);
         if(icon)Shell_NotifyIconW(NIM_MODIFY,&tray);
@@ -155,7 +155,7 @@ struct App {
         auto create=[&](HWND parent){
             DWORD ex=WS_EX_LAYERED|WS_EX_NOACTIVATE|(parent?WS_EX_NOPARENTNOTIFY:WS_EX_TOOLWINDOW);
             if(config.passthrough)ex|=WS_EX_TRANSPARENT;
-            HWND w=CreateWindowExW(ex,hudName,L"Evangelion HUD",WS_POPUP,
+            HWND w=CreateWindowExW(ex,hudName,L"NORAD@home",WS_POPUP,
                                    0,0,0,0,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
             if(w && parent){
                 SetWindowLongPtrW(w,GWL_STYLE,WS_CHILD|WS_CLIPSIBLINGS);
@@ -611,7 +611,9 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.8.0\n";
+            wstring credits=L"NORAD@home   /   1.9.0   /   ZIPFX\n";
+            credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
+            credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
             credits+=L"Power plants · WRI et al. 2021 · reduced Global Power Plant Database · CC BY 4.0\n";
@@ -634,7 +636,7 @@ struct App {
                 auto p=static_cast<const char*>(LockResource(LoadResource(module,res)));
                 if(p)for(DWORD i=0;i<SizeofResource(module,res);i++)credits.push_back(p[i]);
             }
-            MessageBoxW(settings.window,credits.c_str(),config.tr(L"About Evangelion HUD"),MB_OK);
+            MessageBoxW(settings.window,credits.c_str(),config.tr(L"About NORAD@home"),MB_OK);
         }else if(cmd==Hide){
             if(hidden)showHud();
             else {hidden=true;KillTimer(host,Marquee);cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
@@ -759,12 +761,8 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarine){
     App a;
     a.settings.startup=StartupShortcut::currentUser();
-    a.path=settingsPath(false);
-    if(!loadConfig(a.path,a.config)){
-        Config user;
-        if(loadConfig(settingsPath(true),user)){a.config=user;a.path=settingsPath(true);}
-    }
     auto local=settingsPath(true);
+    a.path=restorePreferences(settingsPath(false),local,a.config);
     if(!local.empty()){
         auto prefix=local.substr(0,local.find_last_of(L'.'));
         a.weatherPath=prefix+L".weather.json";
@@ -776,7 +774,7 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
     if(!RegisterClassW(&wc))return 1;
     wc.lpszClassName=hudName;wc.lpfnWndProc=hudProc;
     if(!RegisterClassW(&wc))return 1;
-    if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"Evangelion HUD tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
+    if(!CreateWindowExW(WS_EX_TOOLWINDOW,hostName,L"NORAD@home tray",WS_POPUP,0,0,0,0,nullptr,nullptr,module,&a))return 1;
     const auto active=a.config.active();
     if(showMarine && active.on(Marine))a.model.showMarine(GetTickCount64());
     else if(showSatellites && active.on(Satellites))a.model.showSatellites(GetTickCount64());
@@ -807,19 +805,20 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
 int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
     if(!wcscmp(args,L"--quit")){
         // Graceful local upgrade. Let the tray host save pending changes.
-        auto tray=FindWindowW(hud::hostName,L"Evangelion HUD tray");
+        auto tray=FindWindowW(hud::hostName,L"NORAD@home tray");
         if(!tray)return 0;
         DWORD pid=0;GetWindowThreadProcessId(tray,&pid);
         auto process=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
         if(!process)return 1;
-        wchar_t path[32768]{};DWORD size=DWORD(std::size(path));
-        bool ok=QueryFullProcessImageNameW(process,0,path,&size) && wcsrchr(path,L'\\') &&
-                !_wcsicmp(wcsrchr(path,L'\\')+1,L"EvangelionHUD.exe") && PostMessageW(tray,WM_CLOSE,0,0) &&
+        wchar_t path[32768]{},self[32768]{};DWORD size=DWORD(std::size(path));
+        bool ok=GetModuleFileNameW(nullptr,self,DWORD(std::size(self))) &&
+                QueryFullProcessImageNameW(process,0,path,&size) &&
+                !_wcsicmp(path,self) && PostMessageW(tray,WM_CLOSE,0,0) &&
                 WaitForSingleObject(process,60000)==WAIT_OBJECT_0;
         CloseHandle(process);
         return ok?0:1;
     }
-    HANDLE single=CreateMutexW(nullptr,FALSE,L"Local\\EvangelionHUD.Windshield.v1");
+    HANDLE single=CreateMutexW(nullptr,FALSE,L"Local\\norad-at-home.Windshield.v1");
     if(single&&GetLastError()==ERROR_ALREADY_EXISTS){
         if(HWND other=FindWindowW(hud::hostName,nullptr);other && !wcsstr(args,L"--startup")){
             DWORD pid=0;GetWindowThreadProcessId(other,&pid);AllowSetForegroundWindow(pid);

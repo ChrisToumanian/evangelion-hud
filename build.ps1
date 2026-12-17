@@ -28,9 +28,9 @@ try {
         & g++ @options -c "src/$file.cpp" -o "build/$file.o"
         if ($LASTEXITCODE) { throw "Compilation failed for $file." }
     }
-    & g++ -s -mwindows -municode -o build/EvangelionHUD.exe @common build/settings.o build/desktop.o build/main.o build/resources.o @libs
+    & g++ -s -mwindows -municode -o build/norad-at-home.exe @common build/settings.o build/desktop.o build/main.o build/resources.o @libs
     if ($LASTEXITCODE) { throw 'Link failed.' }
-    $imports = & objdump -p build/EvangelionHUD.exe
+    $imports = & objdump -p build/norad-at-home.exe
     if ($LASTEXITCODE -or ($imports -match 'DLL Name: lib(gcc|stdc|winpthread)')) { throw 'Static runtime check failed.' }
     if ($Test -or $TestWeather) {
         & g++ @flags tests/test.cpp -o build/tests.exe build/settings.o build/resources.o @common @libs
@@ -47,8 +47,8 @@ try {
         & .\build\screenshots.exe
         if ($LASTEXITCODE) { throw 'Could not render the HUD or retrieve the Tokyo forecast.' }
     }
-    Copy-Item -LiteralPath build/EvangelionHUD.exe -Destination dist/EvangelionHUD.exe -Force
-    Get-Item -LiteralPath dist/EvangelionHUD.exe | Select-Object FullName,Length
+    Copy-Item -LiteralPath build/norad-at-home.exe -Destination dist/norad-at-home.exe -Force
+    Get-Item -LiteralPath dist/norad-at-home.exe | Select-Object FullName,Length
 } finally {
     Pop-Location
 }

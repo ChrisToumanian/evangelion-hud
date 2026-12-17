@@ -1,5 +1,6 @@
 #include "instruments.hpp"
 #include <objidl.h>
+#include <shlobj.h>
 #include <gdiplus.h>
 #include <commctrl.h>
 #include <set>
@@ -266,6 +267,46 @@ static int testHiddenSettings(){
     return 0;
 }
 
+static int testRename(){
+    auto base=settingsPath(false)+format(L".migration-%lu",GetCurrentProcessId());
+    CHECK(CreateDirectoryW(base.c_str(),nullptr));
+    auto old=base+L"\\EvangelionHUD",now=base+L"\\norad-at-home";
+    auto oldFile=old+L".json",newFile=now+L".json";
+    Config original,imported;
+    original.selectMode(EnergyMode);original.energyRate=.32;original.columns=4;
+    CHECK(saveConfig(oldFile,original));
+    CHECK(saveConfig(old+L".energy.json",original));
+    CHECK(restorePreferences(newFile,newFile,imported)==newFile);
+    CHECK(imported.mode==EnergyMode && imported.columns==4 && imported.energyRate==.32);
+    CHECK(loadConfig(now+L".energy.json",imported) && imported.energyRate==.32);
+    imported.energyRate=.52;
+    CHECK(saveConfig(newFile,imported));
+    Config newer;
+    CHECK(restorePreferences(newFile,L"",newer)==newFile && newer.energyRate==.52);
+    CHECK(loadConfig(oldFile,newer) && newer.energyRate==.32);
+    for(auto file:{oldFile,newFile,old+L".energy.json",now+L".energy.json"})CHECK(DeleteFileW(file.c_str()));
+
+    // These shell links are test fixtures in an isolated directory, never in Startup.
+    StartupShortcut before{base+L"\\Evangelion HUD.lnk",old+L".exe"};
+    StartupShortcut after{base+L"\\NORAD@home.lnk",now+L".exe"};
+    CHECK(!after.upgradeLegacyLink(before) && !after.enabled());
+    CHECK(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)));
+    IShellLinkW* shell=nullptr;IPersistFile* link=nullptr;
+    CHECK(SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&shell))));
+    CHECK(SUCCEEDED(shell->QueryInterface(IID_PPV_ARGS(&link))));
+    CHECK(SUCCEEDED(shell->SetPath(before.executable.c_str())));
+    CHECK(SUCCEEDED(shell->SetArguments(L"--startup")));
+    CHECK(SUCCEEDED(shell->SetDescription(L"Evangelion HUD")));
+    CHECK(SUCCEEDED(link->Save(before.path.c_str(),TRUE)));
+    link->Release();shell->Release();CoUninitialize();
+    auto other=before;other.executable=after.executable;
+    CHECK(!after.upgradeLegacyLink(other) && !after.enabled());
+    CHECK(after.upgradeLegacyLink(before) && after.enabled());
+    CHECK(GetFileAttributesW(before.path.c_str())==INVALID_FILE_ATTRIBUTES);
+    CHECK(after.setEnabled(false) && RemoveDirectoryW(base.c_str()));
+    return 0;
+}
+
 static int testStartup(){
     // Isolate shortcut operations beside the tests, never in a Startup folder.
     wchar_t exe[MAX_PATH]{};
@@ -275,7 +316,7 @@ static int testStartup(){
     CHECK(!shortcut.enabled() && shortcut.setEnabled(true));
     CHECK(shortcut.enabled() && shortcut.setEnabled(true));
     auto moved=shortcut;
-    moved.executable=wstring(exe).substr(0,wstring(exe).find_last_of(L"\\")+1)+L"EvangelionHUD.exe";
+    moved.executable=wstring(exe).substr(0,wstring(exe).find_last_of(L"\\")+1)+L"norad-at-home.exe";
     CHECK(!moved.enabled() && !moved.setEnabled(false));
     CHECK(shortcut.enabled() && moved.setEnabled(true) && moved.enabled());
     CHECK(!shortcut.enabled() && moved.setEnabled(false) && !moved.enabled());
@@ -1563,6 +1604,7 @@ int main(int argc,char** argv){
     std::cout<<"Seven-day forecast, hourly retries, cache expiry, restarts and weekly-only mode passed."<<std::endl;
     CHECK(testSummary()==0);
     std::cout<<"System info, compact device names, focus-only rotation and overflow checks passed."<<std::endl;
+    CHECK(testRename()==0);
     CHECK(testStartup()==0);
     std::cout<<"Startup shortcut creation, relocation, removal and conflict checks passed."<<std::endl;
     CHECK(testLaunches()==0 && testDrivesAndRates()==0);

@@ -207,6 +207,7 @@ struct Config {
     const wchar_t* temperatureUnit() const {return fahrenheit?L"°F":L"°C";}
 };
 wstring settingsPath(bool fallback);
+wstring restorePreferences(const wstring& portable,const wstring& local,Config& c);
 bool loadConfig(const wstring& path, Config& c);
 bool saveConfig(const wstring& path, const Config& c);
 
@@ -745,6 +746,7 @@ struct PlaceSearch {
 struct StartupShortcut {
     wstring path,executable;
     static StartupShortcut currentUser();
+    bool upgradeLegacyLink(const StartupShortcut& previous) const;
     bool enabled() const;
     bool setEnabled(bool enable) const;
 };

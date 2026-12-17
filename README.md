@@ -1,8 +1,10 @@
-# Evangelion HUD
+# NORAD@home
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, power use, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites, NASA deep-space communications and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose.
+NORAD@home is a lightweight, portable Windows desktop widget by ZIPFX. Track PC performance, energy use, weather, flights, ships, satellites, NASA communications and rocket launch countdowns on a transparent grid. Choose your readings and how often they move.
 
-**[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
+**Independent project.** NORAD@home has no affiliation with or endorsement from the North American Aerospace Defense Command (NORAD). The widget uses public data and local PC sensors.
+
+**[Download norad-at-home.exe for Windows x64](https://www.zipfx.net/downloads/norad-at-home.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/norad-at-home.html)
 
 [Quick start](#start-here) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
@@ -14,7 +16,7 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.8.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.8.0)** · [Energy](#energy) brings live PC watts, energy use, estimated cost, California grid readings, nearby power plants and solar potential into one operating mode. **Internet outages** now lives under **Network**.
+**[Version 1.9.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.9.0)** introduces the NORAD@home name. [Upgrade from an earlier version](#upgrading) or explore [Energy](#energy), [space stations and stars](#space-stations-and-star-chart) and the [full reading list](READINGS.md).
 
 ## Choose what rotates
 
@@ -99,11 +101,19 @@ The next two examples use **2×2** in **Settings → General**. Traffic fits two
 
 ![Space mode with the Moon, Sun, planets and daylight map in two rows](docs/compact-sky.png)
 
+## Upgrading
+
+Quit the previous version from its tray icon, then save [`norad-at-home.exe`](https://www.zipfx.net/downloads/norad-at-home.exe) in the same folder and run it. Keep the previous files until you’ve confirmed your settings.
+
+- When no new profile exists, the widget imports the former `EvangelionHUD.json` settings. It also copies existing weather, satellite and energy files to their new names without replacing newer files.
+- If you used **Run at startup**, the app updates its own shortcut when it points to the previous executable in the same folder. Check **Settings → General** if you moved the app or changed the shortcut.
+- For an existing Git checkout, run `git remote set-url origin https://github.com/ChrisToumanian/norad-at-home.git` to update the remote.
+
 ## Start here
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. The executable is unsigned, so [managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may block it.
 
-1. Put `EvangelionHUD.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
+1. Put `norad-at-home.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
 3. Find the **orange bars** in the Windows notification area near the clock. If the icon is hidden, open the up-arrow menu. Right-click the icon and choose **Settings**. You can also left-click the icon or launch the executable again.
 4. Choose your monitor and corner in **General** and switch individual readings on or off in **Readings**. Choose one city or postal code in **Location** for weather, launches, aircraft, vessels and satellites.
@@ -174,7 +184,7 @@ Select a mode again to restore its default readings. **Auto** turns on every rea
 
 Open **Settings → General** and turn on **Run at startup** to launch the HUD when you sign in to Windows. It starts off. Choose a permanent folder for the executable first.
 
-The switch creates `Evangelion HUD.lnk` in [your Windows Startup folder](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows). Turning it off removes that shortcut. This setting belongs to your Windows account and stays out of the portable JSON file.
+The switch creates `NORAD@home.lnk` in [your Windows Startup folder](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows). Turning it off removes that shortcut. This setting belongs to your Windows account and stays out of the portable JSON file.
 
 If you move the executable, turn the switch back on from its new location. If Windows has disabled the entry, check **Task Manager → Startup apps**. You can inspect the shortcut by pressing **Win + R** and entering `shell:startup`.
 
@@ -376,7 +386,7 @@ The additional instruments have [separate feed, privacy and refresh details](INS
 
 Weather is enabled on first run. [Open-Meteo](https://open-meteo.com/) receives the selected city's coordinates for forecasts and the text you explicitly search for. The app does not look up your physical location or send system readings. Turn off both **Show local weather** and **Weekly forecast** to stop automatic forecast requests.
 
-The most recent weather response, coordinates and request times are stored separately in `%LOCALAPPDATA%\EvangelionHUD.weather.json`. The HUD uses this file to respect the hourly limit across restarts.
+The most recent weather response, coordinates and request times are stored separately in `%LOCALAPPDATA%\norad-at-home.weather.json`. The HUD uses this file to respect the hourly limit across restarts.
 
 The tracker requests up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) at startup and hourly while enabled. Turn off **Rocket launches** to stop these requests. The shared location search uses Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
 
@@ -384,7 +394,7 @@ The flight grid sends the shared location’s coordinates to [adsb.lol](https://
 
 **Marine traffic** sends a rectangular search area around the shared location to [Open Waters AIS](https://openwaters.io/api/ais/). No account or API key is needed. The HUD filters AISHub reports by distance locally and keeps only the nearest results in memory. A new location can trigger a new request. Disable **Marine traffic** in **Readings** or **Marine** to stop requests.
 
-The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\EvangelionHUD.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
+The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\norad-at-home.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
 
 ## Tray shortcuts
 
@@ -405,7 +415,7 @@ The satellite grid requests the global active satellite catalog from [CelesTrak]
 | **About & credits** | View data sources and third-party notices |
 | **Quit** | Remove the overlay and tray icon and close the process |
 
-Preferences are saved in `EvangelionHUD.json` beside the executable after a change. If the folder is read-only, the fallback is `%LOCALAPPDATA%\EvangelionHUD.json`. To move your settings, copy the JSON file with the executable. To reset them, quit and rename the settings file. To uninstall, turn off **Run at startup**, quit and remove the executable, its preferences, and the weather and satellite cache files listed above.
+Preferences are saved in `norad-at-home.json` beside the executable after a change. If the folder is read-only, the fallback is `%LOCALAPPDATA%\norad-at-home.json`. To move your settings, copy the JSON file with the executable. To reset them, quit and move the current and former settings files out of both locations. To uninstall, turn off **Run at startup**, quit and remove the executable, its preferences, the weather and satellite caches, and the optional energy totals described in the [Energy guide](INSTRUMENTS.md#energy).
 
 ## Build from source
 
@@ -413,7 +423,7 @@ Use PowerShell and a **64-bit MinGW-w64 GCC toolchain with POSIX threads**. The 
 
 ```powershell
 .\build.ps1 -Test
-.\dist\EvangelionHUD.exe
+.\dist\norad-at-home.exe
 ```
 
 The build script compiles the manifest, icon and credits with `windres`, compiles the Astronomy Engine C source and the C++17 sources with size optimization, then links a Windows GUI executable with the MinGW runtimes linked statically. It checks the imported libraries and places the portable executable in `dist`. Intermediate objects go in `build`. Both folders are ignored by Git. Quit any copy running from `build` or `dist` before rebuilding.
@@ -428,9 +438,9 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | ` .\build\tests.exe --marine ` | Check the live Long Beach feed and count available vessel details without printing identifiers |
 | ` .\build\tests.exe --launches ` | After a test build, check parsing against The Space Devs' development feed |
 | ` .\build.ps1 -Screenshots ` | Regenerate the README images in `docs` using live system readings, the Tokyo forecast and simulated playback, aircraft, vessel, satellite and launch examples. Allow about 30 seconds for history |
-| ` .\dist\EvangelionHUD.exe --marine ` | Start on Marine traffic if enabled and the HUD is closed |
-| ` .\dist\EvangelionHUD.exe --satellites ` | Start on the satellite grid if enabled and the HUD is closed |
-| ` .\dist\EvangelionHUD.exe --settings ` | Launch directly into Settings |
+| ` .\dist\norad-at-home.exe --marine ` | Start on Marine traffic if enabled and the HUD is closed |
+| ` .\dist\norad-at-home.exe --satellites ` | Start on the satellite grid if enabled and the HUD is closed |
+| ` .\dist\norad-at-home.exe --settings ` | Launch directly into Settings |
 
 After a test build, start the HUD and run ` .\build\desktop-test.exe ` in the same Windows session. It checks placement and whether Windows accepts new frames. Visually check the desktop as well, especially with experimental icon placement enabled.
 

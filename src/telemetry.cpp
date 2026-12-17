@@ -287,7 +287,7 @@ void spectrum(Instrument& v){
 string localRequest(int port,const wchar_t* path,const wchar_t* host=L"127.0.0.1"){
     // Only loopback or the user's validated private IPv4. No proxy, redirects or authentication.
     struct Http {HINTERNET h;~Http(){if(h)WinHttpCloseHandle(h);}};
-    Http session{WinHttpOpen(L"EvangelionHUD",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0)};
+    Http session{WinHttpOpen(L"norad-at-home",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0)};
     if(!session.h)return {};
     WinHttpSetTimeouts(session.h,250,350,350,500);
     Http conn{WinHttpConnect(session.h,host,INTERNET_PORT(port),0)};
