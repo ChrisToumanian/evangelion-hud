@@ -13,6 +13,10 @@ Choose **Settings → General → Skin**. Both built-in choices travel inside th
 
 The ZIP includes `Skins\Evangelion.json`. Edit that file directly, keep its name and the `Evangelion` display name, then restart the widget and screen saver. Both use the same file. A missing or invalid file falls back to the embedded Evangelion skin. Save a backup before replacing the folder with a newer ZIP.
 
+## Full size map
+
+Set the top-level property `"mapStyle": "tactical"` to use the Evangelion sector reticle, angled corner marks and inset telemetry. The map uses the skin’s palette and body and digits fonts. Set it to `"default"` for the plain map. These styles apply on the desktop and in the screen saver.
+
 ## A small working example
 
 Save this as `Skins\Vector.json`. The flight grid uses a wide map. Only the track field gets a custom compass, with the arrow driven by the heading value. Earthquakes can alternate between an overlay and a side column when a shuffle changes orientation.

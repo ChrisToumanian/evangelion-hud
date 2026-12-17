@@ -122,7 +122,7 @@ void Model::shuffleOnce(const Config& c){
 // compact readings are present. Keep the launch tracker's native rotation
 // when there are no extra bars and no explicit bar selection.
 bool Model::customBars(const Config& c) const{
-    if(layout.grid.capacity()>1 || (layout.focus==Count && (layout.graph!=Count || layout.meter!=Count)))return true;
+    if(c.fullMap || layout.grid.capacity()>1 || (layout.focus==Count && (layout.graph!=Count || layout.meter!=Count)))return true;
     if(layout.preview!=Count && c.wideReading(layout.preview))return true;
     if(c.locks.any())for(int i=0;i<ReadingEnd;i++)
         if(c.locks[i] && c.wideReading(Metric(i)))return true;
@@ -199,6 +199,10 @@ void Model::chooseBars(const Config& c,Channels& used){
         if(c.wideReading(id) && bars.size()+rotating.size()<capacity)offer(id);
     const size_t free=capacity-bars.size();
     layout.overflow=free && rotating.size()>free;
+    if(layout.overflow){
+        const auto& next=rotating[(layout.overflowStep+free)%rotating.size()];
+        layout.nextBar=next.network?Adapter:next.auxiliary;
+    }
     for(size_t i=0;i<std::min(free,rotating.size());++i){
         // Round-robin replacement changes just one unlocked slot per tick.
         auto step=layout.overflow?layout.overflowStep:0;
@@ -318,7 +322,7 @@ void Model::arrange(const Config& c,Tick now){
     auto& cells=layout.panels;
     auto& bars=layout.strips;
     const auto& grid=layout.grid;
-    cells.clear();bars.clear();
+    cells.clear();bars.clear();layout.nextBar=Count;
     layout.details.clear();
     if(grid.capacity()<=1){
         if(layout.preview==Count || c.wideReading(layout.preview))

@@ -105,7 +105,7 @@ Instrument cruiseShips(const Place& place,Tick utc,Load get){
     for(int batch=0;next!=ids.end() && batch<10;++batch){
         vector<unsigned> group;
         wstring path=L"/v1/vessels?mmsi=";
-        while(next!=ids.end() && group.size()<MarineGrid::limit){
+        while(next!=ids.end() && group.size()<10){
             if(!group.empty())path+=L",";
             path+=std::to_wstring(*next);
             group.push_back(*next++);
@@ -114,19 +114,20 @@ Instrument cruiseShips(const Place& place,Tick utc,Load get){
         auto part=parseCruiseReports(body,place,utc,group);
         if(!part.ok)break;
         report.ok=true;
-        for(const auto& ship:part.nearest)report.include(ship);
+        for(const auto& ship:part.mapShips)report.include(ship);
     }
     if(!ids.empty() && !report.ok)return failure();
     Instrument result;result.kind=Instrument::Map;
-    for(const auto& ship:report.nearest){
+    for(const auto& ship:report.mapShips){
         Contact pt;
         pt.name=ship.call;pt.miles=ship.miles;pt.bearing=ship.bearing;
         pt.strength=ship.track>=0?ship.track:ship.heading;
+        pt.trackId=ship.mmsi;pt.utc=ship.seen;pt.speedKt=ship.stationary?0:ship.speed;
         pt.fields.push_back({L"MMSI",format(L"%09u",ship.mmsi),L""});
         if(ship.speed>=0)pt.fields.push_back({L"SPEED",format(L"%.1f",ship.speed),L"KT"});
         if(pt.strength>=0)pt.fields.push_back({ship.track>=0?L"COURSE":L"HEADING",format(L"%03d",int(pt.strength+.5)%360),L"°"});
         if(ship.length)pt.fields.push_back({L"LENGTH",std::to_wstring(ship.length),L"m"});
-        result.points.push_back(std::move(pt));
+        (result.points.size()<mapHighlightLimit?result.points:result.mapExtras).push_back(std::move(pt));
     }
     if(!result.points.empty()){
         double distance=result.points.back().miles;

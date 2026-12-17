@@ -85,17 +85,17 @@ wstring aprsText(string_view bytes){
     for(auto& ch:text)if(ch<32 || ch==127)ch=L' ';
     return text;
 }
-AprsReport::AprsReport(Source origin,wstring body,wstring raw,wstring label)
-    :source(origin),title(std::move(label)),text(std::move(body)),packet(std::move(raw)){
-    // Wrap once per report at the narrowest sidebar width. Break long
-    // unspaced telemetry strings without splitting UTF-16 surrogate pairs.
+// Wrap each width once per station report. Keep long unspaced telemetry
+// strings intact across lines, including UTF-16 surrogate pairs.
+static vector<wstring> noteLines(const wstring& text,int columns){
+    vector<wstring> lines;
     for(size_t start=0;start<text.size();){
         size_t i=start,space=start;
         int width=0;
         while(i<text.size()){
             wchar_t ch=text[i];
             int cells=ch>=0x2e80?2:1;
-            if(width+cells>14)break;
+            if(width+cells>columns)break;
             width+=cells;
             if(ch==L' ')space=i+1;
             ++i;
@@ -105,7 +105,11 @@ AprsReport::AprsReport(Source origin,wstring body,wstring raw,wstring label)
         lines.push_back(text.substr(start,i-start));
         start=text.find_first_not_of(L' ',i);
     }
+    return lines;
 }
+AprsReport::AprsReport(Source origin,wstring body,wstring raw,wstring label)
+    :source(origin),title(std::move(label)),text(std::move(body)),packet(std::move(raw)),
+     lines(noteLines(text,14)),wideLines(noteLines(text,24)){}
 Instrument aprsPositions(string_view data,const Config& c,Tick utc){
     std::map<string,Contact> stations;
     std::map<string,std::shared_ptr<AprsReport>> messages;

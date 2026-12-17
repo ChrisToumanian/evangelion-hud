@@ -271,14 +271,14 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
         if(scan && item.miles<1800)a.nearby.push_back(index);
         sky.computed=utc;
         if(item.elevation<=0)return;
-        auto& items=sky.objects;
-        if(items.size()==10 && item.miles>=items.back().miles)return;
+        auto& items=sky.mapObjects;
+        if(items.size()==mapFeedLimit && item.miles>=items.back().miles)return;
         if(std::any_of(items.begin(),items.end(),[&](auto& other){return other.id==orbit.id;}))return;
         item.name=orbit.name;item.id=orbit.id;
         auto found=std::lower_bound(items.begin(),items.end(),item.miles,
                     [](const Satellite& x,double distance){return x.miles<distance;});
         items.insert(found,std::move(item));
-        if(items.size()>10)items.pop_back();
+        if(items.size()>mapFeedLimit)items.pop_back();
     };
     if(scan){
         a.nearby.clear();
@@ -288,7 +288,9 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
         a.hideNorad=hideNorad;
         a.scanned=utc;
     }else for(auto i:a.nearby)consider(i);
-    if(sky.objects.size()<10 || sky.objects.back().miles>1000){
+    const auto& all=sky.mapObjects;
+    sky.objects.assign(all.begin(),all.begin()+std::min(mapHighlightLimit,all.size()));
+    if(sky.objects.size()<mapHighlightLimit || sky.objects.back().miles>1000){
         a.scanned=0;
         if(!scan)return predict(place,utc,hideStarlink,hideNorad);
     }

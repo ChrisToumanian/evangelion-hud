@@ -17,7 +17,7 @@ namespace hud {
 constexpr wchar_t hostName[]=L"norad-at-home.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent, saverRequest };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,Quit,Notice,StartSaver,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,Quit,Notice,StartSaver,InstallSaver,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -66,6 +66,7 @@ public:
 
 struct App {
     SaverCommand::Mode mode=SaverCommand::Tray;
+    SaverSetup setup;
     Config config;
     Settings settings;
     HWND host=nullptr,hud=nullptr;
@@ -86,6 +87,7 @@ struct App {
     Worker worker;
     Surface screen;
     ScreenSaver saver;
+    WidgetMap widget;
     // Keep per-city deadlines when a user switches back and forth. Only the
     // selected city's last response and attempt time are persisted.
     std::map<std::pair<double,double>,WeatherCache> forecasts;
@@ -101,6 +103,9 @@ struct App {
     bool discardAddress=false;
     std::future<AircraftFeed> aircraftTask;
     Place aircraftRequest;
+    bool regionalRequest=false;
+    wstring flightLedger;
+    Tick nextFlightRequest=0;
     std::future<MarineFeed> marineTask;
     Place marineRequest;
     LaunchTracker tracker;
@@ -175,10 +180,10 @@ struct App {
         anim=enabled&&config.animate;
         placing=false;
     }
-    void present(){
+    void present(bool map=false){
         if(hidden||saver.window||!hud||!screen.dc)return;
         POINT start{};
-        SIZE size{screen.grid.width(),screen.grid.visibleHeight()};
+        SIZE size{screen.grid.width(),map?screen.grid.height():screen.grid.visibleHeight()};
         // Crop the reusable backing bitmap, keeping the chosen screen edge fixed.
         auto dest=anchor(workArea,size.cx,size.cy,config.corner,edgeMargin);
         POINT position{dest.left,dest.top};
@@ -291,7 +296,23 @@ struct App {
         KillTimer(host,Fade);transition=0;
         scrolling=scroll;
         cancelReveal();
-        if(saver.window){saver.update(model,config.active());return;}
+        if(saver.window || widget.showing){
+            model.mapLaunches.clear();
+            if(config.fullMap && config.launches && !tracker.stale(GetTickCount64())){
+                auto utc=utcSeconds();
+                for(auto& item:tracker.feed.items){
+                    if(item.utc<utc || (config.spaceXOnly && item.provider!=L"SpaceX"))continue;
+                    if(distanceMiles(config.place.lat,config.place.lon,item.lat,item.lon)<=config.launchRadius)
+                        model.mapLaunches.push_back(item);
+                    if(model.mapLaunches.size()==32)break;
+                }
+            }
+            if(saver.window){saver.update(model,config.active());return;}
+            if(hidden || !screen.pixels)return;
+            KillTimer(host,Marquee);
+            screen.motion.clear();screen.titles.clear();
+            if(widget.submit(host,model,config.active(),screen.grid))return;
+        }
         if(hidden||!screen.pixels)return;
         const auto active=config.active();
         Grid next=screen.grid;
@@ -336,7 +357,7 @@ struct App {
             auto reply=addressTask.get();
             if(!discardAddress)publicAddress.accept(std::move(reply),now);
         }
-        if(!hidden && !publicAddress.local.empty() && !addressTask.valid() && now>=publicAddress.due){
+        if(!hidden && board.demand[Adapter] && !publicAddress.local.empty() && !addressTask.valid() && now>=publicAddress.due){
             discardAddress=false;
             addressTask=std::async(std::launch::async,fetchAddress,publicAddress.local.find(L':')!=wstring::npos);
         }
@@ -346,17 +367,22 @@ struct App {
         if(!config.readingOn(id))return;
         if(hidden)showHud();
         auto now=GetTickCount64();
+        if(!saver.window)widget.schedule(config,now,false,false,true);
         if(extra(id))board.show(model,id,now);
         else model.layout.reveal(id,now);
         update();
-        if(id==Aircraft || id==Marine || id==Satellites)web();
+        if(id==Aircraft || id==Marine || id==Satellites || id==Weather || id==Weekly)web();
     }
     void update(bool record=false,bool next=false){
         if(hidden&&!settings.window)return;
         auto now=GetTickCount64();
         auto current=worker.latest();
         auto active=config.active();
-        board.update(model,active,settings,now,orbitPath);
+        bool wasMap=widget.showing;
+        if(!saver.window && !hidden)widget.schedule(active,now,model.layout.held,next);
+        if(!saver.window)active.fullMap=widget.showing;
+        auto displayed=saver.window?&saver.image.displayed:widget.showing?&widget.image.displayed:nullptr;
+        board.update(model,active,settings,now,orbitPath,hidden,displayed);
         if(active.on(Adapter))updateAddress(current.adapter,now);
         bool stagger=record && lastSample && now-lastSample>=800 && now-lastSample<2000;
         if(record){
@@ -403,7 +429,8 @@ struct App {
             if(settings.launchStatus!=message){settings.launchStatus=message;settings.sync();}
         }
         board.transitions(model,active,now);
-        draw(move||changed,stagger,scroll,roll);
+        if(wasMap && !widget.showing)draw();
+        else draw(move||changed,stagger,scroll,roll);
     }
     template<typename T> static bool ready(std::future<T>& task){
         return task.valid()&&task.wait_for(std::chrono::seconds(0))==std::future_status::ready;
@@ -426,12 +453,29 @@ struct App {
         auto now=GetTickCount64();
         auto& air=model.air;
         air.select(config.place);
-        if(ready(aircraftTask))air.accept(aircraftTask.get(),aircraftRequest,now);
+        if(ready(aircraftTask)){
+            auto result=aircraftTask.get();
+            if(result.retrySeconds && !flightLedger.empty())
+                flightAllowance(flightLedger,utcSeconds(),result.retrySeconds);
+            air.accept(std::move(result),aircraftRequest,now);
+        }
         const auto active=config.active();
-        bool visible=active.on(Aircraft)&&!hidden&&model.layout.shows(Aircraft);
-        if(!aircraftTask.valid() && air.due(now,visible)){
-            aircraftRequest=air.center;
-            aircraftTask=std::async(std::launch::async,fetchAircraft,aircraftRequest);
+        const bool full=(saver.window || widget.showing) && active.fullMap;
+        bool visible=active.on(Aircraft)&&!hidden&&(full || board.demand[Aircraft] || (!saver.window && model.layout.shows(Aircraft)));
+        const bool burst=full && (saver.window?saver.image:widget.image).mapType==Aircraft && !flightLedger.empty();
+        // A cached narrow snapshot can be empty. Permit one wider search
+        // on entering the map, still subject to the burst gap and ledger.
+        bool widen=full && visible && !regionalRequest && air.feed.ok &&
+                   air.feed.mapPlanes.size()<FlightGrid::limit && !flightLedger.empty() &&
+                   now>=air.blockedUntil && now+FlightGrid::interval>=air.refreshAt+FlightGrid::burst;
+        if(!aircraftTask.valid() && now>=nextFlightRequest && (widen || air.due(now,visible,burst))){
+            auto wait=flightLedger.empty()?0:flightAllowance(flightLedger,utcSeconds());
+            nextFlightRequest=now+wait*1000;
+            if(!wait){
+                aircraftRequest=air.center;
+                regionalRequest=full && air.feed.mapPlanes.size()<=FlightGrid::contextLimit;
+                aircraftTask=std::async(std::launch::async,fetchAircraft,aircraftRequest,regionalRequest);
+            }
         }
         if(config.on(Aircraft)){
             auto status=air.status(now);
@@ -446,8 +490,8 @@ struct App {
         sea.select(config.place,config.hideStationary);
         if(ready(marineTask))sea.accept(marineTask.get(),marineRequest,now);
         if(config.on(Marine)){
-            const bool showing=active.on(Marine) && !hidden && model.layout.shows(Marine);
-            if(!marineTask.valid() && sea.due(now,showing)){
+            const bool showing=active.on(Marine) && !hidden && (full || board.demand[Marine] || (!saver.window && model.layout.shows(Marine)));
+            if(!marineTask.valid() && sea.due(now,showing,full)){
                 marineRequest=sea.center;
                 marineTask=std::async(std::launch::async,fetchMarine,marineRequest);
             }
@@ -463,9 +507,11 @@ struct App {
         const auto utc=utcSeconds();
         sat.select(config.place,config.hideStarlink,config.hideNorad);
         if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
-        const bool passData=active.on(Iss)||active.on(HamPass)||active.on(TrainsSky)||active.on(TotalSats)||active.on(CrewStations);
+        const bool passData=active.on(Iss) || (active.on(HamPass) && board.demand[HamPass]) ||
+            (active.on(TrainsSky) && board.demand[TrainsSky]) || (active.on(TotalSats) && board.demand[TotalSats]) ||
+            (active.on(CrewStations) && board.demand[CrewStations]);
         if(active.on(Satellites)||passData){
-            const bool showing=!hidden && model.layout.shows(Satellites);
+            const bool showing=active.on(Satellites) && !hidden && (full || board.demand[Satellites] || (!saver.window && model.layout.shows(Satellites)));
             const bool catalogDue=passData && !hidden && (!sat.sky.computed || utc>=sat.sky.computed+1800);
             if((showing||catalogDue) && !satelliteTask.valid() && (utc>=sat.nextAt || utc<sat.sky.computed)){
                 satelliteTask=std::async(std::launch::async,&OrbitCatalog::poll,&orbitCatalog,config.place,orbitPath,config.hideStarlink,config.hideNorad);
@@ -491,7 +537,8 @@ struct App {
         }
         if(!active.wantsWeather())return;
         auto& cache=weatherFor(config.place);
-        if(!forecastTask.valid() && cache.due(utc) && (!hidden||settings.window)){
+        if(!forecastTask.valid() && cache.due(utc) && !hidden &&
+           (board.demand[Weather] || board.demand[Weekly])){
             requested=config.place;
             cache.attempted=utc;
             cache.save(weatherPath,requested);
@@ -583,6 +630,7 @@ struct App {
     }
     void startSaver(){
         if(!saver.open(host,workArea,model,hidden))return;
+        widget.reset();
         KillTimer(host,Marquee);
         saver.liveMotion=anim;
         hidden=false;update();
@@ -601,6 +649,7 @@ struct App {
         for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,config.tr(corners[i]));
         AppendMenuW(m,MF_STRING,SettingsItem,config.tr(L"&Settings…"));
         AppendMenuW(m,MF_STRING,StartSaver,config.tr(L"Screensaver"));
+        if(setup.available())AppendMenuW(m,MF_STRING,InstallSaver,config.tr(L"Install screen saver…"));
         SetMenuDefaultItem(m,SettingsItem,FALSE);
         auto operating=CreatePopupMenu();
         for(unsigned i=0;i<std::size(modes);++i)
@@ -633,13 +682,20 @@ struct App {
         PostMessageW(host,WM_NULL,0,0);DestroyMenu(m);
         // Open after the tray menu has released focus and its message loop has unwound.
         if(cmd==SettingsItem || cmd==StartSaver)PostMessageW(host,menuEvent,cmd,0);
+        else if(cmd==InstallSaver){
+            wstring question=config.tr(L"Use NORAD@home as your Windows screen saver? Keep this folder in place.");
+            question+=L"\n\n"+setup.saver;
+            if(MessageBoxW(host,question.c_str(),L"NORAD@home",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES &&
+               !setup.install(host))
+                MessageBoxW(host,config.tr(L"Could not open screen saver setup. Extract both programs from the same ZIP and try again."),L"NORAD@home",MB_OK|MB_ICONWARNING);
+        }
         else if(cmd==Quit)DestroyWindow(host);
         else if(cmd>=AprsFirst && cmd-AprsFirst<stations.size())showPackets(stations[cmd-AprsFirst]);
         else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.selectMode(Mode(cmd-ModeFirst));change();if(settings.window)settings.build();}
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.14.0   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.15.0   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
@@ -668,7 +724,7 @@ struct App {
             MessageBoxW(settings.window,credits.c_str(),config.tr(L"About NORAD@home"),MB_OK);
         }else if(cmd==Hide){
             if(hidden)showHud();
-            else {hidden=true;KillTimer(host,Marquee);cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
+            else {hidden=true;widget.reset();KillTimer(host,Marquee);cancelReveal();if(hud)ShowWindow(hud,SW_HIDE);}
         }else if(cmd==Hold){
             model.layout.held=!model.layout.held;
             model.layout.settle(GetTickCount64());draw();
@@ -742,6 +798,15 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_POWERBROADCAST:
         if(wp==PBT_APMRESUMEAUTOMATIC){a.model.layout.settle(GetTickCount64());a.place();}
         return TRUE;
+    case widgetMapReady:{
+        if(!wp){a.widget.reset();a.draw();return 0;}
+        if(!a.widget.take() || !a.widget.showing || a.hidden || a.saver.window || !a.screen.pixels)return 0;
+        auto& image=a.widget.image;
+        if(image.width!=a.screen.grid.width() || image.height!=a.screen.grid.height() ||
+           image.pixels.size()!=a.screen.pixelCount())return 0;
+        std::copy(image.pixels.begin(),image.pixels.end(),a.screen.pixels);
+        a.present(true);return 0;
+    }
     case sampled:a.update(true);return 0;
     case trayEvent:
         if(LOWORD(lp)==(a.modernTray?WM_CONTEXTMENU:WM_RBUTTONUP))a.menu();
@@ -778,7 +843,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         a.save();
         if(a.icon)Shell_NotifyIconW(NIM_DELETE,&a.tray);
         if(a.settings.window)DestroyWindow(a.settings.window);
-        a.saver.close(a.model);
+        a.widget.reset();a.saver.close(a.model);
         if(a.hud)DestroyWindow(a.hud);
         PostQuitMessage(0);return 0;
     }
@@ -811,14 +876,18 @@ static bool useTray(const SaverCommand& command,const wstring& self){
     return ok && window;
 }
 
-static int run(HINSTANCE module,const SaverCommand& command,const wchar_t* args){
+static int run(HINSTANCE module,const SaverCommand& command,const wchar_t* args,const wchar_t* modulePath){
     if(command.mode==SaverCommand::Preview)return runPreview(module,command.parent);
     App a;
     a.mode=command.mode;
     const bool tray=a.mode==SaverCommand::Tray;
     const bool configure=a.mode==SaverCommand::Configure;
-    if(tray)a.settings.startup=StartupShortcut::currentUser();
+    if(tray){
+        a.setup=SaverSetup::beside(modulePath);
+        a.settings.startup=StartupShortcut::currentUser();
+    }
     auto local=settingsPath(true);
+    if(!local.empty())a.flightLedger=local.substr(0,local.find_last_of(L"\\/")+1)+L"norad-at-home.flight-budget";
     a.path=restorePreferences(settingsPath(false),local,a.config);
     if(!local.empty()){
         auto prefix=local.substr(0,local.find_last_of(L'.'));
@@ -920,7 +989,7 @@ int WINAPI wWinMain(HINSTANCE module,HINSTANCE,LPWSTR args,int){
     Gdiplus::GdiplusStartupInput in;
     ULONG_PTR token{};
     if(Gdiplus::GdiplusStartup(&token,&in,nullptr)!=Gdiplus::Ok)return 1;
-    int code=hud::run(module,command,args);
+    int code=hud::run(module,command,args,modulePath);
     Gdiplus::GdiplusShutdown(token);
     if(single)CloseHandle(single);
     return code;

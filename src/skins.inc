@@ -24,6 +24,8 @@ bool parseSkin(const string& json,Skin& result){
     }
     Skin s;
     s.name=str(root,"name");
+    s.tacticalMap=str(root,"mapStyle")==L"tactical" ||
+        (!root.contains("mapStyle") && s.name==L"Evangelion");
     if(s.name.empty() || s.name.size()>32 || s.name.find_first_of(L"\r\n\t&")!=wstring::npos)return false;
     const char* inks[]={"primary","paper","guide","signal","dark"};
     const char* faces[]={"title","display","body","digits","serif"};

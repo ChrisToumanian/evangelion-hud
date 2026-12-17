@@ -10,8 +10,9 @@ under General, choose readings under Readings and set your city under
 Location. The widget always lets clicks through to the desktop.
 
 WINDOWS SCREEN SAVER
-1. Right-click NORAD@home.scr and select Install. On Windows 11 you may
-   need Show more options first. Windows might hide the .scr extension.
+1. Open norad-at-home.exe. Right-click its tray icon and choose Install
+   screen saver. Confirm the file location. This works even if AutoCAD
+   opens .scr files. Your file associations stay the same.
 2. In Screen Saver Settings, choose NORAD@home and use Preview to try it.
 3. Set Wait to a time shorter than your display sleep timeout. Choose
    whether to require sign-in on resume. Click Apply, then OK.
@@ -19,6 +20,21 @@ WINDOWS SCREEN SAVER
 To change it later, go to Settings > Personalization > Lock screen >
 Screen saver. Choose (None) or another screen saver before moving or
 deleting this folder. Windows manages sign-in and the idle timer.
+
+FULL SIZE MAP
+Turn on Full size map under Settings > General. The map rotates into the
+desktop widget and stays on in the screen saver. Choose Hold layout from
+the tray while the map is visible to keep it on the desktop.
+The map follows your location and features one type of report at a time.
+The city label marks the center. Up to eight contacts per category are
+highlighted. Extra markers remain visible. Identified firefighting and
+government aircraft come first. Labels cannot confirm active missions.
+One or two objects get ten seconds in total before the next zoom.
+Aircraft and boats move when featured. An estimated start uses a recent
+speed and course.
+Trails connect recorded positions. The map returns home after the last group.
+Roads, terrain, airports, peaks and US lookout sites are part of the
+background map. Their labels appear where space allows.
 
 The screen saver works with the widget open or closed. Both read the same
 norad-at-home.json in this folder, with a per-user fallback in LocalAppData.

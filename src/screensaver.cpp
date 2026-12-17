@@ -428,6 +428,13 @@ Panel SaverFrame::chooseFeature(const Model& m,const Config& c,Tick utc){
         lastShown[featured]=++sequence;
         changeAt=utc+std::max(1,c.switchSeconds);
     }
+    // Fetch a due reading before it becomes the center feature.
+    if(c.shuffle && !m.layout.held && utc+5>=changeAt){
+        auto next=std::min_element(pool.begin(),pool.end(),[&](Metric a,Metric b){
+            return lastShown[a]<lastShown[b];
+        });
+        displayed.set(*next);
+    }
     Panel panel;
     for(auto& p:m.layout.panels)if(p.focus==featured){panel=p;break;}
     if(panel.focus==Count){
@@ -492,10 +499,11 @@ Grid SaverFrame::gridFor(int width,int height){
     const float boundedWidth=std::min(float(width),std::sqrt(maxFramePixels*aspect));
     return {std::clamp(int(boundedWidth*1.25f/cols),360,640),cols,rows};
 }
-bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc){
+bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,Tick now){
     if(w<64 || h<64)return false;
     double scale=std::min(1.,std::sqrt(maxFramePixels/(double(w)*h)));
-    width=int(w*scale)&~3;height=int(h*scale)&~3;
+    width=widget?w:int(w*scale)&~3;height=widget?h:int(h*scale)&~3;
+    survey.widget=widget;
     if(width<64 || height<64)return false;
     auto& layout=model.layout;
     // The saver owns its layout. Remove desktop offsets while extracting the tiles.
@@ -506,9 +514,77 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc){
     // Strips are re-ordered into new rows independently of their desktop
     // columns. Give every extracted strip equal gutters at both ends.
     if(config.theme())for(auto& bar:layout.strips)bar.innerLeft=bar.innerRight=false;
+    mapType=Count;displayed.reset();
+    auto markBar=[&](const Panel& bar){
+        if(bar.network)displayed.set(Adapter);
+        if(bar.auxiliary!=Count)displayed.set(bar.auxiliary);
+    };
+    if(config.fullMap){
+        motion.clear();previous.clear();featured=Count;brightness=config.brightness;
+        // A snapshot can still have strips from the previous selection.
+        // Filter before allocating the row, including each graph's source.
+        vector<Panel> allowed;
+        for(const auto& bar:layout.strips){
+            bool enabled=bar.launch?config.launches:bar.music?config.nowPlaying:
+                bar.cooling?(config.on(Temperatures)||config.on(Fans)):
+                bar.network?config.on(Adapter):bar.timeBar?config.timeEnabled():
+                bar.auxiliary!=Count?config.readingOn(bar.auxiliary):
+                bar.graph!=Count?config.graph && config.on(bar.graph):
+                bar.meter!=Count && config.meter && config.on(bar.meter);
+            if(enabled)allowed.push_back(bar);
+        }
+        survey.resize(width,height,int(allowed.size()));
+        survey.collect(model,config,utc,now);
+        {
+            Bitmap header(width,survey.top,width*4,widget?PixelFormat32bppPARGB:PixelFormat32bppRGB,
+                          reinterpret_cast<BYTE*>(survey.header.data()));
+            Graphics g(&header);g.Clear(widget?Color(0,0,0,0):Color(0,0,0));
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            if(!widget)clockRow(g,width,int(height*.78f),utc,false);
+            if(survey.bars){
+                // Render just one lane. Page through any excess strips without
+                // moving the map or changing the regular desktop layout.
+                auto& bars=allowed;
+                int sourceCell=widget?int(std::round(survey.stripHeight*6.4f)):int(survey.unit*320);
+                Grid grid{std::clamp(sourceCell,240,640),survey.bars,2};
+                grid.usedRows=0;grid.usedBars=survey.bars;
+                if(!atlas.resize(grid))return false;
+                size_t start=bars.size()>size_t(survey.bars) && !layout.held && config.shuffle?
+                    (utc/std::max(8,config.switchSeconds)*survey.bars)%bars.size():0;
+                if(bars.size()>size_t(survey.bars) && !layout.held && config.shuffle){
+                    const int interval=std::max(8,config.switchSeconds);
+                    if(utc%interval+5>=Tick(interval))for(int i=0;i<survey.bars;++i)
+                        markBar(bars[(start+survey.bars+i)%bars.size()]);
+                }
+                std::rotate(bars.begin(),bars.begin()+start,bars.end());
+                bars.resize(survey.bars);
+                for(auto& bar:bars)markBar(bar);
+                Channels none;
+                layout.strips.swap(bars);
+                atlas.render(model,config,nullptr,false,&none);
+                layout.strips.swap(bars);
+                Bitmap texture(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,
+                               reinterpret_cast<BYTE*>(atlas.pixels));
+                float w=widget?std::min(float(width),survey.bars*6.4f*survey.stripHeight):
+                    std::min(width*.96f,survey.bars*320*survey.unit);
+                float y=widget?0.f:survey.top-52*survey.unit;
+                g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+                g.DrawImage(&texture,RectF((width-w)/2,y,w,survey.stripHeight),
+                            0.f,float(grid.px(atlas.grid.laneTop(0))),float(grid.width()),float(grid.px(50)),UnitPixel);
+            }
+        }
+        survey.paint(pixels,now);
+        mapType=survey.featured;
+        return true;
+    }
     if(!atlas.resize(layout.grid))return false;
     auto feature=chooseFeature(model,config,utc);
     chooseSides(layout,config);
+    if(featured!=Count)displayed.set(featured);
+    for(auto id:sides)displayed.set(id);
+    for(auto& bar:layout.strips)markBar(bar);
+    if(featured==Count)for(auto& p:layout.panels)displayed.set(p.focus);
     // Leave the center out of the small tile atlas. Avoid rendering hidden
     // panels or preparing their map caches until they actually rotate in.
     Channels visible;
@@ -527,6 +603,25 @@ constexpr UINT frameReadyMsg=WM_APP+29;
 constexpr UINT_PTR motionTimer=1;
 constexpr UINT motionInterval=40;
 
+// Pace completed frames, including ones that also refresh the data. This
+// timer belongs to the renderer and never changes the system timer period.
+struct FrameTimer {
+    using Clock=std::chrono::steady_clock;
+    HANDLE handle=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                         TIMER_MODIFY_STATE|SYNCHRONIZE);
+    ~FrameTimer(){if(handle)CloseHandle(handle);}
+    void waitUntil(Clock::time_point due){
+        using namespace std::chrono;
+        auto ns=duration_cast<nanoseconds>(due-Clock::now()).count();
+        if(ns<=0)return;
+        LARGE_INTEGER delay;
+        delay.QuadPart=-std::max<long long>(1,ns/100);
+        if(handle && SetWaitableTimer(handle,&delay,0,nullptr,nullptr,FALSE)){
+            WaitForSingleObject(handle,100);
+        }else std::this_thread::sleep_until(due);
+    }
+};
+
 Tick motionTime(){
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
@@ -544,39 +639,66 @@ class SaverRenderer {
         Tick utc;
     };
     HWND target;
+    bool widget;
     std::mutex mutex;
     std::condition_variable wake;
     std::unique_ptr<Request> pending;
     SaverImage slot;
-    bool stopping=false,complete=false;
+    bool stopping=false,complete=false,paused=false;
     std::thread worker;
 
     void run(){
         // Create and release the atlas DC on this same long-lived thread.
-        SaverFrame frame;
+        SaverFrame frame;frame.widget=widget;
+        bool mapAnimating=false;
+        ReadingSet displayed;
+        FrameTimer timer;
+        auto due=FrameTimer::Clock::now();
         for(;;){
             std::unique_lock<std::mutex> lock(mutex);
-            wake.wait(lock,[&]{return stopping || (pending && !complete);});
+            wake.wait(lock,[&]{return stopping || (!paused && !complete && (mapAnimating || pending));});
             if(stopping)return;
             auto request=std::move(pending);
             auto& output=static_cast<SaverImage&>(frame);
             output=std::move(slot);
             lock.unlock();
-            frame.atlas.motion.live=request->live;
-            bool ok=frame.render(request->model,request->config,request->w,request->h,request->utc);
+            // Keep fast aircraft on the same cadence as zooms. Slow vessels
+            // need fewer frames once the camera and highlight have settled.
+            bool slow=frame.survey.tracking && frame.survey.featured!=Aircraft &&
+                      !frame.survey.moving && frame.survey.fade==1;
+            auto start=FrameTimer::Clock::now();
+            if(!mapAnimating || start>due+std::chrono::milliseconds(8))due=start;
+            due+=std::chrono::microseconds(slow?66667:33333);
+            Tick now=motionTime();
+            bool ok=true;
+            if(request){
+                frame.atlas.motion.live=request->live;
+                ok=frame.render(request->model,request->config,request->w,request->h,request->utc,now);
+                displayed=output.displayed;
+                mapAnimating=request->config.fullMap && frame.survey.animating();
+            }else{
+                // Camera movement and layer fades use the most recent snapshot.
+                output.width=frame.survey.width;output.height=frame.survey.height;
+                output.motion.clear();output.previous.clear();
+                frame.survey.paint(output.pixels,now);
+                output.mapType=frame.survey.featured;output.displayed=displayed;
+                mapAnimating=frame.survey.animating();
+            }
             request.reset();
+            if(ok && mapAnimating)timer.waitUntil(due);
             lock.lock();
             if(stopping)return;
+            if(paused)continue;
             if(ok){slot=std::move(output);complete=true;}
-            if(!PostMessageW(target,frameReadyMsg,ok,0) || !ok)return;
+            if(!PostMessageW(target,widget?widgetMapReady:frameReadyMsg,ok,0) || !ok)return;
         }
     }
 public:
-    explicit SaverRenderer(HWND window):target(window),worker([this]{
+    explicit SaverRenderer(HWND window,bool desktop=false):target(window),widget(desktop),worker([this]{
         try{run();}
         catch(const std::exception&){
             std::lock_guard<std::mutex> lock(mutex);
-            if(!stopping)PostMessageW(target,frameReadyMsg,FALSE,0);
+            if(!stopping)PostMessageW(target,widget?widgetMapReady:frameReadyMsg,FALSE,0);
         }
     }){}
     void cancel(){
@@ -588,6 +710,10 @@ public:
         cancel();
         worker.join();
     }
+    void pause(){
+        std::lock_guard<std::mutex> lock(mutex);
+        paused=true;pending.reset();complete=false;
+    }
     void submit(const Model& m,const Config& c,const RECT& r,bool live){
         auto next=std::make_unique<Request>(Request{m,c,r.right-r.left,r.bottom-r.top,live,utcSeconds()});
         // These otherwise shared objects can be updated in place by a feed.
@@ -598,7 +724,7 @@ public:
             if(data.sky)data.sky=std::make_shared<StarView>(*data.sky);
         }
         std::lock_guard<std::mutex> lock(mutex);
-        pending.swap(next);
+        paused=false;pending.swap(next);
         wake.notify_one();
     }
     bool take(SaverImage& image){
@@ -611,6 +737,35 @@ public:
         return true;
     }
 };
+
+WidgetMap::WidgetMap()=default;
+WidgetMap::~WidgetMap()=default;
+void WidgetMap::schedule(const Config& c,Tick now,bool held,bool next,bool preview){
+    bool available=c.launches;
+    if(c.fullMap)for(int i=0;i<EndMetric && !available;++i)
+        if(i!=Count && mapSource(Metric(i)) && c.on(Metric(i)))available=true;
+    if(!c.fullMap || !available){reset();return;}
+    // Start with the map. Allow a full eight-contact stop and one zoom
+    // before returning to the regular panels. Hold layout pins either view.
+    if(!switchAt || next || preview || (!held && c.shuffle && now>=switchAt)){
+        showing=!preview && (!switchAt || !showing);
+        switchAt=now+1000ULL*(showing?std::max(45,c.switchSeconds):c.switchSeconds);
+        if(!showing && renderer)renderer->pause();
+    }
+}
+void WidgetMap::reset(){
+    showing=false;switchAt=0;
+    renderer.reset();
+    image={};
+}
+bool WidgetMap::submit(HWND host,const Model& model,const Config& config,const Grid& grid){
+    try{
+        if(!renderer)renderer=std::make_unique<SaverRenderer>(host,true);
+        renderer->submit(model,config,RECT{0,0,grid.width(),grid.height()},false);
+        return true;
+    }catch(const std::exception&){reset();return false;}
+}
+bool WidgetMap::take(){return renderer && renderer->take(image);}
 
 ScreenSaver::ScreenSaver()=default;
 ScreenSaver::~ScreenSaver()=default;

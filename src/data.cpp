@@ -174,7 +174,7 @@ bool loadConfig(const wstring& path, Config& c){
     auto match=std::find(std::begin(switchIntervals),std::end(switchIntervals),interval);
     c.switchSeconds=match==std::end(switchIntervals)?defaultSwitchSeconds:*match;
     c.monitor=str(obj,"monitor");
-    flag("shuffle",c.shuffle);flag("animate",c.animate);
+    flag("shuffle",c.shuffle);flag("animate",c.animate);flag("fullMap",c.fullMap);
     flag("nowPlaying",c.nowPlaying);
     flag("launches",c.launches);flag("spaceXOnly",c.spaceXOnly);flag("hideEmptyLaunches",c.hideEmptyLaunches);
     auto radius=num(obj,"launchRadius",500);
@@ -269,7 +269,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["columns"]=Json(double(c.columns));obj["rows"]=Json(double(c.rows));
     obj["switchSeconds"]=Json(double(c.switchSeconds));
     obj["monitor"]=Json(utf8(c.monitor));obj["shuffle"]=Json(c.shuffle);
-    obj["animate"]=Json(c.animate);
+    obj["animate"]=Json(c.animate);obj["fullMap"]=Json(c.fullMap);
     obj["nowPlaying"]=Json(c.nowPlaying);
     obj["launches"]=Json(c.launches);obj["spaceXOnly"]=Json(c.spaceXOnly);
     obj["hideEmptyLaunches"]=Json(c.hideEmptyLaunches);obj["launchRadius"]=Json(double(c.launchRadius));
@@ -466,7 +466,7 @@ wstring fetchAddress(bool ipv6){
 std::string fetchOrbits(){
     return download(L"celestrak.org",L"/NORAD/elements/gp.php?GROUP=active&FORMAT=csv");
 }
-AircraftFeed parseAircraft(const string& body){
+AircraftFeed parseAircraft(const string& body,bool regional){
     Json root;
     if(!picojson::parse(root,body).empty()||!root.is<picojson::object>())return {};
     const auto& list=root.get("ac");
@@ -479,7 +479,7 @@ AircraftFeed parseAircraft(const string& body){
         // clockwise from true north. Track describes travel, not position.
         const double miles=num(row,"dst",-1)*1.150779448;
         const double bearing=num(row,"dir",-1),age=num(row,"seen_pos",-1);
-        if(miles<0 || miles>FlightGrid::radius || bearing<0 || bearing>360 ||
+        if(miles<0 || miles>(regional?FlightGrid::regionalRadius:FlightGrid::radius) || bearing<0 || bearing>360 ||
            age<0 || age>60 || std::abs(num(row,"lat",999))>90 || std::abs(num(row,"lon",999))>180)continue;
         auto track=num(row,"track",-1);
         if(track<0||track>360)track=-1;
@@ -488,31 +488,49 @@ AircraftFeed parseAircraft(const string& body){
             return ch<=L' '||ch>126;
         }),call.end());
         if(call.empty())call=L"—";
-        auto& planes=result.planes;
-        auto pos=std::upper_bound(planes.begin(),planes.end(),miles,[](double d,const Flight& f){return d<f.miles;});
-        if(pos==planes.end() && planes.size()==FlightGrid::limit)continue;
         auto reading=[&](const char* key,int low,int high)->std::optional<int>{
             const auto n=num(row,key,low-1);
             if(n<low || n>high)return std::nullopt;
             return int(std::round(n));
         };
         Flight plane{call.substr(0,8),miles,bearing,track};
+        auto hex=str(row,"hex");
+        if(hex.size()==6 && hex.find_first_not_of(L"0123456789abcdefABCDEF")==wstring::npos)
+            plane.address=unsigned(std::wcstoul(hex.c_str(),nullptr,16));
+        plane.age=unsigned(std::round(age));
         plane.altitudeFt=reading("alt_baro",-2000,120000);
         if(!plane.altitudeFt)plane.altitudeFt=reading("alt_geom",-2000,120000);
         plane.groundSpeedKt=reading("gs",0,2500);
         plane.verticalFpm=reading("baro_rate",-30000,30000);
         if(!plane.verticalFpm)plane.verticalFpm=reading("geom_rate",-30000,30000);
-        planes.insert(pos,std::move(plane));
-        if(planes.size()>FlightGrid::limit)planes.pop_back();
+        int flags=reading("dbFlags",0,65535).value_or(0);
+        plane.identify(str(row,"ownOp"),str(row,"desc"),str(row,"t"),(flags&1)!=0);
+        // Rank before either cutoff, even if the tanker is the last report
+        // in a busy area. Keep the desktop search local.
+        auto insert=[&](vector<Flight>& list,size_t limit){
+            auto pos=std::upper_bound(list.begin(),list.end(),plane,Flight::first);
+            if(pos==list.end() && list.size()>=limit)return;
+            list.insert(pos,plane);
+            if(list.size()>limit)list.pop_back();
+        };
+        if(miles<=FlightGrid::radius)insert(result.planes,FlightGrid::limit);
+        insert(result.mapPlanes,mapFeedLimit);
     }
+    auto& all=result.mapPlanes;
+    if(regional){
+        size_t local=std::count_if(all.begin(),all.end(),[](const Flight& f){return f.miles<=FlightGrid::radius;});
+        if(all.size()>std::max(local,FlightGrid::contextLimit))all.resize(std::max(local,FlightGrid::contextLimit));
+    }
+    std::stable_sort(all.begin(),all.end(),[](const Flight& a,const Flight& b){return a.miles<b.miles;});
     return result;
 }
-AircraftFeed fetchAircraft(Place center){
+AircraftFeed fetchAircraft(Place center,bool regional){
     if(!center.valid())return {};
-    // Query a whole number of nautical miles, then clip to 25 statute miles.
-    auto path=format(L"/v2/point/%.4f/%.4f/%d",center.lat,center.lon,int(std::ceil(FlightGrid::radius/1.150779448)));
+    // Widen an existing request rather than making a second API call.
+    double miles=regional?FlightGrid::regionalRadius:FlightGrid::radius;
+    auto path=format(L"/v2/point/%.4f/%.4f/%d",center.lat,center.lon,int(std::ceil(miles/1.150779448)));
     unsigned delay=0;
-    auto feed=parseAircraft(download(L"api.adsb.lol",path,false,&delay));
+    auto feed=parseAircraft(download(L"api.adsb.lol",path,false,&delay),regional);
     feed.retrySeconds=delay;
     return feed;
 }
@@ -539,7 +557,7 @@ static MarineFeed readMarine(const string& body,const Place& center,Tick utc,con
         auto seen=parseLaunchTime(str(props,"seen"));
         if(!seen || seen>utc+60 || seen+15*60<utc)continue;
         Vessel ship;
-        ship.mmsi=unsigned(id);
+        ship.mmsi=unsigned(id);ship.seen=seen;
         ship.miles=distanceMiles(center.lat,center.lon,lat,lon);
         if(cruise){
             if(std::find(cruise->begin(),cruise->end(),ship.mmsi)==cruise->end())continue;
@@ -589,8 +607,8 @@ MarineFeed fetchMarine(Place center){
         if(!part.ok)return {};
         if(!all.ok)all=std::move(part);
         else{
-            for(auto& ship:part.nearest)all.include(ship);
-            for(auto& ship:part.moving)all.include(ship);
+            for(auto& ship:part.mapShips)all.include(ship);
+            for(auto& ship:part.mapMoving)all.include(ship);
         }
     }
     return all;

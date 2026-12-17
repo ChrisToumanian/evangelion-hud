@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.14.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.14.0)** adds a [Windows screen saver](#screensaver) with the same settings as the desktop widget. The ZIP also includes an editable Evangelion skin. This update simplifies the tray, joins the corner brackets and keeps the Grid capacity percentage on one line.
+**[Version 1.15.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.0)** brings the [animated regional map](#full-size-map) to both the desktop widget and the Windows screen saver. Follow nearby flights, ships, weather, fires and satellites in either skin. You can also install the screen saver from the tray menu.
 
 ## Choose what rotates
 
@@ -121,12 +121,12 @@ Quit the previous version from its tray icon. Back up any edits to `Skins\Evange
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.14.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.14.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.15.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `9736272db404217812f6dc36f464f8fd398e945632baec97f6e85dd6a5a8bef5` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `8008e196f65f4a69c21f7ec530fe3c89c3aa8ff389bad3fbbc1c784a9b453b76` |
+| `norad-at-home.zip` | `39e60355d98a7521faae9ced3fdb9bc17b800da15a0811ccfa77772142746aee` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `c190f1c75060b1cde88f6f26fe243e920649c64e0ce455ad830cd74ca9076e29` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -221,7 +221,7 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 ### Readings
 
-**Battery is on by default** and appears when Windows reports a battery. **Sound effects** start off. The widget remembers your selection when you upgrade. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
+**Battery is on by default** and appears when Windows reports a battery. **Sound effects** and **Ocean buoys** start off. The widget remembers your selection when you upgrade. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
 To add the time bar to any mode, open **Settings → Readings → Time and place** and enable **Date**, **Local clock** (or **UTC clock**) or **Uptime**. The fields divide the width evenly. Turn all three off to remove the bar.
 
@@ -241,9 +241,9 @@ Use **System** for the main PC readings and music, **Hardware** for sensors, **E
 | Network adapter | Active adapter, receive link speed, local IP and optional public IP |
 | Fan speeds | Measured RPM when available, or a labeled GPU fan setting in percent |
 | Now playing | Track title, artist, playback progress and recent output levels when available |
-| Flight grid | Up to ten aircraft within 25 miles, with altitude, ground speed, vertical speed and track for the highlighted aircraft |
-| Marine traffic | The nearest ten vessels reporting within 50 miles, with speed, course or heading, length and vessel type when available |
-| Satellite grid | Up to ten nearby satellites above the horizon, estimated distance, elevation and purpose, with optional Starlink and NORAD filters |
+| Flight grid | Up to eight aircraft within 25 miles, with altitude, ground speed, vertical speed and track for the highlighted aircraft |
+| Marine traffic | The nearest eight vessels reporting within 50 miles, with speed, course or heading, length and vessel type when available |
+| Satellite grid | Up to eight nearby satellites above the horizon, estimated distance, elevation and purpose, with optional Starlink and NORAD filters |
 | System info | A scrolling hardware and Windows summary in the large block |
 | Weather | Current conditions, daily low and high, and precipitation chance for your city |
 | Weekly forecast | Seven days of weather symbols, highs, lows and precipitation chances |
@@ -336,17 +336,21 @@ If an update fails, current conditions show their age and disappear after two ho
 | :---: | :---: |
 | ![Air traffic over Tokyo with altitude, ground speed, vertical speed and track for ANA242 in the side column](docs/flight-grid.png) | ![Aircraft switch and shortcut to the shared city search](docs/aircraft.png) |
 
-North is up. The green diamond marks the selected location. The HUD plots the **ten nearest airborne aircraft within 25 miles** where coverage allows. The scale at the top right adjusts to fit them. Dots represent crowded positions or missing directions.
+North is up. The green diamond marks the selected location. The HUD plots the **up to eight airborne aircraft within 25 miles** where coverage allows. The scale at the top right adjusts to fit them. Dots represent crowded positions or missing directions.
 
 **City and coastline map** starts on. A thin blue line traces the coast and a pale tint marks the water. The HUD chooses up to four nearby city labels that fit around the aircraft, compass and scale. Turn off the switch in **Settings → Aircraft** for the plain grid.
 
-The aircraft, marine and satellite maps use an [offline atlas](third_party/maps/README.md) embedded in the EXE. Its 34,294 place names and two coastline detail levels add about 1.48 MB. The HUD caches the view around your selected location. The embedded basemaps make no network requests. City labels use the names in the source data and coastlines are approximate.
+The [offline atlas](third_party/maps/README.md) adds 34,294 city names, coastlines, faint terrain and major roads to the maps. Its two files total about 2.70 MB inside the EXE. The HUD caches the area around your location and makes no requests for map tiles.
 
-The blue ring starts on the nearest aircraft and moves about every three seconds. It visits the rest in random order before starting another round. The line under the plot shows the selected aircraft’s distance rank, call sign or registration when available, and distance in miles.
+Look for a ring with a runway at airports, a triangle at summits and a small tower at US fire lookout sites. Labels appear where space allows, with priority for traffic and cities. The largest maps show elevations in meters when they fit. Some lookout sites are historical. Roads and coastlines are approximate.
+
+The blue ring moves about every three seconds. Recognized firefighting callsigns come first, followed by fire services and government aircraft. The remaining spots go to the nearest routine flights and rotate in shuffled order. Distance breaks ties within each priority group. The line below the map shows the selection rank, callsign and distance.
+
+The label shows an aircraft role, agency or model when the feed has enough information. For example, **TKR** identifies a fire tanker. A role does not confirm a dispatch or identify the fire a crew is working. Classification uses the existing [adsb.lol](https://www.adsb.lol/docs/open-data/api/) reports and [FAA designators](https://www.faa.gov/air_traffic/publications/atpubs/cnt_html/chap3_section_3.html), including [special callsigns](https://www.faa.gov/air_traffic/publications/atpubs/cnt_html/chap3_section_4.html).
 
 The side column follows the blue ring. It shows **altitude** in feet, **ground speed** in knots, **vertical speed** in feet per minute and **track** in degrees clockwise from true north. Positive vertical speed means climbing and negative means descending. The HUD skips missing fields. It uses barometric altitude and vertical speed when available, with geometric values as a fallback. See the [readsb field definitions](https://github.com/wiedehopf/readsb/blob/dev/README-json.md) for the units in the feed.
 
-The green time is the snapshot time on your PC. Positions refresh **every five minutes while the grid is showing**. Switching to another instrument pauses requests. Returning within five minutes reuses the snapshot. Highlighting a flight does not contact the provider. These snapshots can miss traffic or lag actual positions. Use them for display only.
+The green time is the snapshot time on your PC. Desktop flight reports refresh at most once every five minutes when the grid is visible, coming up next or monitoring overhead traffic with event priority on. Returning within five minutes reuses the snapshot. Highlighting a flight does not contact the provider. These snapshots can miss traffic or lag actual positions. Use them for display only.
 
 ### Flight restrictions and cruise ships
 
@@ -358,16 +362,16 @@ These previews use simulated reports.
 
 In **Settings → Readings → Traffic**, click either map’s name. Both check for updates every five minutes. The highlight changes every four seconds. Numbers on the map show how many reports share a marker at that scale.
 
-- **Flight restrictions** starts at 250 miles and zooms out to show up to ten distinct, time-limited [FAA notices](https://tfr.faa.gov/). Red indicates an active restriction. Your primary color indicates an upcoming one. The countdown shows time until the next start or end. Always check the official NOTAM before flying.
-- **Cruise ships** zooms to the closest ten recent [AISHub](https://www.aishub.net/) reports that match the cruise catalog. Coverage varies. This uses [Open Waters AIS](https://openwaters.io/api/ais/) and [Wikidata](https://www.wikidata.org/wiki/Q39804). See [coverage, filtering and data terms](INSTRUMENTS.md#traffic).
+- **Flight restrictions** starts at 250 miles and zooms out to show up to eight distinct, time-limited [FAA notices](https://tfr.faa.gov/). Red indicates an active restriction. Your primary color indicates an upcoming one. The countdown shows time until the next start or end. Always check the official NOTAM before flying.
+- **Cruise ships** zooms to the closest eight recent [AISHub](https://www.aishub.net/) reports that match the cruise catalog. Coverage varies. This uses [Open Waters AIS](https://openwaters.io/api/ais/) and [Wikidata](https://www.wikidata.org/wiki/Q39804). See [coverage, filtering and data terms](INSTRUMENTS.md#traffic).
 
-Under **Radio**, **APRS traffic** shows the selected station’s complete comment beside the map. Longer notes scroll one line at a time while speed, altitude and other available readings stay visible below. Right-click the tray icon, choose **APRS packets**, then select a callsign to read or copy the available text at your own pace.
+Under **Radio**, **APRS traffic** keeps the station’s comment and available readings together on one page in the widget and the full-size screen saver map. Only the comment scrolls. The full-size map holds the station through the last line before moving on. Right-click the tray icon, choose **APRS packets**, then select a callsign to read or copy the available text at your own pace.
 
 The map can use [APRS World](https://aprs.world/) without a callsign. It expands from 100 to 500 miles when fewer than four stations are nearby. [Local files and APRS-IS](INSTRUMENTS.md#privacy-and-optional-inputs) remain available.
 
 ### Marine traffic
 
-Click **Marine traffic** under **Settings → Readings → Traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
+Click **Marine traffic** under **Settings → Readings → Traffic**. The green diamond marks your city. The map shows up to **eight nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
 
 | Simulated traffic off Long Beach | Marine settings |
 | :---: | :---: |
@@ -377,8 +381,8 @@ Data: [AISHub contributors](https://www.aishub.net/) via [Open Waters AIS](https
 
 - Look below the map for the vessel’s name and distance. If the name is missing, the HUD uses its call sign or nine-digit maritime identity (MMSI).
 - The side column shows **speed over ground** in knots, **course** in degrees, **length** in metres and **vessel type** when available. Heading can substitute for missing course. Recognized types include tugs, fishing boats, cargo ships and tankers. Other reported types show their AIS code.
-- Under **Settings → Marine**, turn on **Hide stationary vessels** to see up to ten vessels reporting at least one knot, excluding those marked anchored, moored or aground. Switching filters reuses the same snapshot. **City and coastline map** toggles the offline background.
-- The green time shows when your PC received the snapshot. Reports can be up to 15 minutes old when fetched. The HUD refreshes every five minutes while the map is visible. Coverage varies and many small boats do not transmit AIS. Use this display for personal, noncommercial viewing only. Never rely on it for navigation.
+- Under **Settings → Marine**, turn on **Hide stationary vessels** to see up to eight vessels reporting at least one knot, excluding those marked anchored, moored or aground. Switching filters reuses the same snapshot. **City and coastline map** toggles the offline background.
+- The green time shows when your PC received the snapshot. Reports can be up to 15 minutes old when fetched. The desktop HUD checks for a fresh report every five minutes while the map is visible or about to rotate in. Coverage varies and many small boats do not transmit AIS. Use this display for personal, noncommercial viewing only. Never rely on it for navigation.
 
 ### Satellite grid
 
@@ -387,7 +391,7 @@ Data: [AISHub contributors](https://www.aishub.net/) via [Open Waters AIS](https
 3. Turn on **Hide NORAD-only satellites** to skip satellites whose purpose line would show only a NORAD catalog number. Satellites with a recognized purpose remain eligible.
 4. Click the enabled **Satellite grid** name in **Readings** to keep it in place while the blue highlight advances every three seconds.
 
-Both filters start off and save independently. The HUD applies them locally before picking the nearest ten, so the next closest matches can fill the grid without a new download.
+Both filters start off and save independently. The HUD applies them locally before picking the nearest eight, so the next closest matches can fill the grid without a new download.
 
 | Example ground map with Starlink and the time bar hidden | Satellite settings |
 | :---: | :---: |
@@ -426,7 +430,7 @@ The feed refreshes hourly. A last-minute delay may reach the HUD after the count
 
 ### Network and privacy
 
-The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). Audio spectrum, top processes, latency probes, local inference, APRS, UPS, battery health, cost and smart plug start off. Selecting their category mode, returning to **Auto** or choosing **Turn all on** can enable these readings.
+The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). A fresh setup uses Tokyo and Celsius. The following nine readings start off. These are AM / FM radio, APRS traffic, Airport weather, Cell towers, HAM repeaters, Power plants, Starlink trains, Weather radio and Weather stations. All other readings start on. Review **Top processes**, **Audio spectrum**, **Network latency** and **Local inference** before sharing your screen. Electricity cost and smart plug data require your own rate or plug address. Saved switches take precedence when you upgrade.
 
 **Network adapter** and **Public IP** start on. The HUD requests a plain-text IP address from [ipify](https://www.ipify.org/) over HTTPS when a route is available. It refreshes every 30 minutes, retries after five minutes on failure and checks again when the adapter or local address changes. The request contains no adapter name, local IP or sensor data. Addresses stay in memory and the HUD never writes them to its settings file.
 
@@ -438,11 +442,11 @@ The most recent weather response, coordinates and request times are stored separ
 
 The tracker requests up to 100 upcoming launches from [Launch Library 2](https://ll.thespacedevs.com/docs) at startup and hourly while enabled. Turn off **Rocket launches** to stop these requests. The shared location search uses Open-Meteo. The HUD filters the schedule on your PC without sending your city or ZIP code to the launch provider. Entries without site coordinates or at least a calendar date are skipped. Cached launch data expires two hours after the last successful refresh.
 
-The flight grid sends the shared location’s coordinates to [adsb.lol](https://www.adsb.lol/docs/open-data/api). It uses the public feed without an account or API key. Only the current snapshot is kept in memory. Selecting a different city can request a new snapshot immediately. Turn off **Flight grid** to stop requests.
+The flight grid sends the shared location’s coordinates to [adsb.lol](https://www.adsb.lol/docs/open-data/api). It uses the public feed without an account or API key. The full-size screen saver keeps a short position history in memory. A timing file in LocalAppData shares request limits across launches. It contains no locations or aircraft identifiers. Selecting a different city can request a new snapshot immediately. Turn off **Flight grid** to stop requests.
 
 **Marine traffic** sends a rectangular search area around the shared location to [Open Waters AIS](https://openwaters.io/api/ais/). No account or API key is needed. The HUD filters AISHub reports by distance locally and keeps only the nearest results in memory. A new location can trigger a new request. Disable **Marine traffic** in **Readings** or **Marine** to stop these area requests. **Cruise ships** has a separate switch and sends vessel identifiers to the same service.
 
-The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\norad-at-home.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
+The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when a visible or upcoming reading or an enabled pass monitor needs it, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\norad-at-home.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. ISS visibility, space stations and other pass readings share this catalog even when **Satellite grid** is off.
 
 ## Screensaver
 
@@ -456,12 +460,32 @@ One enabled map, chart, history graph or astronomy view takes the center of the 
 
 A 16:9 screen fits two smaller panels per side. Ultrawide screens (2:1 or wider) fit four per side. Extra readings rotate through those positions, with room for additional locked readings if needed. Only wide bars can cross above or below the feature. When no eligible plot is available, the regular layout fills the space.
 
-The tray command starts the wall immediately. To have Windows start it after idle time, use the ZIP build. The EXE-only download supports the tray command.
+### Full size map
+
+![Evangelion full size map with a simulated tanker near Long Beach](docs/full-map.png)
+
+Turn on **Settings → General → Full size map** to use the same animated map in both places. The screen saver stays on the map. The desktop starts with the map, then alternates with the usual panels. Use **Hold layout** in the tray menu to stay on the current view. A single row of enabled wide readings fits across the top. Without any bars the map fills the widget. Choose **Evangelion** for a sector reticle and a striped telemetry panel.
+
+The selected city stays at the center. The map starts with the densest nearby group and zooms out between categories. The sidebar highlights up to **eight contacts per category**, even if just one category is enabled. Extra markers remain visible. The nearest reports are selected first, with the [flight priority rules](#flight-grid) for aircraft. One contact gets ten seconds, two get five seconds each, and larger groups get four seconds per contact. Long APRS comments get extra time. The sidebar shows the next three categories when space allows. After the last stop, the map returns home.
+
+**Air pollution map** gets its own turn with a full-color hexagonal grid and estimated AQI beside cities. **Weather radar** adds subtle clouds and rain throughout the tour where data is available. **Active fires** keeps red location markers and available US perimeter outlines in view. **Fire hotspots** uses red squares for satellite detections. These can include non-fire heat sources, and wildfire outlines can be incomplete or delayed. Other contacts stay dimmed until their turn.
+
+Airports, mountain peaks and fire lookouts stay in the background and never take a turn in the sidebar. Cell towers start off on a new setup.
+
+Choose the feeds in **Settings → Readings**. The map uses their existing refresh schedules, filters and coverage. It aims to fit at least eight reports per type when available. Crowded areas show smaller dots and fewer labels. A satellite marker shows the point on Earth directly below the satellite. The full-size map can widen a flight query from 25 to 75 miles to show up to twenty nearby aircraft in sparse areas. The desktop flight grid keeps its 25-mile radius. If fewer than eight qualify, the map shows as many as the feed provides.
+
+The sidebar counter shows progress through the highlights. **In view** counts all contacts in the frame, including the dimmed layers. New reports normally enter the next round. Newly recognized priority aircraft can take the next available slot during an aircraft stop. Contacts that leave the view are skipped. Aircraft and vessels move only when their category is featured. A fresh speed and course can give the marker a short estimated start behind the first known position. After that it glides between reports. Trails use only observed positions. If updates pause, the marker stops at its latest fix. A pair of orange chevrons points toward the selected contact while it is outside the frame.
+
+Marine traffic refreshes about once a minute in this view. While aircraft are featured, requests can be as close as 10 seconds apart. The [adsb.lol anonymous limit](https://www.adsb.lol/docs/open-data/api) is shared per IP. The app saves up to 16 requests for bursts and earns one request every 200 seconds. Provider limits and gaps in coverage can slow updates.
+
+Choose **Screensaver** from the tray to start the full-screen view immediately. For automatic playback when your PC is idle, use the ZIP.
 
 1. Extract the ZIP to a permanent, writable folder. Keep `norad-at-home.exe`, `NORAD@home.scr` and `Skins` together.
-2. Right-click `NORAD@home.scr` and choose **Install**. On Windows 11, open **Show more options** if needed.
+2. Open `norad-at-home.exe`. Right-click its tray icon, choose **Install screen saver…** and confirm the file location. This works even if another program such as AutoCAD opens `.scr` files. Your file associations stay the same.
 3. In **Screen Saver Settings**, select **NORAD@home**, try **Preview**, set **Wait** and choose whether Windows should require sign-in when you return. Select **Apply** and **OK**. Set the wait time shorter than your display sleep timer.
 4. To change or remove the selection, go to [**Settings → Personalization → Lock screen → Screen saver**](https://support.microsoft.com/en-us/windows/experience/configure-a-screen-saver-in-windows). Select **(None)** or another saver before moving the folder.
+
+If Windows recognizes the .scr file, you can also right-click it and choose **Install** under **Show more options**.
 
 The desktop and screen saver share the same saved settings and editable skins. When the widget is running on the same Windows desktop from the same folder, it supplies the live readings. Otherwise the screen saver can run on its own. The small Windows preview shows a local sky sample without contacting data providers. **Preview** opens the full wall with your readings. Anyone looking at the screen can see enabled readings, including addresses or media titles.
 
@@ -471,6 +495,7 @@ The desktop and screen saver share the same saved settings and editable skins. W
 | --- | --- |
 | **Settings** | Open General, Readings, Location, Launches, Aircraft, Satellites and Marine |
 | **Screensaver** | Open the full-screen view. Move the mouse or press a key to exit |
+| **Install screen saver…** | Select NORAD@home in Windows Screen Saver Settings. Available with the screen saver from the ZIP |
 | **Operating mode** | Apply a reading preset |
 | **Corner** | Move the HUD to another corner of the selected display |
 | **Hold layout** / **Resume shuffle** | Freeze or resume placement and instrument selection. Measurements continue updating |
@@ -556,7 +581,7 @@ See the [instrument source directory](INSTRUMENTS.md#where-the-readings-come-fro
 | --- | --- | --- |
 | Current weather and seven-day forecast | [Open-Meteo](https://open-meteo.com/) · [Forecast API](https://open-meteo.com/en/docs) | The HUD rounds temperatures, converts units, draws symbols from weather codes and shows the highest hourly precipitation chance for each day. |
 | City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the shared weather, aircraft, vessel, satellite and launch location. |
-| Offline maps | [GeoNames cities15000](https://download.geonames.org/export/dump/readme.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Natural Earth land](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) | The [atlas generator](tools/build_atlas.py) ranks and uppercases city names, simplifies coastlines and packages both as geographic tiles. |
+| Offline maps | [Natural Earth](https://www.naturalearthdata.com/) · [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) · [OurAirports](https://ourairports.com/data/) | The [atlas](third_party/maps/README.md) contains city names, coastlines, terrain, major roads and summits. The [station catalog](third_party/stations/README.md) adds airports, US peaks and lookout sites. |
 | Aircraft positions, flight IDs and telemetry | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and reads the selected aircraft’s altitude, ground speed, vertical speed and track from the same snapshot. |
 | Vessel positions and details | Data: [AISHub contributors](https://www.aishub.net/) · [Terms](https://www.aishub.net/terms) · [Open Waters AIS](https://openwaters.io/api/ais/) | Anonymous snapshots for personal, noncommercial use. Distance, bearing and type labels are calculated locally. |
 | Star chart | [D3-Celestial](https://github.com/ofrohn/d3-celestial) © 2015 Olaf Frohn · [BSD-3-Clause license](third_party/sky/LICENSE) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) | The [catalog tool](tools/sky-catalog.mjs) packs bright stars and constellation outlines into a [small table](third_party/sky/catalog.inc). The HUD calculates local positions and planetary brightness offline. |

@@ -30,13 +30,15 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | [Hardware](READINGS.md#hardware) | Temperatures, fans, drive health, latency, connectivity and local services |
 | [Network](READINGS.md#network) | Download, upload, adapter, public IP and Internet outages |
 | [Traffic](READINGS.md#traffic) | Aircraft, marine traffic, cruise ships and temporary flight restrictions |
-| [Radio](READINGS.md#radio) | Radio stations, propagation, airports, cell towers and amateur passes |
+| [Radio](READINGS.md#radio) | Radio stations, propagation, cell towers and amateur passes |
 | [Space](READINGS.md#space) | Launches, satellites, crewed stations, star chart, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
 | [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
 | [Global](READINGS.md#global) | Counts, subsea cables and reservoirs |
-| [Local](READINGS.md#local) | Rail, roads, peaks, lookouts, snowpack, pressure, stations and airport weather |
+| [Local](READINGS.md#local) | Rail, roads, snowpack, pressure, stations and airport weather |
 | [Time and place](READINGS.md#time-and-place) | Time bar, clocks, coordinates, magnetic north and event history |
 | [Energy](READINGS.md#energy) | PC and plug watts, energy, cost, battery health, UPS, California grid, nearby plants and local solar potential |
+
+The [offline maps](third_party/maps/README.md) show terrain, major roads, airports, mountain peaks and US fire lookouts where space allows. These landmarks share the city layer and stay out of the screen saver rotation. Airport weather remains a separate live reading.
 
 In any mode, enable Date, Uptime or Local clock to add the time bar. The enabled fields share its width. Turn off all three to remove it. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
 
@@ -46,13 +48,15 @@ In any mode, enable Date, Uptime or Local clock to add the time bar. The enabled
 
 ## Where the readings come from
 
-Refresh times are nominal while the HUD is active. Switching between cached contacts, playing radar frames and updating countdowns do not issue new requests. Location changes invalidate local results. Multiple readings can share a request. Network polling uses two background slots for the new instruments. A failed refresh can leave the last usable sample on screen for up to two refresh periods. Expired severe alerts and lightning reports are removed.
+Refresh times are nominal while the HUD is active. Ordinary online readings refresh when visible, requested, or being prepared for an upcoming slot. The scheduler looks ahead about five seconds before a scheduled switch. The full-size map also needs its dimmed layers for context and to choose the next group. Enabled alerts, shared data sources and smart plugs used for energy totals can stay active between appearances. Local sampling and history are separate from online requests. Switching between cached contacts, playing radar frames and updating countdowns do not issue new requests. Location changes invalidate local results. Multiple readings can share a request. Network polling uses two background slots for the new instruments. A failed refresh can leave the last usable sample on screen for up to two refresh periods. Expired severe alerts and lightning reports are removed.
 
 ### Traffic
 
 Open **Settings → Readings → Traffic** and click the name of either reading. The map centers on the shared location. A numbered marker groups nearby reports. The highlighted report changes every four seconds. Both maps refresh every five minutes and are for situational awareness only. Use official briefings and charts for navigation.
 
-**Flight restrictions** uses the [FAA TFR map](https://tfr.faa.gov/) and the [FAA list and map guide](https://tfr.faa.gov/tfr3/AboutTFRWebsite.pdf). The HUD downloads the nationwide map, then looks up the closest notices’ XML schedules by NOTAM number. It reuses unchanged schedules in memory. It starts at 250 miles and widens to fit up to ten distinct notices. Distances approximate the center of the nearest mapped area. Red means active, with time to expiry. The primary color means upcoming, with time until the start. Local and UTC times follow General settings.
+**Flight grid** prioritizes identifiable firefighting callsigns, fire service operators and government aircraft before routine traffic. The [FAA identifier list](https://www.faa.gov/air_traffic/publications/atpubs/cnt_html/chap3_section_3.html) and [special callsigns](https://www.faa.gov/air_traffic/publications/atpubs/cnt_html/chap3_section_4.html) inform the local lookup. Optional [readsb fields](https://github.com/wiedehopf/readsb/blob/dev/README-json.md) provide type, operator and the military flag. These clues cannot confirm an active assignment. No extra aircraft lookup is needed.
+
+**Flight restrictions** uses the [FAA TFR map](https://tfr.faa.gov/) and the [FAA list and map guide](https://tfr.faa.gov/tfr3/AboutTFRWebsite.pdf). The HUD downloads the nationwide map, then looks up the closest notices’ XML schedules by NOTAM number. It reuses unchanged schedules in memory. It starts at 250 miles and widens to fit up to ten distinct notices, highlighting up to eight. Distances approximate the center of the nearest mapped area. Red means active, with time to expiry. The primary color means upcoming, with time until the start. Local and UTC times follow General settings.
 
 The HUD includes mapped events with explicit start and end times spanning at most 90 days. It skips indefinite restrictions and notices without usable geometry or schedules. A notice with several areas counts once. Its outlines show the combined footprint and its status reflects any active window for that notice. Read the FAA notice for exact boundaries, altitude limits, exceptions and conditions. A temporary event may occur near a base.
 
@@ -77,8 +81,7 @@ ORDER BY ?mmsi
 | Weather radio | [NOAA Weather Radio](https://www.weather.gov/nwr/) US transmitter locations, frequency and rated power where listed. | Offline |
 | HF propagation | [N0NBH / HamQSL](https://www.hamqsl.com/solar.html) day and night band estimates, solar flux, K index and X-rays. | 30 min |
 | APRS traffic | [APRS World](https://aprs.world/), local CSV or an opt-in [APRS-IS](https://www.aprs-is.net/Connecting.aspx) receive-only sample from the [Tier 2 network](https://aprs2.net/). Moving and weather stations where packets include telemetry. | 5 min |
-| Airports | [OurAirports](https://ourairports.com/data/) facility identifier, elevation, longest open runway and a selected radio frequency where recorded. | Offline |
-| Cell towers | [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0). Historical licensee, structure and height. This cannot identify your active cell or verify current carrier technology. Local CSV can supply those labels. | Daily |
+| Cell towers | Off on a new setup. [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0). Historical licensee, structure and height. This cannot identify your active cell or verify current carrier technology. Local CSV can supply those labels. | Daily |
 | Amateur passes | [CelesTrak](https://celestrak.org/) orbital elements and [AMSAT](https://www.amsat.org/) frequency references for SO-50, AO-91 and ISS FM. Frequencies are reference values. Service availability varies. | Local prediction every 30 min |
 
 ### Space
@@ -124,11 +127,11 @@ Once an hour, the map sends an 11 × 7 grid of coordinates around your chosen lo
 | --- | --- | --- |
 | Earthquakes | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) events over the last 24 hours within 250 miles. Ring size follows magnitude. M4.5 or higher within 100 miles can trigger priority for 15 minutes. | 5 min |
 | Fire hotspots | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) NOAA-20 VIIRS thermal anomalies over 24 hours. Industrial activity and other heat sources can appear. The US subset saves bandwidth. The global response has a 16 MiB limit. | Hourly |
-| Active fires | Up to ten reported US wildfires within 250 miles, ordered by warning status and distance, from [NIFC WFIGS](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0). Distance is to the reported origin. Shows acreage, containment, last update and discovery time when available. The HUD filters the national feed locally. | 30 min |
+| Active fires | Highlights up to eight reported US wildfires within 250 miles, ordered by warning status and distance, from [NIFC WFIGS](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0). Distance is to the reported origin. Shows acreage, containment, last update and discovery time when available. The HUD filters the national feed locally. The full-size map requests simplified [WFIGS perimeters](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0) by incident ID for up to 32 nearby reports. A red point remains when a matching perimeter is unavailable. | 30 min |
 | Lightning | [WxAlerts](https://api.wxalerts.org/) GOES GLM optical flashes in the previous 30 minutes in covered parts of the Americas. Flashes can occur within clouds. Reports within 10 miles can trigger priority. | 5 min |
 | Air quality | [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) and [CAMS](https://atmosphere.copernicus.eu/) modeled US AQI, PM₂.₅, PM₁₀, ozone and CO. Where available, an overhead [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) smoke polygon via [WildfireData](https://wildfiredata.dev/) is dated separately. | Hourly |
 | Air pollution map | Regional US AQI estimates from [CAMS](https://atmosphere.copernicus.eu/) via [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api), interpolated locally over the built-in coastline and city atlas. | Hourly |
-| Weather radar | [RainViewer](https://www.rainviewer.com/api.html) up to four recent radar frames where covered. The timestamp follows the current frame. The map projection is approximate. | 15 min |
+| Weather radar | [RainViewer](https://www.rainviewer.com/api.html) up to four recent radar frames where covered. The timestamp follows the current frame. The map projection is approximate. The full-size map also requests a 77-point [Open-Meteo cloud cover](https://open-meteo.com/en/docs) grid for the selected region while this reading is enabled. Cloud cover is a model estimate. | 15 min for radar, hourly for clouds |
 | Volcanoes | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/) monitored US volcanoes at elevated alert levels. | Hourly |
 | Ocean buoys | [NOAA NDBC](https://www.ndbc.noaa.gov/) latest nearby marine observations including water temperature, waves, period and wind. When available the closest wave buoy uses a separate spectral swell report. | Hourly |
 | Tides | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/) next high and low and a 48-hour predicted curve in feet relative to MLLW. Uses the nearest supported gauge within 120 miles. | 6 h |
@@ -157,7 +160,7 @@ Choose **Settings → Readings → Energy**. The buttons on the left jump to a s
 | Generation mix | CAISO solar, wind, nuclear, gas, combined hydro and other generation. Both percentage views count positive generation and exclude batteries and imports. | 15 min |
 | Grid capacity | CAISO demand divided by demand plus unloaded capacity available within four hours. | 15 min |
 | Grid forecast | Remaining CAISO day-ahead forecast from the latest demand interval to midnight, with peak MW and time in Pacific time. | 15 min |
-| Power plants | [WRI’s 2021 inventory](third_party/energy/README.md) of plants rated at least 10 MW. Shows up to ten within 250 miles. Capacity is historical nameplate capacity. | Offline |
+| Power plants | [WRI’s 2021 inventory](third_party/energy/README.md) of plants rated at least 10 MW. Highlights up to eight within 250 miles. Capacity is historical nameplate capacity. | Offline |
 | Solar potential | [Open-Meteo](https://open-meteo.com/en/docs) hourly horizontal irradiance for your location. Estimates the current hour and next 23 hours for a flat 1 kWp array with 20% losses, capped at 1 kW. Panel orientation, local shade and actual equipment will change production. | Hourly |
 
 - **CPU power** looks for measured package watts from [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) or [Open Hardware Monitor](https://openhardwaremonitor.org/) WMI sensors. GPU power can also use these providers. The HUD installs no driver. Unsupported power readings stay hidden.
@@ -178,7 +181,6 @@ The HUD integrates successive valid power samples while energy readings run. Gap
 | Reservoirs | [California DWR / CDEC](https://cdec.water.ca.gov/) storage in thousands of acre-feet and percentage of capacity. | 6 h |
 | Passenger trains | [Amtraker](https://amtraker.com/) active US passenger services with route, speed, heading and destination. | 5 min |
 | Highway traffic | [California Highway Patrol](https://media.chp.ca.gov/) reported highway incidents, construction and traffic notices. This feed does not measure travel speeds on every road. | 10 min |
-| Mountain peaks, Fire lookouts | [GeoNames](https://www.geonames.org/) US peaks and named lookout sites, elevations and bearings. Sites may be historical. | Offline |
 | Snowpack, Air pressure | [Open-Meteo](https://open-meteo.com/en/docs) modeled snow depth, snowfall and sea-level pressure trends over the last day. | Hourly |
 | Weather stations, Airport weather | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) station locations and METAR reports with flight category, visibility, temperature and wind where supplied. | 30 min |
 
@@ -198,7 +200,7 @@ The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead g
 
 ## Privacy and optional inputs
 
-Latency probes, process names, audio spectrum, local inference, APRS, UPS, battery health, cost and smart plug start off. You can enable them individually, by choosing their category mode, by returning to **Auto** or with **Turn all on**. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
+The initial selection leaves ten readings off. These are AM / FM radio, APRS traffic, Airport weather, Cell towers, HAM repeaters, Ocean buoys, Power plants, Starlink trains, Weather radio and Weather stations. Use **Settings → Readings** to turn individual features off, including local audio analysis, process names, latency checks and local inference queries. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
 
 Create a folder named `HUD-sources` beside the EXE to supply your own data. Files are UTF-8 CSV with headers, comma separators and a 4 MiB limit per file. Use decimal degrees and UTC ISO timestamps such as `2026-12-16T15:14:00Z`. Use current timestamps for live inputs. The HUD rejects stale rows and rows too far in the future. Replace the file atomically if another program writes it. Only the first four optional fields are displayed.
 
@@ -218,9 +220,9 @@ Create a folder named `HUD-sources` beside the EXE to supply your own data. File
 
 The three static location files need no timestamp. A valid file replaces the matching native feed. Include units in optional text fields. Refresh live files regularly. The maximum sample age is twice the refresh interval or five minutes, whichever is longer. Reentries use their own future window.
 
-**APRS traffic** uses [APRS World’s public map](https://aprs.world/guides/aprs-map-browser) when neither input file below exists. No callsign or API key is needed. The HUD requests the last 15 minutes of positions over HTTPS in a box rounded outward to whole degrees. If fewer than four stations are within 100 miles, it widens the search to 500 miles. It keeps the ten closest distinct stations reported, including weather stations. The map fits the results. Disable the reading to stop requests.
+**APRS traffic** uses [APRS World’s public map](https://aprs.world/guides/aprs-map-browser) when neither input file below exists. No callsign or API key is needed. The HUD requests the last 15 minutes of positions over HTTPS in a box rounded outward to whole degrees. If fewer than four stations are within 100 miles, it widens the search to 500 miles. It highlights the eight closest distinct stations reported, including weather stations. The map fits the results. Disable the reading to stop requests.
 
-The sidebar shows a station’s full comment or message in its original language. Long entries scroll up one line at a time. Up to four station readings stay visible below the comment until the map highlights the next station. Stations without text use the whole sidebar for telemetry. On the tray menu, **APRS packets** lists the stations in the current sample. A checkmark identifies the station highlighted when you opened the menu. Choose a callsign to open a scrollable, read-only window. You can select and copy the text. Press **Esc** to close it.
+The widget and the full-size screen saver map show each station on one page. The sidebar displays the full comment or message in its original language, scrolling long entries one line at a time. The full-size map waits four seconds on the first and last sets of lines. Station readings stay visible below the text throughout. Stations without text use the whole sidebar for telemetry. On the tray menu, **APRS packets** lists the stations in the current sample. A checkmark identifies the station highlighted when you opened the menu. Choose a callsign to open a scrollable, read-only window. You can select and copy the text. Press **Esc** to close it.
 
 - **APRS World** provides position comments in the ordinary map response. Opening a station in **APRS packets** sends its callsign to APRS World over HTTPS to request up to ten recent raw packets. They can include newer reports than the displayed position. A beacon comment and a message addressed to another station are different packet contents. Some stations send only telemetry.
 - **Local CSV** accepts optional `message` and `packet` columns. The sidebar uses `description` when `message` is empty. The viewer displays the supplied text without contacting APRS World.

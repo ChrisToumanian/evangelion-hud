@@ -3,6 +3,7 @@
 #include <objidl.h>
 #include <type_traits>
 #include <gdiplus.h>
+#include "map-symbols.hpp"
 
 namespace hud {
 using namespace Gdiplus;
@@ -409,6 +410,10 @@ struct Painter {
         const float cx=94+moreX/2,cy=(satellite?78.f:84.f)+moreY/2,half=(satellite?47.f:54.f)+moreY/2;
         vector<RectF> busy={{7,29,13,30},{130+moreX,29,51,18},{133+moreX,cy+half-15,48,16},{cx-8,cy-8,16,16}};
         if(skin && l.widePlot && l.sideCount())mapLabels([&](int,RectF bounds,bool){busy.push_back(bounds);});
+        if(l.focus==Aircraft){
+            busy.emplace_back(9,123+moreY,123+moreX,14);
+            busy.emplace_back(23,29,105+moreX,14);
+        }
         if(l.focus==FlightRestrictions || l.focus==CruiseShips)busy.emplace_back(19,29,112,15);
         if(satellite && (l.focus==Marine || model.satellites.sky.cached))busy.emplace_back(7,109+moreY,45,16);
         for(size_t i=0;i<count;++i)busy.emplace_back(points[i].X-10,points[i].Y-10,20,20);
@@ -449,6 +454,26 @@ struct Painter {
             }
             if(placed==(featureMap?14u:4u))break;
         }
+        Font small(L"Bahnschrift",8.f,FontStyleRegular,UnitPixel);
+        auto siteLabel=[&](float x,float y,const wstring& name,Color color){
+            RectF bounds;
+            g.MeasureString(name.c_str(),-1,&small,PointF(0,0),&fmt,&bounds);
+            float w=std::ceil(bounds.Width)+2;
+            if(w>(featureMap?100:68))return false;
+            for(float left:{x+5,x-5-w}){
+                RectF area(left,y-5,w,10);
+                if(!clear(area))continue;
+                SolidBrush tone(color);
+                RectF text(left+1,y-4,w,10);
+                g.DrawString(name.c_str(),-1,&small,text,&fmt,&shadow);
+                text.Y-=1;
+                g.DrawString(name.c_str(),-1,&small,text,&fmt,&tone);
+                area.Inflate(2,2);busy.push_back(area);
+                return true;
+            }
+            return false;
+        };
+        geography::landmarks(g,map,cx,cy,1,.85f,featureMap,featureMap?4:1,busy,clear,siteLabel);
     }
     template<class GridType,class Target>
     void trafficGrid(const GridType& grid,const vector<Target>& contacts){
@@ -467,7 +492,9 @@ struct Painter {
         int range=GridType::radius;
         // Fit busy areas to the smallest range that still includes every marker.
         if(!status && !contacts.empty()){
-            for(int r:{2,5,10,15,20,25,35})if(r<range && contacts.back().miles<=r){range=r;break;}
+            double farthest=0;
+            for(auto& flight:contacts)farthest=std::max(farthest,flight.miles);
+            for(int r:{2,5,10,15,20,25,35})if(r<range && farthest<=r){range=r;break;}
         }
         auto& map=featureMap?*featureMap:marine?surface.seaMap:surface.airMap;
         bool mapped=(marine?config.marineMap:config.aircraftMap) && backdrop(map,range,marine);
@@ -503,7 +530,7 @@ struct Painter {
         }
         label(config.timeLabel(grid.stamp),137+moreX,moreY+(marine?119.f:130.f),42,10.4f,mint,true,mono);
         const size_t selected=grid.index%contacts.size();
-        std::array<PointF,GridType::limit> points;
+        vector<PointF> points(contacts.size());
         for(size_t i=0;i<contacts.size();++i){
             constexpr double radians=3.14159265358979323846/180;
             const float radius=float(contacts[i].miles/range*extent);
@@ -511,6 +538,18 @@ struct Painter {
                        cy-radius*float(std::cos(contacts[i].bearing*radians))};
         }
         if(mapped)cityLabels(map,marine,points.data(),contacts.size());
+        if constexpr(!marine){
+            const auto& plane=contacts[selected];
+            auto text=plane.description(config,true);
+            if(!text.empty()){
+                // Keep the caption away from the selected marker and time.
+                bool high=points[selected].Y>116+moreY;
+                float x=high?23.f:9.f,y=high?36.f:130+moreY,span=(high?105.f:123.f)+moreX;
+                box(x,y-6.5f,span,13,Color(217,2,13,20));
+                label(text,x+2,y,span-4,10,plane.priority>=AirPriority::FireService?hot:ice,
+                      false,L"Bahnschrift",true);
+            }
+        }
         auto marker=[&](size_t i,bool active){
             const auto& contact=contacts[i];
             float nearest=1000;

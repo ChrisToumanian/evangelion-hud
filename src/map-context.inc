@@ -1,0 +1,216 @@
+// Included inside map.cpp's anonymous namespace. Decode only the context
+// tiles intersecting this projection, once per cached patch.
+struct ReliefTile {
+    int side=0;
+    vector<BYTE> cells;
+    void load(Reader r){
+        if(!r.left())return;
+        side=*r.p++;
+        if(side!=30 && side!=60){side=0;return;}
+        cells.resize(side*side/4);
+        size_t pos=0;
+        while(r.left() && pos<cells.size()){
+            BYTE b=*r.p++;
+            if(b)cells[pos++]=b;
+            else if(r.left())pos+=*r.p++;
+        }
+    }
+    float shade(double east,double south) const{
+        if(!side)return 0;
+        auto at=[&](int x,int y){
+            static constexpr float light[]={0,11,5,24};
+            int i=std::min(y,side-1)*side+std::min(x,side-1);
+            return light[(cells[i/4]>>(2*(i%4)))&3];
+        };
+        float x=std::clamp(float(east*side-.5),0.f,float(side-1));
+        float y=std::clamp(float(south*side-.5),0.f,float(side-1));
+        int i=int(x),j=int(y);
+        float dx=x-i,dy=y-j;
+        return (1-dy)*((1-dx)*at(i,j)+dx*at(i+1,j))+
+            dy*((1-dx)*at(i,j+1)+dx*at(i+1,j+1));
+    }
+};
+
+// Reuse the station catalog already shipped for the US and international
+// data. Only parse the neighborhood once as the camera changes scale.
+struct LocalFeatures {
+    struct Record {double lat,lon;int priority;std::string name;char type;};
+    Place center;
+    vector<Record> entries;
+    void load(const Place& p){
+        if(center.valid() && distanceMiles(center.lat,center.lon,p.lat,p.lon)<60)return;
+        center=p;entries.clear();
+        for(char type:{'a','p','l'}){
+            if(type!='a' && (p.lat<10 || p.lat>77 || (p.lon>-58 && p.lon<165)))continue;
+            std::istringstream records(tile(type,p));
+            std::string line;
+            while(std::getline(records,line)){
+                auto fields=columns(line,'\t');
+                if(fields.size()<5 || fields[2].empty())continue;
+                double lat=std::strtod(fields[0].c_str(),nullptr),lon=std::strtod(fields[1].c_str(),nullptr);
+                if(std::abs(lat-p.lat)>4 || distanceMiles(p.lat,p.lon,lat,lon)>265)continue;
+                // Rank summits by elevation (m) and airports by longest runway (ft).
+                int priority=std::atoi(fields[4].c_str());
+                if(type=='a')priority=fields.size()>6?std::atoi(fields[6].c_str()):0;
+                if(type=='p' && priority<=0)continue;
+                entries.push_back({lat,lon,priority,std::move(fields[2]),type});
+            }
+        }
+    }
+};
+
+struct Context {
+    const Projection& project;
+    int halfWidth,halfHeight,miles;
+    bool wall;
+    MapLayer& map;
+    std::map<int,ReliefTile> relief;
+    GraphicsPath trunk,roads;
+    Context(const Projection& p,int x,int y,int range,bool full,MapLayer& layer):
+        project(p),halfWidth(x),halfHeight(y),miles(range),wall(full),map(layer){}
+    void landmark(char type,double lat,double lon,int priority,std::string_view name){
+        auto& list=type=='a'?map.airports:type=='l'?map.lookouts:map.summits;
+        size_t limit=wall?96:24;
+        if(list.size()>=limit && priority<=list.back().priority)return;
+        auto pt=project(lat,lon);
+        if(std::abs(pt.X)>halfWidth-3 || std::abs(pt.Y)>halfHeight-3)return;
+        auto label=fromBytes(name);
+        CharUpperBuffW(label.data(),DWORD(label.size()));
+        auto where=std::upper_bound(list.begin(),list.end(),priority,
+            [](int rank,const auto& s){return rank>s.priority;});
+        list.insert(where,{pt.X,pt.Y,priority,std::move(label)});
+        if(list.size()>limit)list.pop_back();
+    }
+    void local(const Place& p){
+        if(miles>450)return;
+        static thread_local LocalFeatures records;
+        records.load(p);
+        for(const auto& pt:records.entries){
+            if(pt.type=='l' && miles>(wall?175:75))continue;
+            if(pt.type=='a' && miles>(wall?120:55) && pt.priority<6200)continue;
+            if(pt.type=='p' && miles>(wall?210:130))continue;
+            landmark(pt.type,pt.lat,pt.lon,pt.priority,pt.name);
+        }
+    }
+    void add(Reader r,int row,int col){
+        if(r.left()<4 || miles>1500)return;
+        double south=row*step-90,west=col*step-180;
+        unsigned bytes=r.word();
+        if(bytes+2>r.left())return;
+        if(bytes)relief[row*cols+col].load({r.p,r.p+bytes});
+        r.p+=bytes;
+        unsigned count=r.word();
+        for(unsigned i=0;i<count;i++){
+            if(r.left()<7)return;
+            unsigned x=r.word(),y=r.word(),height=r.word(),len=*r.p++;
+            if(len>r.left())return;
+            landmark('p',south+3.*y/2048,west+3.*x/2048,height,{reinterpret_cast<const char*>(r.p),len});
+            r.p+=len;
+        }
+        if(miles>(wall?650:250))return;
+        while(r.left()>=2){
+            unsigned header=r.word(),n=header&32767;
+            bool main=header&32768;
+            if(n<2 || 2*n>r.left())return;
+            auto& path=main?trunk:roads;
+            int x=0,y=0;
+            PointF last;bool connected=false;
+            for(unsigned i=0;i<n;i++){
+                if(!r.delta(x) || !r.delta(y))return;
+                if(!main && miles>(wall?250:110))continue;
+                auto pt=project(south+3.*y/2048,west+3.*x/2048);
+                bool visible=i && std::max(last.X,pt.X)>=-halfWidth && std::min(last.X,pt.X)<=halfWidth &&
+                                  std::max(last.Y,pt.Y)>=-halfHeight && std::min(last.Y,pt.Y)<=halfHeight;
+                if(visible){
+                    if(!connected)path.StartFigure();
+                    path.AddLine(last,pt);
+                }
+                connected=visible;last=pt;
+            }
+        }
+    }
+
+    // Invert the same azimuthal projection used for cities and contacts.
+    // A small sampling grid suffices at the resolution of the source tiles.
+    float sample(double x,double y) const{
+        double d=std::hypot(x,y);
+        double a=d/project.scale;
+        double k=d>1e-9?std::sin(a)/d:0,c=std::cos(a);
+        double lat=std::asin(std::clamp(project.sl*c-project.cl*y*k,-1.,1.))/rad;
+        double lon=project.lon+std::atan2(x*k,project.cl*c+project.sl*y*k)/rad;
+        double u=std::fmod(lon+540.,360.)/step,v=(lat+90)/step;
+        int i=std::clamp(int(u),0,cols-1),j=std::clamp(int(v),0,rows-1);
+        auto tile=relief.find(j*cols+i);
+        return tile==relief.end()?0:tile->second.shade(u-i,1-(v-j));
+    }
+    static constexpr unsigned wallRelief=7,desktopRelief=9;
+    static constexpr uint32_t landColor=0xff050c12;
+    void shadeLand(vector<uint32_t>& pixels,const vector<uint32_t>& samples,int w,int h) const{
+        // Bilinear, pixel-center aligned, using the same tint as the desktop.
+        const int width=2*halfWidth,height=2*halfHeight;
+        auto coord=[](int x,int source,int size){
+            return std::clamp(int(((x+.5)*source/size-.5)*256),0,(source-1)*256-1);
+        };
+        vector<int> xs(width);
+        for(int x=0;x<width;++x)xs[x]=coord(x,w,width);
+        uint32_t tint[wallRelief+1];
+        for(unsigned a=0;a<=wallRelief;++a){
+            auto mix=[&](unsigned ch,unsigned light){return (ch*(255-a)+127)/255+a*light/100;};
+            tint[a]=0xff000000|(mix(5,40)<<16)|(mix(12,75)<<8)|mix(18,100);
+        }
+        for(int y=0;y<height;++y){
+            int sy=coord(y,h,height),fy=sy&255;
+            auto* row=samples.data()+(sy>>8)*w;
+            auto* out=pixels.data()+y*width;
+            for(int x=0;x<width;++x){
+                if(out[x]!=landColor)continue;
+                int sx=xs[x],fx=sx&255;
+                auto* p=row+(sx>>8);
+                auto lerp=[&](int i){return (p[i]&255)*(256-fx)+(p[i+1]&255)*fx;};
+                out[x]=tint[(lerp(0)*(256-fy)+lerp(w)*fy+32768)>>16];
+            }
+        }
+    }
+    void draw(Graphics& g,const GraphicsPath& land,vector<uint32_t>& pixels){
+        if(!relief.empty() && land.GetPointCount()){
+            int h=std::clamp(miles,10,wall?220:100);
+            int w=std::clamp(int(h*double(halfWidth)/halfHeight),10,wall?490:192);
+            vector<uint32_t> reliefPixels(w*h);
+            for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+                auto value=sample(((x+.5)*2/w-1)*halfWidth,((y+.5)*2/h-1)*halfHeight);
+                // Keep the brightest relief below 4% on both backgrounds.
+                auto peak=wall?wallRelief:desktopRelief;
+                auto alpha=unsigned(std::round(std::clamp(value,0.f,24.f)*peak/24));
+                reliefPixels[y*w+x]=(alpha<<24)|((alpha*40/100)<<16)|((alpha*75/100)<<8)|alpha;
+            }
+            if(wall){
+                // The opaque land fill already provides an exact mask. A large
+                // GDI+ DrawImage with a path clip can stall *other* graphics
+                // contexts on the live render thread while a scale is built.
+                g.Flush(FlushIntentionSync);
+                shadeLand(pixels,reliefPixels,w,h);
+            }else{
+                Bitmap image(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(reliefPixels.data()));
+                auto state=g.Save();
+                // Shading samples can span both sides of a shoreline. Clip only
+                // relief so real road bridges can still cross the water.
+                g.SetClip(&land,CombineModeIntersect);
+                g.SetInterpolationMode(InterpolationModeBilinear);
+                g.SetPixelOffsetMode(PixelOffsetModeHalf);
+                g.DrawImage(&image,Rect(-halfWidth,-halfHeight,2*halfWidth,2*halfHeight),0,0,w,h,UnitPixel);
+                g.Restore(state);
+            }
+        }
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        auto route=[&](GraphicsPath& path,bool major,int cutoff){
+            if(!path.GetPointCount())return;
+            float fade=std::clamp(1.5f-1.5f*miles/cutoff,0.f,1.f);
+            BYTE alpha=BYTE((major?106:76)*fade);
+            Pen pen(Color(alpha,193,142,85),wall?(major?1.35f:.92f):(major?.78f:.55f));
+            pen.SetLineJoin(LineJoinRound);
+            g.DrawPath(&pen,&path);
+        };
+        route(roads,false,wall?250:110);
+        route(trunk,true,wall?650:250);
+    }
+};

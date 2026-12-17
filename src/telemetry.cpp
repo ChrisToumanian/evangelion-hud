@@ -430,11 +430,12 @@ struct LocalReader::Impl {
 };
 LocalReader::LocalReader():impl(new Impl){}
 LocalReader::~LocalReader()=default;
-Series LocalReader::read(const Config& c,Tick utc,Metric selected){
+Series LocalReader::read(const Config& c,Tick utc,Metric selected,const ReadingSet* demand){
     Apartment apartment;
     auto& a=*impl;Series out;
     auto due=[&](Metric id){
         if(!c.on(id)){a.due[id]=0;return false;}
+        if(demand && (id==Latency || id==Ups) && !(*demand)[id])return false;
         if(utc<a.due[id])return false;
         a.due[id]=utc+channel(id).seconds;return true;
     };
@@ -454,7 +455,7 @@ Series LocalReader::read(const Config& c,Tick utc,Metric selected){
         if(!plug || a.plugIp!=c.plugIp){
             a.plugIp=c.plugIp;a.wall=NAN;a.nextPlug=0;
         }
-        if(plug && (utc>=a.nextPlug || a.nextPlug>utc+60)){
+        if(plug && (!demand || (*demand)[PlugPower]) && (utc>=a.nextPlug || a.nextPlug>utc+60)){
             a.wall=shellyWatts(localRequest(80,L"/rpc/Switch.GetStatus?id=0",c.plugIp.c_str()));
             a.nextPlug=utc+(std::isfinite(a.wall)?channel(PlugPower).seconds:60);
         }

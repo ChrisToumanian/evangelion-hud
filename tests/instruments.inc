@@ -186,6 +186,13 @@ int testTrafficFeeds(){
     auto note=std::make_shared<AprsReport>(AprsReport::World,aprsText(longText));
     CHECK(note->scrollSteps()>1 && note->text==wstring(350,L'X')+L"1234567890123🌐é 終");
     for(auto& line:note->lines)CHECK(!line.empty() && !IS_HIGH_SURROGATE(line.back()) && !IS_LOW_SURROGATE(line.front()));
+    CHECK(note->scrollSteps(true)>0 && note->wideLines.size()<note->lines.size());
+    wstring reassembled;
+    for(auto& line:note->wideLines){
+        CHECK(!line.empty() && !IS_HIGH_SURROGATE(line.back()) && !IS_LOW_SURROGATE(line.front()));
+        reassembled+=line;
+    }
+    CHECK(reassembled==note->text);
     direct.points[0].aprs=note;direct.stamp=now;
     Tick last=now+note->duration();int firstLine=-1;
     CHECK(direct.pick(now,&firstLine)==0 && firstLine==0);
@@ -254,7 +261,13 @@ static int testInstruments(){
     CHECK(testSpaceViews()==0);
     Config c;c.place={L"Los Angeles",34.052,-118.243};
     Tick time=unixBase+1797433951;
-    CHECK(!c.tones && c.priority && !c.on(Spectrum) && !c.on(Latency) && !c.on(Aprs) && !c.on(TopApps));
+    Config initial;
+    CHECK(initial.place.name==L"Tokyo" && !initial.fahrenheit && !initial.tones && initial.priority);
+    CHECK(initial.mode==AllMode && !initial.fullMap && initial.skin==Skin::Default);
+    CHECK(initial.mask==(1u<<Count)-1 && initial.launches && initial.graph && initial.meter && initial.nowPlaying);
+    CHECK(initial.enabled.count()==std::size(channels)-10);
+    for(auto id:{Broadcast,Aprs,Metar,Towers,Repeater,Plants,TrainsSky,RadioWx,Stations,Ocean})CHECK(!initial.on(id));
+    for(auto id:{Spectrum,Latency,LocalAI,TopApps,Ups,PowerCost,PlugPower,BatteryLife})CHECK(initial.on(id));
     CHECK(c.on(Radar)&&c.on(Moon)&&c.on(Health));
     for(auto& spec:channels){
         CHECK(&channel(spec.id)==&spec && extra(spec.feed) && spec.seconds>=1 && !bit(spec.id));
@@ -270,17 +283,17 @@ static int testInstruments(){
         {Temperatures,Fans,Vram,DiskIO,Health,Latency,Connectivity,TopApps,Spectrum,LocalAI},
         {Rx,Tx,Adapter,Outages},
         {Aircraft,Marine,FlightRestrictions,CruiseShips},
-        {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
+        {Repeater,Broadcast,RadioWx,HF,Aprs,Towers,HamPass},
         {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart},
         {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation,PollutionMap},
         {TotalQuakes,TotalPlanes,TotalSats,Cables,Water},
-        {Rail,Road,Peaks,Lookouts,Snow,Pressure,Stations,Metar},
+        {Rail,Road,Snow,Pressure,Stations,Metar},
         {Clock,LocalDate,Uptime,Zulu,Julian,GpsWeek,Sidereal,Locator,Declination,Position,Antipode,WorldTime,EventLog},
         {CpuWatts,GpuWatts,BatteryLife,Ups,PowerGrid,Renewables,PcPower,EnergyUse,PowerCost,PlugPower,
             GenerationMix,GridCapacity,GridForecast,Plants,SolarPotential}
     };
     CHECK(categories.size()==ModeCount);
-    Config all;all.setAllReadings(true);
+    Config all;all.setAllReadings(true);CHECK(all.on(Towers));
     for(int i=0;i<ModeCount;++i){
         all.selectMode(Mode(i));
         const auto selected=all.active();
@@ -315,6 +328,26 @@ static int testInstruments(){
             }
             return s+"]";
         };
+        // Regional cloud samples use their own field, time and host. Reuse
+        // the same projection and reject incomplete or out-of-range values.
+        static int cloudCalls=0;
+        auto clouds=[](const wchar_t* host,const wstring& path)->string{
+            if(wcscmp(host,L"api.open-meteo.com") || path.find(L"current=cloud_cover")==wstring::npos)return {};
+            ++cloudCalls;
+            return payload;
+        };
+        payload="[";
+        for(int i=0;i<AirField::count;++i){
+            if(i)payload+=",";
+            payload+=R"({"current":{"time":1797433951,"cloud_cover":50}})";
+        }
+        payload+="]";
+        CHECK(!fetchLayers({},air.place,time,false,{},clouds).clouds && !cloudCalls);
+        auto layer=fetchLayers({},air.place,time,true,{},clouds);
+        CHECK(layer.clouds && layer.clouds->sample(0,0)==50 && layer.cloudsAt==time && cloudCalls==1);
+        payload.replace(payload.find("50}}"),2,"101");
+        CHECK(!fetchLayers({},air.place,time,true,{},clouds).clouds);
+        CHECK(fetchLayers(layer,air.place,time,true,{},clouds).clouds==layer.clouds);
         calls=0;payload=makeGrid(AirField::count);
         auto data=getViews(PollutionMap,air,time,fetch);
         CHECK(calls==1 && data.size()==1 && channel(PollutionMap).seconds==3600);
@@ -362,7 +395,7 @@ static int testInstruments(){
         CHECK(map.prepare(air.place,140,480,false,104,next) && before!=map.pixels);
         CHECK(map.prepare(air.place,140,480,false,104) && !map.airField);
     }
-    CHECK(!c.on(Latency) && c.on(Dsn) && channel(Dsn).seconds==300);
+    CHECK(c.on(Latency) && c.on(Dsn) && channel(Dsn).seconds==300);
     {
         static string feed;
         auto mock=[](const wchar_t* host,const wstring& path)->string{
@@ -380,6 +413,18 @@ static int testInstruments(){
              fire(34.16,"100","50")+","+fire(34.17,"700","null")+","+fire(34.18,"null","1")+","+
              fire(34.19,"99","0")+","+fire(34.06,"700","100")+","+fire(34.06,"700","0","RX")+","+
              fire(42,"700","0")+"]}";
+        const wstring fireId=L"{AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}";
+        static int perimeterCalls=0;
+        auto perimeter=[](const wchar_t* host,const wstring& path)->string{
+            if(wcscmp(host,L"services3.arcgis.com") || path.find(L"WFIGS_Interagency_Perimeters")==wstring::npos ||
+               path.find(L"AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")==wstring::npos)return {};
+            ++perimeterCalls;
+            return R"({"features":[{"attributes":{"attr_IrwinID":"{AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}","poly_DateCurrent":1797433951000},"geometry":{"rings":[[[-118,34],[-118.01,34],[-118,34.01],[-118,34]],[[-118,34],[-118,34],[-118,34],[-118,35]]]}},{"attributes":{"attr_IrwinID":"other","poly_DateCurrent":1797433951000},"geometry":{"rings":[]}}]})";
+        };
+        auto bounds=fetchLayers({},c.place,time,false,{fireId,fireId,L"invalid"},perimeter);
+        CHECK(bounds.fires && bounds.fires->size()==1 && bounds.fires->at(fireId).rings.size()==1);
+        CHECK(!fetchLayers({},c.place,time,false,{L"invalid"},perimeter).fires && perimeterCalls==1);
+        CHECK(fetchLayers({},c.place,time+15*86400,false,{fireId},perimeter).fires->empty());
         auto data=getViews(Wildfires,c,time,mock);
         CHECK(data.count(Wildfires) && data.at(Wildfires).points.size()==6);
         auto& view=data.at(Wildfires);view.stamp=time;
@@ -574,7 +619,7 @@ $$EOE)";
     CHECK(aprs.points.size()==2 && aprs.points.front().subtitle==L"MOBILE" && aprs.points.back().fields.size()==3);
     CHECK(aprs.points.back().fields.back().value==L"20");
     CHECK(columns("a,\"b,c\",7\r").at(1)=="b,c");
-    for(auto id:{Repeater,Airfields,Peaks,RadioWx}){
+    for(auto id:{Repeater,RadioWx}){
         auto group=stationViews(id,c,time);
         CHECK(group.count(id)&&!group.at(id).points.empty());
         auto& all=group.at(id).points;
@@ -620,6 +665,7 @@ $$EOE)";
     CHECK(views[Sun].fields[1].text(utc).back()==L'Z' && views[Sun].fields[1].text(c).back()!=L'Z');
     views.insert(quakes.begin(),quakes.end());views.insert(grid.begin(),grid.end());
     views.insert(light.begin(),light.end());
+    c.setReading(Repeater,true); // This rendering fixture exercises the optional radio sidebar.
     views[Repeater]=stationViews(Repeater,c,time).at(Repeater);
     views[Vram]=views[Renewables];views[DiskIO]=views[PowerGrid];
     views[Radar].frames.emplace_back(65536,0);views[Radar].times.push_back(time);views[Radar].range=40;

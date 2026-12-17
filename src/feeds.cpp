@@ -260,6 +260,14 @@ void fires(Series& out,Load get,const Place& p,Tick utc){
         v.event=L"VIIRS "+v.points[0].subtitle;v.alertUntil=v.points[0].utc+10800;
     }
 }
+bool validIncident(const wstring& id){
+    if(id.size()!=38 || id.front()!=L'{' || id.back()!=L'}')return false;
+    for(int i=1;i<37;++i){
+        if(i==9 || i==14 || i==19 || i==24){if(id[i]!=L'-')return false;}
+        else if(!iswxdigit(id[i]))return false;
+    }
+    return true;
+}
 void wildfires(Series& out,Load get,const Place& p,Tick utc){
     // WFIGS reports points of origin, not fire perimeters. Filter the national
     // feed locally so the request doesn't need the user's coordinates.
@@ -267,7 +275,7 @@ void wildfires(Series& out,Load get,const Place& p,Tick utc){
         L"/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query"
         L"?f=json&where=IncidentTypeCategory%3D%27WF%27%20AND%20FireOutDateTime%20IS%20NULL"
         L"%20AND%20ControlDateTime%20IS%20NULL%20AND%20ContainmentDateTime%20IS%20NULL"
-        L"&outFields=IncidentName,IncidentTypeCategory,IncidentSize,PercentContained,POOState,"
+        L"&outFields=IrwinID,IncidentName,IncidentTypeCategory,IncidentSize,PercentContained,POOState,"
         L"ModifiedOnDateTime_dt,FireDiscoveryDateTime&returnGeometry=true&outSR=4326"));
     auto& truncated=at(root,"exceededTransferLimit");
     auto& v=out[Wildfires];
@@ -283,6 +291,10 @@ void wildfires(Series& out,Load get,const Place& p,Tick utc){
         double acres=num(a,"IncidentSize"),contained=num(a,"PercentContained");
         if(contained==100)continue;
         pt.name=str(a,"IncidentName");
+        auto id=str(a,"IrwinID");
+        if(validIncident(id)){
+            CharUpperBuffW(id.data(),DWORD(id.size()));pt.incidentId=std::move(id);
+        }
         auto state=str(a,"POOState");
         pt.subtitle=L"NIFC";
         if(state.size()==5 && state.rfind(L"US-",0)==0)pt.subtitle+=L" / "+state.substr(3);
@@ -330,8 +342,8 @@ bool containsPoint(const J& polygon,const Place& p){
 }
 // Inverse of the local map projection. Sample all 77 positions in a
 // single hourly request, with the same physical spacing at any latitude.
-void pollution(Series& out,Load get,const Place& p,Tick utc){
-    if(!p.valid())return;
+std::shared_ptr<const AirField> regionalGrid(Load get,const Place& p,Tick utc,bool clouds,Tick& stamp){
+    if(!p.valid())return {};
     wstring latitudes,longitudes;
     double phi=p.lat*deg,sl=std::sin(phi),cl=std::cos(phi);
     for(int i=0;i<AirField::count;++i){
@@ -344,23 +356,31 @@ void pollution(Series& out,Load get,const Place& p,Tick utc){
         latitudes+=format(L"%.4f",lat/deg);
         longitudes+=format(L"%.4f",std::remainder(lon,360.));
     }
-    auto root=json(get(L"air-quality-api.open-meteo.com",L"/v1/air-quality?latitude="+latitudes+
-        L"&longitude="+longitudes+L"&current=us_aqi&timeformat=unixtime"));
+    wstring path=clouds?L"/v1/forecast":L"/v1/air-quality";
+    path+=L"?latitude="+latitudes+L"&longitude="+longitudes+L"&current=";
+    path+=clouds?L"cloud_cover":L"us_aqi";
+    auto root=json(get(clouds?L"api.open-meteo.com":L"air-quality-api.open-meteo.com",path+L"&timeformat=unixtime"));
     const auto& cells=arr(root);
-    if(cells.size()!=AirField::count)return;
+    if(cells.size()!=AirField::count)return {};
     auto field=std::make_shared<AirField>();
     field->values.fill(-1);
-    Tick stamp=0;
+    stamp=0;
     for(size_t i=0;i<cells.size();++i){
         auto& current=at(cells[i],"current");
         Tick t=epoch(num(current,"time"));
-        double id=num(cells[i],"location_id",double(i)),aqi=num(current,"us_aqi");
+        double id=num(cells[i],"location_id",double(i)),value=num(current,clouds?"cloud_cover":"us_aqi");
         if(!(id>=0 && id<AirField::count && std::floor(id)==id) || field->values[int(id)]!=-1 ||
-           !(aqi>=0 && aqi<=9999) || !recent(t,utc,7200) || (stamp && t!=stamp))return;
+           !(value>=0 && value<=(clouds?100:9999)) || !recent(t,utc,7200) || (stamp && t!=stamp))return {};
         stamp=t;
-        field->values[int(id)]=int(std::round(aqi));
+        field->values[int(id)]=int(std::round(value));
         if(field->values[int(id)]>field->values[field->peak])field->peak=int(id);
     }
+    return field;
+}
+void pollution(Series& out,Load get,const Place& p,Tick utc){
+    Tick stamp=0;
+    auto field=regionalGrid(get,p,utc,false,stamp);
+    if(!field)return;
     auto& v=out[PollutionMap];
     v.kind=Instrument::AirMap;v.stamp=stamp;v.aqi=field->values[AirField::count/2];
     v.headline=std::to_wstring(v.aqi);v.unit=L"US AQI";v.airField=std::move(field);
@@ -594,7 +614,7 @@ void worldFlights(Series& out,Load get){
     auto& v=out[TotalPlanes];v.headline=std::to_wstring(all);v.unit=L"ADS-B";v.caption=L"adsb.lol";
     v.add(L"GROUND",digits(ground));v.add(L"AIRBORNE",digits(all-ground));
 }
-void outages(Series& out,Load get,Tick utc){
+void outages(Series& out,Load get,Tick utc,const Place& place){
     std::map<wstring,std::pair<double,double>> centers;
     std::istringstream input(tile('c'));string line;
     while(std::getline(input,line)){
@@ -609,8 +629,9 @@ void outages(Series& out,Load get,Tick utc){
         pt.name=str(a,"location_name");pt.utc=epoch(num(a,"start"));pt.subtitle=str(a,"datasource");
         if(!pt.utc || !(num(a,"duration")>=0))continue;
         putTime(pt,L"START",pt.utc,true);put(pt,L"DURATION",digits(num(a,"duration")/60),L"min");
-        put(pt,L"SIGNAL",pt.subtitle);v.points.push_back(pt);
+        put(pt,L"SIGNAL",pt.subtitle);v.nearby(place,std::move(pt),25,13000);
     }
+    v.kind=Instrument::World;
 }
 void cables(Series& out,Load get,const Place& p){
     auto root=json(get(L"www.submarinecablemap.com",L"/api/v3/cable/cable-geo.json"));
@@ -810,7 +831,7 @@ Instrument publicAprs(const Place& place,Tick utc,Load get){
         read(std::max(-180,west),std::min(180,east));
         if(west< -180)read(west+360,180);
         if(east>180)read(-180,east-360);
-        result.points.clear();
+        result.points.clear();result.mapExtras.clear();
         for(auto& [call,pt]:stations)result.nearby(place,pt,10,miles);
         if(!answered || result.points.size()>=4)break;
     }
@@ -818,6 +839,62 @@ Instrument publicAprs(const Place& place,Tick utc,Load get){
     return result;
 }
 } // namespace
+// Only use known incident identifiers. The projection uses the same city and
+// azimuthal distances as the other layers. Never infer a perimeter from acres.
+RegionalLayers fetchLayers(RegionalLayers current,const Place& place,Tick utc,bool clouds,
+                           const vector<wstring>& incidents,Load get){
+    if(!place.valid())return current;
+    if(clouds){
+        Tick stamp=0;
+        if(auto grid=regionalGrid(get,place,utc,true,stamp)){
+            current.clouds=std::move(grid);current.cloudsAt=stamp;
+        }
+    }
+    wstring ids;
+    std::set<wstring> requested;
+    for(const auto& id:incidents){
+        if(!validIncident(id) || !requested.insert(id).second)continue;
+        if(!ids.empty())ids+=L",";
+        ids+=L"%27%7B"+id.substr(1,36)+L"%7D%27";
+        if(requested.size()==32)break; // Stay below the request URL size limit.
+    }
+    if(ids.empty())return current;
+    auto root=json(get(L"services3.arcgis.com",
+        L"/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0/query"
+        L"?f=json&where=attr_IrwinID%20IN%20("+ids+L")&outFields=attr_IrwinID,poly_DateCurrent"
+        L"&returnGeometry=true&outSR=4326&maxAllowableOffset=0.0006&geometryPrecision=5&resultRecordCount=40"));
+    if(!at(root,"features").is<Arr>())return current;
+    auto polygons=std::make_shared<RegionalLayers::Boundaries>();
+    size_t budget=36000;
+    for(auto& feature:arr(at(root,"features"))){
+        auto& attr=at(feature,"attributes");
+        auto id=str(attr,"attr_IrwinID");CharUpperBuffW(id.data(),DWORD(id.size()));
+        Tick stamp=epoch(num(attr,"poly_DateCurrent")/1000);
+        if(!requested.count(id) || !recent(stamp,utc,14*86400))continue;
+        auto& boundary=(*polygons)[id];
+        if(boundary.observed>stamp)continue;
+        if(boundary.observed<stamp){boundary.rings.clear();boundary.observed=stamp;}
+        for(auto& polygon:arr(at(at(feature,"geometry"),"rings"))){
+            auto& ring=arr(polygon);
+            if(ring.size()<4 || ring.size()>budget)continue;
+            vector<RegionalLayers::Point> path;
+            for(auto& xy:ring){
+                double lat=val(nth(xy,1)),lon=val(nth(xy,0));
+                if(!(std::abs(lat)<=90 && std::abs(lon)<=180))break;
+                double miles=distanceMiles(place.lat,place.lon,lat,lon);
+                if(!(miles<=600))break;
+                double a=bearingTo(place,lat,lon)*deg;
+                path.push_back({float(miles*std::sin(a)),float(miles*std::cos(a))});
+            }
+            if(path.size()!=ring.size() || path.front().east!=path.back().east ||
+               path.front().north!=path.back().north)continue;
+            budget-=path.size();
+            boundary.rings.push_back(std::move(path));
+        }
+    }
+    current.fires=std::move(polygons);current.firesAt=utc;
+    return current;
+}
 wstring recentAprsPackets(const wstring& call,Load get){
     // Only a selected public station can trigger this request. Treat received
     // packets as plain text, never as URLs or commands.
@@ -879,7 +956,7 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     case Dsn:out[Dsn]=readDsn(get(L"eyes.nasa.gov",L"/dsn/data/dsn.xml"),utc);break;
     case Reentry:reentries(out,get,utc);break;
     case TotalPlanes:worldFlights(out,get);break;
-    case Outages:outages(out,get,utc);break;
+    case Outages:outages(out,get,utc,c.place);break;
     case Cables:cables(out,get,p);break;
     case PowerGrid:grid(out,get);break;
     case Plants:out[Plants]=powerPlants(p);break;

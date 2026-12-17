@@ -30,7 +30,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, PollutionMap, EndMetric,
+    Repeater, Broadcast, RadioWx, HF, Aprs, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, PollutionMap, EndMetric,
     // Non-sensor rows in Readings. Keep outside the sampled metric arrays.
     LaunchBar, MusicBar, MeterBar, GraphBar, ReadingEnd };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
@@ -51,7 +51,6 @@ inline constexpr Channel channels[]{
     {RadioWx,L"Weather radio",RadioWx,RadioGroup,L"NOAA NWR USA",86400},
     {HF,L"HF propagation",HF,RadioGroup,L"N0NBH • HamQSL",1800},
     {Aprs,L"APRS traffic",Aprs,RadioGroup,L"APRS World / IS / CSV",300},
-    {Airfields,L"Airports",Airfields,RadioGroup,L"OurAirports",86400},
     {Towers,L"Cell towers",Towers,RadioGroup,L"HIFLD USA",86400},
     {HamPass,L"Amateur passes",Iss,RadioGroup,L"CelesTrak / AMSAT",1800},
     {SpaceWx,L"Solar activity",SpaceWx,SpaceGroup,L"NOAA SWPC",900},
@@ -102,8 +101,6 @@ inline constexpr Channel channels[]{
     {Water,L"Reservoirs",Water,GlobalGroup,L"California DWR",21600},
     {Rail,L"Passenger trains",Rail,LocalGroup,L"Amtraker • USA",300},
     {Road,L"Highway traffic",Road,LocalGroup,L"CHP USA",600},
-    {Peaks,L"Mountain peaks",Peaks,LocalGroup,L"GeoNames USA",86400},
-    {Lookouts,L"Fire lookouts",Peaks,LocalGroup,L"GeoNames USA",86400},
     {Snow,L"Snowpack",Snow,LocalGroup,L"Open-Meteo",3600},
     {Pressure,L"Air pressure",Snow,LocalGroup,L"Open-Meteo",3600},
     {Stations,L"Weather stations",Metar,LocalGroup,L"NOAA AWC",1800},
@@ -218,6 +215,7 @@ struct Skin {
         vector<std::pair<wstring,Cell>> cells;
     };
     std::map<Metric,Block> blocks;
+    bool tacticalMap=false;
     wstring key=L"default",name=L"Default";
     COLORREF colors[InkCount]={orange,RGB(255,231,164),RGB(110,242,186),RGB(181,220,255),RGB(23,9,2)};
     wstring fonts[FaceCount]={L"Arial Narrow",L"Impact",L"Bahnschrift",L"Consolas",L"Times New Roman"};
@@ -262,7 +260,7 @@ struct Config {
     int brightness=100, corner=0, scale=defaultScale, margin=20;
     int columns=1, rows=1;
     int switchSeconds=defaultSwitchSeconds;
-    bool shuffle=true, animate=true, fahrenheit=false;
+    bool shuffle=true, animate=true, fahrenheit=false, fullMap=false;
     bool spaceXOnly=false, hideEmptyLaunches=true;
     int launchRadius=500;
     wstring monitor;
@@ -314,24 +312,41 @@ Report forecast(Place place);
 Report parsePlaces(const std::string& body);
 Report parseWeather(const std::string& body);
 
+// Highlight a small set, keeping the rest of the reports as map context.
+constexpr size_t mapHighlightLimit=8;
+enum class AirPriority {Routine,Government,FireService,Fire};
 struct Flight {
     wstring call;
     double miles=0,bearing=0,track=-1;
     std::optional<int> altitudeFt{},groundSpeedKt{},verticalFpm{};
+    unsigned address=0,age=0;
+    AirPriority priority=AirPriority::Routine;
+    wstring role{},airframe{},typeCode{};
+    void identify(wstring owner,wstring model,wstring code,bool military);
+    wstring description(const Config& c,bool compact=false) const;
+    static bool first(const Flight& a,const Flight& b){
+        return a.priority!=b.priority?a.priority>b.priority:a.miles<b.miles;
+    }
 };
+constexpr size_t mapFeedLimit=64;
 struct AircraftFeed {
     vector<Flight> planes;
     bool ok=false;
     unsigned retrySeconds=0;
+    vector<Flight> mapPlanes{};
 };
-AircraftFeed parseAircraft(const std::string& body);
-AircraftFeed fetchAircraft(Place center);
+AircraftFeed parseAircraft(const std::string& body,bool regional=false);
+AircraftFeed fetchAircraft(Place center,bool regional=false);
+// Reserve an anonymous ADS-B request, or record a provider cooldown.
+// Returns the number of seconds to wait (zero means reserved).
+Tick flightAllowance(const wstring& ledger,Tick utc,unsigned retrySeconds=0);
 struct FlightGrid {
-    static constexpr Tick interval=300000,highlight=3000;
-    static constexpr int radius=25;
-    static constexpr size_t limit=10;
+    static constexpr Tick interval=300000,highlight=3000,burst=10000;
+    static constexpr int radius=25,regionalRadius=75;
+    static constexpr size_t limit=mapHighlightLimit,contextLimit=20;
     Place center;
     AircraftFeed feed;
+    void refill(size_t start);
     Tick stamp=0;
     Tick refreshAt=0,blockedUntil=0,rotateAt=0;
     size_t index=0;
@@ -339,7 +354,7 @@ struct FlightGrid {
     std::minstd_rand rng{static_cast<unsigned>(GetTickCount64())};
     bool matches(const Place& p)const{return center.lat==p.lat && center.lon==p.lon;}
     void select(const Place& p);
-    bool due(Tick now,bool visible) const;
+    bool due(Tick now,bool visible,bool featured=false) const;
     void accept(AircraftFeed result,const Place& request,Tick now);
     void advance(Tick now,bool entering);
     const wchar_t* status(Tick now) const;
@@ -351,18 +366,20 @@ struct Vessel {
     double miles=0,bearing=0,track=-1,speed=-1,heading=-1;
     int length=0,type=0;
     bool stationary=false;
+    Tick seen=0;
     const wchar_t* category() const;
 };
 struct MarineFeed {
     vector<Vessel> nearest,moving;
     bool ok=false;
     unsigned retrySeconds=0;
+    vector<Vessel> mapShips{},mapMoving{};
     void include(const Vessel& ship);
 };
 struct MarineGrid {
     static constexpr int radius=50;
-    static constexpr size_t limit=10;
-    static constexpr Tick interval=300000,highlight=4000;
+    static constexpr size_t limit=mapHighlightLimit;
+    static constexpr Tick interval=300000,highlight=4000,mapInterval=60000;
     Place center;
     MarineFeed feed;
     bool hideStationary=false;
@@ -371,7 +388,7 @@ struct MarineGrid {
     size_t index=0;
     const vector<Vessel>& ships() const {return hideStationary?feed.moving:feed.nearest;}
     void select(const Place& p,bool movingOnly);
-    bool due(Tick now,bool visible) const;
+    bool due(Tick now,bool visible,bool fullMap=false) const;
     void accept(MarineFeed result,const Place& request,Tick now);
     void advance(Tick now,bool entering);
     const wchar_t* status(Tick now) const;
@@ -394,6 +411,7 @@ struct SatelliteSky {
     Tick computed=0;
     bool cached=false,hideStarlink=false,hideNorad=false;
     std::shared_ptr<const CrewOrbits> crew{};
+    vector<Satellite> mapObjects{};
 };
 struct SatelliteGrid {
     SatelliteSky sky;
@@ -551,6 +569,12 @@ struct Contact {
     bool withDate=false;
     std::shared_ptr<const FlightArea> restriction{};
     std::shared_ptr<const AprsReport> aprs{};
+    // Feed identity and reported speed for the full map. A negative speed
+    // is unknown and zero indicates a stationary report.
+    unsigned trackId=0;
+    double speedKt=-1;
+    wstring incidentId{};
+    AirPriority airPriority=AirPriority::Routine;
     wstring description(const Config& c) const {return subtitleAt?c.timeLabel(subtitleAt,withDate):c.tr(subtitle);}
 };
 struct JovianView;
@@ -564,11 +588,21 @@ struct AirField {
     int peak=0;
     float sample(float east,float north) const;
 };
+// Optional full-map data. Snapshots are immutable across the sampler and
+// screen saver threads. Ring coordinates are east/north miles from the city.
+struct RegionalLayers {
+    struct Point {float east,north;};
+    struct Boundary {Tick observed=0;vector<vector<Point>> rings;};
+    using Boundaries=std::map<wstring,Boundary>;
+    std::shared_ptr<const Boundaries> fires;
+    std::shared_ptr<const AirField> clouds;
+    Tick firesAt=0,cloudsAt=0;
+};
 struct Instrument {
     enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome,Mix,AirMap} kind=Numeric;
     wstring headline,unit,caption,legend;
     vector<FieldValue> fields;
-    vector<Contact> points;
+    vector<Contact> points,mapExtras;
     vector<DsnLink> links;
     std::shared_ptr<const AirField> airField;
     std::shared_ptr<JovianView> jovian;
@@ -590,6 +624,9 @@ struct Instrument {
     }
     void add(wstring key,wstring value,wstring unit=L"");
     void nearby(const Place& p,Contact entry,size_t limit=10,double range=100);
+    size_t highlightCount() const {
+        return kind==Map || kind==World?std::min(points.size(),mapHighlightLimit):points.size();
+    }
     size_t pick(Tick utc,int* firstLine=nullptr) const;
     bool empty() const {return headline.empty() && points.empty() && links.empty() && fields.empty() && frames.empty();}
 };
@@ -722,6 +759,7 @@ struct Layout : Panel {
     bool preferGraph=false;
     bool overflow=false;
     unsigned overflowStep=0;
+    Metric nextBar=Count;
     Tick stripAt=0,stackAt=0,sideAt=0,quietUntil=0;
     void arrangeStacks(bool shuffle);
     bool moveStrip();
@@ -740,9 +778,11 @@ struct Layout : Panel {
 struct Model {
     Sample sample;
     Series instruments;
+    RegionalLayers layers;
     Tick viewUtc=0;
     Metric auxiliary=Count;
     LaunchStrip strip;
+    vector<Launch> mapLaunches;
     bool showSong=false,showCooling=false,showNetwork=false,showTime=false;
     size_t coolingStep=0;
     Tick coolingAt=0;
@@ -776,13 +816,15 @@ struct Model {
 // the executable's read-only resource section, paged in by Windows.
 struct MapLayer {
     struct City {float x,y;unsigned rank;wstring name;};
+    struct Landmark {float x,y;int priority;wstring name;};
     vector<City> cities;
+    vector<Landmark> summits,lookouts,airports;
     vector<uint32_t> pixels;
     int width=0,height=0,range=0;
     double lat=0,lon=0;
     std::shared_ptr<const AirField> airField;
     bool prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth=0,
-                 std::shared_ptr<const AirField> air={});
+                 std::shared_ptr<const AirField> air={},int viewW=0,int viewH=0);
 };
 // Small animated accents live above the sampled image. Coordinates are
 // physical pixels in the desktop DIB or in the unprojected screensaver wall.

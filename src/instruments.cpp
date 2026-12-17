@@ -5,8 +5,9 @@ namespace hud {
 Channels defaultChannels(){
     Channels result;
     for(auto& ch:channels)result.set(ch.id);
-    // Capture, external probes and connections to optional local services are opt-in.
-    for(auto id:{Aprs,Latency,Spectrum,LocalAI,Ups,BatteryLife,TopApps,PowerCost,PlugPower})result.reset(id);
+    // Initial reading switches only. Explicit mode presets and saved choices
+    // are handled separately.
+    for(auto id:{Broadcast,Aprs,Metar,Towers,Repeater,Plants,TrainsSky,RadioWx,Stations,Ocean})result.reset(id);
     return result;
 }
 bool inMode(Mode mode,Metric id){
@@ -135,11 +136,21 @@ void Instrument::nearby(const Place& p,Contact v,size_t limit,double radius){
         return a.miles<b.miles;
     };
     v.miles=distanceMiles(p.lat,p.lon,v.lat,v.lon);
-    if(!std::isfinite(v.miles) || v.miles>radius || (points.size()==limit && !first(v,points.back())))return;
+    if(!std::isfinite(v.miles) || v.miles>radius)return;
+    // Keep a bounded second tier for the screensaver. Do not alter the
+    // normal panel's ordering, warning priority, or selection cycle.
+    auto retain=[&](Contact&& candidate){
+        constexpr size_t extraLimit=30;
+        if(limit!=10 || (mapExtras.size()==extraLimit && !first(candidate,mapExtras.back())))return;
+        auto pos=std::upper_bound(mapExtras.begin(),mapExtras.end(),candidate,first);
+        mapExtras.insert(pos,std::move(candidate));
+        if(mapExtras.size()>extraLimit)mapExtras.pop_back();
+    };
     v.bearing=bearingTo(p,v.lat,v.lon);
+    if(points.size()==limit && !first(v,points.back())){retain(std::move(v));return;}
     auto pos=std::upper_bound(points.begin(),points.end(),v,first);
     points.insert(pos,std::move(v));
-    if(points.size()>limit)points.pop_back();
+    if(points.size()>limit){retain(std::move(points.back()));points.pop_back();}
     kind=Map;
 }
 const wchar_t* Instrument::airCategory() const{
@@ -153,7 +164,7 @@ const wchar_t* Instrument::airCategory() const{
 }
 size_t Instrument::pick(Tick utc,int* firstLine) const{
     if(firstLine)*firstLine=-1;
-    const size_t count=links.empty()?points.size():links.size();
+    const size_t count=links.empty()?highlightCount():links.size();
     if(!count)return 0;
     if(kind!=Map && deadline && utc<=deadline+30)return 0;
     Tick elapsed=utc>=stamp?utc-stamp:0;
@@ -161,9 +172,9 @@ size_t Instrument::pick(Tick utc,int* firstLine) const{
         // One timeline drives the marker, caption, packet text and telemetry.
         auto duration=[](const Contact& p){return p.aprs?p.aprs->duration():Tick(4);};
         Tick cycle=0;
-        for(const auto& p:points)cycle+=duration(p);
+        for(size_t i=0;i<count;++i)cycle+=duration(points[i]);
         elapsed%=cycle;
-        for(size_t i=0;i<points.size();++i){
+        for(size_t i=0;i<count;++i){
             const auto& pt=points[i];
             auto seconds=duration(pt);
             if(elapsed<seconds){
@@ -206,7 +217,7 @@ void Instruments::show(Model& m,Metric id,Tick tick){
     if(!compactInstrument(id)){m.layout.focus=id;m.layout.focusAt=requestedUntil;}
 }
 static bool hardware(Metric feed){return feed==Vram||feed==Spectrum||feed==TopApps||feed==Health||feed==Ups||feed==LocalAI||feed==Latency;}
-static bool ready(std::future<Series>& f){
+template<class T> static bool ready(std::future<T>& f){
     return f.valid() && f.wait_for(std::chrono::seconds(0))==std::future_status::ready;
 }
 static Series predictFromDisk(const Place& place,const wstring& path,Tick utc){
@@ -225,7 +236,85 @@ static Series predictFromDisk(const Place& place,const wstring& path,Tick utc){
     if(catalog.load(bytes))catalog.passes(place,utc,data);
     return std::move(data.series);
 }
-void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const wstring& path){
+// A full-size map draws the other layers dimly as well. Keep their snapshots
+// available for density scoring, even before the first report arrives.
+bool mapSource(Metric id){
+    switch(id){
+        case Aircraft:case Marine:case Satellites:case CrewStations:case Repeater:
+        case Broadcast:case RadioWx:case Aprs:case Towers:case Quakes:case Fires:
+        case Wildfires:case Lightning:case Radar:case Volcano:case Ocean:case Radiation:
+        case Outages:case Cables:case Water:case Rail:case Road:case Stations:
+        case Metar:case Plants:case FlightRestrictions:case CruiseShips:case PollutionMap:
+            return true;
+        default:return false;
+    }
+}
+static bool alertSource(Metric id){
+    switch(id){
+        case LaunchBar:case Quakes:case SpaceWx:case Fires:case Wildfires:
+        case Lightning:case Alerts:case AirQuality:case Iss:case FlightRestrictions:
+        case Health:case Connectivity:case LocalAI:case Temperatures:case Disk:
+            return true;
+        default:return false;
+    }
+}
+
+void Instruments::plan(Model& m,const Config& c,Tick tick,bool hidden,const ReadingSet* wall){
+    auto& layout=m.layout;
+    bool full=wall && c.fullMap;
+    demand.reset();
+    for(int i=0;i<ReadingEnd;++i){
+        auto id=Metric(i);
+        if(id==Count || id==EndMetric || !c.readingOn(id))continue;
+        if(alertSource(id) || (id==Aircraft && c.priority && !layout.held && !hidden)){demand.set(i);continue;}
+        if(hidden)continue;
+        bool visible=wall?wall->test(i):layout.shows(id) ||
+            (id==Adapter && m.showNetwork) || (id==m.auxiliary && layout.strips.empty());
+        if(visible || (full && mapSource(id)) || requested==id || layout.preview==id ||
+           (!full && c.locks[i]))demand.set(i);
+    }
+    // Keep a smart plug feeding an enabled cumulative energy meter. Losing
+    // those samples would undercount consumption and cost while offscreen.
+    if(c.on(PlugPower) && (c.on(EnergyUse) || (c.on(PowerCost) && c.energyRate)))demand.set(PlugPower);
+    if(hidden)return;
+    if(!full && !layout.held && layout.nextBar!=Count && tick+5000>=layout.stripAt && c.readingOn(layout.nextBar))
+        demand.set(layout.nextBar);
+    if(full || layout.held || layout.preview!=Count)return;
+    int capacity=std::max(1,layout.grid.capacity());
+    if(capacity==1 && layout.focus!=Count && c.locks[layout.focus])return;
+    if(capacity>1 && int(layout.panels.size())>=capacity &&
+       std::all_of(layout.panels.begin(),layout.panels.end(),[&](auto& p){return c.locks[p.focus];}))return;
+    // Reserve the upcoming slot in the actual layout queue. Cold feeds
+    // cannot otherwise enter the rotation because only ready cards draw.
+    int filled=capacity==1?int(layout.focus!=Count):int(layout.panels.size());
+    int slots=std::clamp(capacity-filled,0,2);
+    if(layout.focusAt<=tick+5000)slots=std::max(slots,1);
+    if(!slots)return;
+    auto eligible=[&](Metric id){
+        if(id==Count || !c.on(id) || c.wideReading(id) || layout.shows(id))return false;
+        if(extra(id)){
+            if(m.instruments.count(id))return true;
+            // A pending fetch already owns this slot. Do not discard the
+            // candidate just because its next allowed request is in the future.
+            for(auto& task:tasks)if(task.work.valid() && task.feed==channel(id).feed)return true;
+            return !hardware(channel(id).feed)?due[channel(id).feed]<=now:id==Ups || id==PlugPower;
+        }
+        return id==Aircraft || id==Marine || id==Satellites || id==Weather || id==Weekly ||
+               (id==SystemInfo?!m.sample.info.rows.empty():!m.sample[id].digits.empty());
+    };
+    auto& queue=layout.queue;
+    while(!queue.empty() && !eligible(queue.back()))queue.pop_back();
+    if(queue.empty()){
+        for(int i=0;i<EndMetric;i++)if(eligible(Metric(i)))queue.push_back(Metric(i));
+        std::shuffle(queue.begin(),queue.end(),layout.rng);
+    }
+    for(auto it=queue.rbegin();it!=queue.rend() && slots;it++)if(eligible(*it)){
+        demand.set(*it);--slots;
+    }
+}
+
+void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const wstring& path,
+                         bool hidden,const ReadingSet* wall){
     const auto utc=utcSeconds();
     auto& views=m.instruments;
     bool changed=false;
@@ -239,6 +328,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     const unsigned filter=c.radioModes+32*c.radioBands+unsigned(c.fahrenheit)*512;
     if(c.place.lat!=place.lat || c.place.lon!=place.lon || !place.valid()){
         ++revision;place=c.place;filters=filter;
+        m.layers={};nextClouds=nextBoundaries=0;
         // Reproject the global ephemeris for a new city without fetching it again.
         for(auto& spec:channels)if(spec.id!=Dsn && spec.id!=Juno){
             views.erase(spec.id);due[spec.id]=expires[spec.id]=0;notices[spec.id].clear();
@@ -304,7 +394,8 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             publish(std::move(result),task.feed);
         }else due[task.feed]=0;
     }
-    if(c.on(Juno)){
+    plan(m,c,tick,hidden,wall);
+    if(c.on(Juno) && demand[Juno]){
         auto& v=views[Juno];
         if(!v.jovian || v.stamp>utc || utc>=v.stamp+60 || v.jovian->lat!=c.place.lat || v.jovian->lon!=c.place.lon)
             projectJuno(v,c.place,utc);
@@ -352,7 +443,9 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
                 (m.layout.panels.empty()?m.auxiliary==Spectrum && !m.strip.visible()&&!m.showSong&&!m.showCooling&&!m.showNetwork:
                  std::any_of(m.layout.strips.begin(),m.layout.strips.end(),[](auto& p){return p.auxiliary==Spectrum;}));
             auto selected=fft?Spectrum:m.layout.focus;
-            pcTask=std::async(std::launch::async,[this,c,utc,selected]{return reader.read(c,utc,selected);});
+            pcTask=std::async(std::launch::async,[this,c,utc,selected,wanted=demand]{
+                return reader.read(c,utc,selected,&wanted);
+            });
         }
     }
     if(c.on(CrewStations) && (!views.count(CrewStations)||views.at(CrewStations).stamp!=utc)){
@@ -407,15 +500,46 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             }
         }
     }
+    if(ready(layerTask)){
+        try{
+            auto result=layerTask.get();
+            if(layerRevision==revision)m.layers=std::move(result);
+        }catch(...){}
+    }
+    // The screen saver borrows the second network slot. A desktop radar
+    // card alone never requests the regional cloud grid or incident polygons.
+    if(wall && c.fullMap && !hidden && !layerTask.valid() && !tasks.back().work.valid() && c.place.valid()){
+        bool clouds=c.on(Radar) && utc>=nextClouds;
+        vector<wstring> ids;
+        auto fires=views.find(Wildfires);
+        if(c.on(Wildfires) && utc>=nextBoundaries && fires!=views.end() && !fires->second.offline){
+            for(auto* list:{&fires->second.points,&fires->second.mapExtras})
+                for(auto& pt:*list)if(!pt.incidentId.empty())ids.push_back(pt.incidentId);
+        }
+        if(clouds || !ids.empty()){
+            if(clouds)nextClouds=utc+3600;
+            if(!ids.empty())nextBoundaries=utc+1800;
+            layerRevision=revision;
+            layerTask=std::async(std::launch::async,[data=m.layers,p=c.place,utc,clouds,ids=std::move(ids)]{
+                return fetchLayers(data,p,utc,clouds,ids);
+            });
+        }
+    }
     // Two bounded workers. Always serve a manual selection before a background refresh.
     for(auto& task:tasks)if(!task.work.valid()){
+        if(&task==&tasks.back() && layerTask.valid())continue;
         Metric target=Count;int best=-1;
         for(auto& spec:channels){
             Metric feed=spec.feed;
             if(!c.on(spec.id) || hardware(feed)||feed==Zulu||feed==EventLog||feed==CrewStations||utc<due[feed])continue;
             if(feed==Iss && !m.satellites.sky.computed)continue;
+            // Shared sources are requested once if any enabled consumer needs
+            // them. Local calculations and bundled data incur no network calls.
+            if(!demand[spec.id] && feed!=Moon && feed!=StarChart && feed!=Repeater &&
+               feed!=RadioWx && feed!=Plants && feed!=Iss)continue;
             if((tasks[0].work.valid() && tasks[0].feed==feed)||(tasks[1].work.valid() && tasks[1].feed==feed))continue;
-            int rank=spec.id==requested?10:m.layout.shows(spec.id)?8:feed==Moon?7:feed==Quakes||feed==SpaceWx||feed==Alerts?6:!due[feed]?4:1;
+            int rank=spec.id==requested?10:alertSource(spec.id)?9:
+                     m.layout.shows(spec.id)?8:demand[spec.id]?7:feed==Moon?6:!due[feed]?4:1;
             if(rank>best){best=rank;target=feed;}
         }
         if(!extra(target))break;
@@ -434,13 +558,16 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             if(target==Iss)return predictFromDisk(c.place,path,utc);
             if(target==StarChart)return Series{{StarChart,starChart(c.place,utc)}};
             if(target==Moon){Series out;ephemeris(out,c.place,utc);return out;}
-            if(target==Repeater||target==Airfields||target==RadioWx||target==Peaks)return stationViews(target,c,utc);
+            if(target==Repeater||target==RadioWx)return stationViews(target,c,utc);
             return getViews(target,c,utc);
         });
     }
     for(const auto& spec:channels){
         auto id=spec.id;
-        if((id!=requested && !c.locks[id]) || !c.on(id) || (views.count(id) && !views.at(id).offline))continue;
+        // Latency is a network probe on a rotating strip. Reserve
+        // its slot before the first measurement so it can be prefetched.
+        if((id!=requested && !c.locks[id] && id!=Latency) || !c.on(id) ||
+           (views.count(id) && !views.at(id).offline))continue;
         auto& card=views[id];
         card.offline=true;card.headline=notices[id].empty()?c.tr(L"Updating…"):notices[id];
         card.caption=channel(id).source;card.legend=L"—";
@@ -467,11 +594,15 @@ void Instruments::transitions(Model& m,const Config& c,Tick tick){
             m.strip={};m.showNetwork=m.showTime=false;m.showCooling=hot;m.showSong=!hot;
         }
         if(c.on(Aircraft) && !m.air.status(tick) && !m.air.feed.planes.empty()){
-            auto& first=m.air.feed.planes.front();
+            auto& list=m.air.feed.planes;
+            auto nearest=std::min_element(list.begin(),list.end(),[](auto& a,auto& b){return a.miles<b.miles;});
+            auto& first=*nearest;
             if(first.miles<=1.0 && first.call!=flight){
                 flight=first.call;note(L"OVERHEAD",first.call,utc);
                 if(tick>=priorityAt && !extra(requested)){
-                    priorityAt=tick+90000;m.showAircraft(tick);m.air.index=0;m.arrange(c,tick);
+                    priorityAt=tick+90000;m.showAircraft(tick);
+                    if(list.front().priority==AirPriority::Routine)m.air.index=size_t(nearest-list.begin());
+                    m.arrange(c,tick);
                 }
             }
         }

@@ -327,7 +327,7 @@
                 float r=l.focus==Quakes?float(std::clamp(1.4*pt.strength,1.8,8.)):2;
                 ring(x,y,r,faded(tint,BYTE(alpha)),1.1f);
                 if(active)ring(x,y,r+1+float(model.viewUtc%5)*1.9f,faded(tint,175-30*(model.viewUtc%5)));
-            }else if(l.focus==Fires || l.focus==Wildfires || l.focus==Peaks || l.focus==Lookouts){
+            }else if(l.focus==Fires || l.focus==Wildfires){
                 polygon({{x,y-3.2f},{x-3,y+2},{x+3,y+2}},tint);
             }else if(l.focus==Rail||l.focus==Road){
                 box(x-2,y-2,4,4,tint);
@@ -897,7 +897,7 @@
         if(!v.points.empty() && (v.kind==Instrument::Map || v.kind==Instrument::World)){
             auto& pt=v.points[focus];
             label(config.tr(pt.name),10,140,130+moreX,12.2f,hot,false,L"Bahnschrift",true);
-            label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.points.size())),140+moreX,140,39,10.5f,fireAlert?ice:mint,true,mono);
+            label(format(L"%02u/%02u",unsigned(focus+1),unsigned(v.highlightCount())),140+moreX,140,39,10.5f,fireAlert?ice:mint,true,mono);
             auto dist=format(pt.miles<100?L"%.1f %ls":L"%.0f %ls",pt.miles,config.tr(L"MI"));
             auto desc=pt.description(config);
             if(l.focus==Cables)desc=v.caption;

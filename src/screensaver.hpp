@@ -1,5 +1,6 @@
 #pragma once
 #include "hud.hpp"
+#include "full-map.hpp"
 
 namespace Gdiplus { class Graphics; }
 
@@ -9,6 +10,8 @@ constexpr UINT exitSaverMsg=WM_APP+28;
 // Only the final pixels and their animated accents cross threads.
 struct SaverImage {
     int width=0,height=0,brightness=100;
+    Metric mapType=Count;
+    ReadingSet displayed;
     vector<uint32_t> pixels,patch;
     MotionLayer motion;
     vector<RECT> previous;
@@ -18,6 +21,7 @@ struct SaverImage {
 
 // Keep layout history, cached maps and GDI handles with the renderer.
 struct SaverFrame : SaverImage {
+    bool widget=false;
     Tick lastStripAt=0;
     int bandSlot=0;
     Metric featured=Count;
@@ -29,11 +33,12 @@ struct SaverFrame : SaverImage {
     std::array<unsigned,EndMetric> lastShown{};
     unsigned sequence=0;
     MapLayer featureMap;
+    FullMapView survey;
     Surface atlas;
     Panel chooseFeature(const Model& model,const Config& settings,Tick utc);
     vector<uint32_t> flat,blur,soft;
     static Grid gridFor(int width,int height);
-    bool render(Model& model,const Config& settings,int w,int h,Tick utc);
+    bool render(Model& model,const Config& settings,int w,int h,Tick utc,Tick now=GetTickCount64());
 };
 
 // Draw directly in wall coordinates. The chrome stays in the same logical
@@ -42,6 +47,19 @@ void drawFeature(Gdiplus::Graphics& g,Surface& atlas,MapLayer& map,const Model& 
                  const Config& settings,const Panel& panel);
 
 class SaverRenderer;
+constexpr UINT widgetMapReady=WM_APP+30;
+struct WidgetMap {
+    WidgetMap();
+    ~WidgetMap();
+    std::unique_ptr<SaverRenderer> renderer;
+    SaverImage image;
+    bool showing=false;
+    Tick switchAt=0;
+    void schedule(const Config& config,Tick now,bool held,bool next=false,bool preview=false);
+    bool submit(HWND host,const Model& model,const Config& config,const Grid& grid);
+    bool take();
+    void reset();
+};
 struct ScreenSaver {
     ScreenSaver();
     ~ScreenSaver();

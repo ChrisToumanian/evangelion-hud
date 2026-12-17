@@ -60,6 +60,8 @@ struct JovianView {
 Instrument junoView(Load get,const Place& place,Tick utc);
 void projectJuno(Instrument& view,const Place& place,Tick utc);
 Series getViews(Metric feed,const Config& c,Tick utc,Load get=downloadFeed);
+RegionalLayers fetchLayers(RegionalLayers current,const Place& place,Tick utc,bool clouds,
+                           const vector<wstring>& incidents,Load get=downloadFeed);
 Series parseTelemetry(const wstring& path,Metric feed,const Config& c,Tick utc);
 wstring telemetryPath();
 struct AprsReport {
@@ -67,18 +69,22 @@ struct AprsReport {
     static constexpr size_t visibleLines=5;
     static constexpr Tick lineSeconds=2, edgeSeconds=4;
     wstring title,text,packet;
-    vector<wstring> lines;
+    vector<wstring> lines,wideLines;
     AprsReport(Source source,wstring text,wstring packet={},wstring title=L"COMMENT");
-    size_t scrollSteps() const {return lines.size()>visibleLines?lines.size()-visibleLines:0;}
-    Tick duration() const {
-        if(lines.empty())return 4;
-        if(!scrollSteps())return lines.size()<=3?5:7;
-        return 2*edgeSeconds+(scrollSteps()-1)*lineSeconds;
+    size_t scrollSteps(bool fullMap=false) const {
+        size_t count=fullMap?wideLines.size():lines.size();
+        return count>visibleLines?count-visibleLines:0;
     }
-    int firstLine(Tick elapsed) const {
+    Tick duration(bool fullMap=false) const {
+        size_t count=fullMap?wideLines.size():lines.size();
+        if(!count)return 4;
+        auto steps=scrollSteps(fullMap);
+        return steps?2*edgeSeconds+(steps-1)*lineSeconds:count<=3?5:7;
+    }
+    int firstLine(Tick elapsed,bool fullMap=false) const {
         if(lines.empty())return -1;
         if(elapsed<edgeSeconds)return 0;
-        return int(std::min<Tick>(scrollSteps(),1+(elapsed-edgeSeconds)/lineSeconds));
+        return int(std::min<Tick>(scrollSteps(fullMap),1+(elapsed-edgeSeconds)/lineSeconds));
     }
 };
 wstring aprsText(string_view bytes);
@@ -123,8 +129,9 @@ struct LocalReader {
     std::unique_ptr<Impl> impl;
     LocalReader();
     ~LocalReader();
-    Series read(const Config& c,Tick utc,Metric selected);
+    Series read(const Config& c,Tick utc,Metric selected,const ReadingSet* demand=nullptr);
 };
+bool mapSource(Metric id);
 struct Instruments {
     struct Task {
         std::future<Series> work;
@@ -132,6 +139,9 @@ struct Instruments {
         unsigned revision=0;
     };
     std::array<Task,2> tasks;
+    std::future<RegionalLayers> layerTask;
+    unsigned layerRevision=0;
+    Tick nextClouds=0,nextBoundaries=0;
     std::array<Tick,EndMetric> due{},expires{};
     std::array<wstring,EndMetric> notices{};
     std::array<wstring,EndMetric> seen{};
@@ -146,7 +156,10 @@ struct Instruments {
     std::future<Series> pcTask;
     void note(wstring title,wstring text,Tick utc,Tick eventAt=0);
     void show(Model& model,Metric id,Tick tick);
-    void update(Model& model,const Config& config,Settings& settings,Tick tick,const wstring& orbitPath);
+    ReadingSet demand;
+    void plan(Model& model,const Config& c,Tick tick,bool hidden,const ReadingSet* wall);
+    void update(Model& model,const Config& config,Settings& settings,Tick tick,const wstring& orbitPath,
+                bool hidden=false,const ReadingSet* wall=nullptr);
     void transitions(Model& model,const Config& config,Tick tick);
 };
 } // namespace hud

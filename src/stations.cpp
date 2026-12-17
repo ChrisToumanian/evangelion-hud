@@ -169,40 +169,29 @@ Series stationViews(Metric feed,const Config& c,Tick){
         auto local=parseTelemetry(telemetryPath()+L"repeaters.csv",feed,c,utcSeconds());
         if(!local.empty() && !local[feed].empty())return local;
     }
-    auto read=[&](char tag,Metric id){
-        std::istringstream file(tile(tag,c.place));
-        string line;
-        while(std::getline(file,line)){
-            auto row=columns(line,'\t');
-            if(row.size()<5)continue;
-            auto val=[&](size_t i){return i<row.size()?fromBytes(row[i]):wstring();};
-            Contact pt;
-            if(!number(row[0],pt.lat)||!number(row[1],pt.lon))continue;
-            pt.name=val(2);
-            if(id==Repeater){
-                double hz=0,shift=0;
-                if(!number(row[3],hz) || !number(row[4],shift))continue;
-                pt.subtitle=val(7);repeater(out[id],c,pt,hz,shift,val(5),val(6));continue;
-            }
-            auto field=[&](const wchar_t* k,size_t i,const wchar_t* u=L""){
-                if(!val(i).empty())pt.fields.push_back({k,val(i),u});
-            };
-            if(id==Airfields){
-                pt.subtitle=val(3);field(L"ELEVATION",4,L"ft");field(L"RUNWAY",5);
-                field(L"LENGTH",6,L"ft");field(L"RADIO / MHz",7);
-            }else if(id==RadioWx){
-                pt.subtitle=val(4)+L" / "+val(6);field(L"FREQUENCY",3,L"MHz");field(L"ERP",5,L"W");
-            }else{
-                pt.subtitle=val(3)+L" / GeoNames";field(L"ELEVATION",4,L"m");
-            }
-            if(pt.fields.size()<4)pt.fields.push_back({L"BEARING",format(L"%03d",int(bearingTo(c.place,pt.lat,pt.lon)+.5)%360),L"°"});
-            out[id].nearby(c.place,std::move(pt),10,id==RadioWx?180:125);
+    if(feed!=Repeater && feed!=RadioWx)return out;
+    std::istringstream file(tile(feed==Repeater?'h':'w',c.place));
+    string line;
+    while(std::getline(file,line)){
+        auto row=columns(line,'\t');
+        if(row.size()<5)continue;
+        auto val=[&](size_t i){return i<row.size()?fromBytes(row[i]):wstring();};
+        Contact pt;
+        if(!number(row[0],pt.lat)||!number(row[1],pt.lon))continue;
+        pt.name=val(2);
+        if(feed==Repeater){
+            double hz=0,shift=0;
+            if(!number(row[3],hz) || !number(row[4],shift))continue;
+            pt.subtitle=val(7);
+            repeater(out[feed],c,pt,hz,shift,val(5),val(6));
+            continue;
         }
-    };
-    if(feed==Peaks){read('p',Peaks);read('l',Lookouts);}
-    if(feed==Airfields)read('a',Airfields);
-    if(feed==RadioWx)read('w',RadioWx);
-    if(feed==Repeater)read('h',Repeater);
+        pt.subtitle=val(4)+L" / "+val(6);
+        if(!val(3).empty())pt.fields.push_back({L"FREQUENCY",val(3),L"MHz"});
+        if(!val(5).empty())pt.fields.push_back({L"ERP",val(5),L"W"});
+        pt.fields.push_back({L"BEARING",format(L"%03d",int(bearingTo(c.place,pt.lat,pt.lon)+.5)%360),L"°"});
+        out[feed].nearby(c.place,std::move(pt),10,180);
+    }
     return out;
 }
 } // namespace hud

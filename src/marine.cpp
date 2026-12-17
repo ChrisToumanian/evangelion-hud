@@ -51,16 +51,18 @@ vector<wstring> marineQueries(const Place& p){
 }
 
 void MarineFeed::include(const Vessel& ship){
-    auto insert=[&](vector<Vessel>& list){
-        if(list.size()==MarineGrid::limit && ship.miles>=list.back().miles)return;
+    auto insert=[&](vector<Vessel>& list,size_t limit){
+        if(list.size()==limit && ship.miles>=list.back().miles)return;
         for(auto& other:list)if(other.mmsi==ship.mmsi)return;
         auto pos=std::upper_bound(list.begin(),list.end(),ship.miles,
                                   [](double d,const Vessel& v){return d<v.miles;});
         list.insert(pos,ship);
-        if(list.size()>MarineGrid::limit)list.pop_back();
+        if(list.size()>limit)list.pop_back();
     };
-    insert(nearest);
-    if(!ship.stationary && ship.speed>=1)insert(moving);
+    insert(nearest,MarineGrid::limit);insert(mapShips,mapFeedLimit);
+    if(!ship.stationary && ship.speed>=1){
+        insert(moving,MarineGrid::limit);insert(mapMoving,mapFeedLimit);
+    }
 }
 
 void MarineGrid::select(const Place& p,bool movingOnly){
@@ -71,8 +73,9 @@ void MarineGrid::select(const Place& p,bool movingOnly){
     center=p;
     hideStationary=movingOnly;
 }
-bool MarineGrid::due(Tick now,bool visible) const {
-    return visible && center.valid() && now>=refreshAt && now>=blockedUntil;
+bool MarineGrid::due(Tick now,bool visible,bool fullMap) const {
+    bool fast=fullMap && feed.ok && now+interval>=refreshAt+mapInterval;
+    return visible && center.valid() && (fast || now>=refreshAt) && now>=blockedUntil;
 }
 void MarineGrid::accept(MarineFeed result,const Place& request,Tick now){
     if(result.retrySeconds)blockedUntil=now+std::max(interval,Tick(result.retrySeconds)*1000);

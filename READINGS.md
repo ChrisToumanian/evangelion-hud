@@ -45,12 +45,12 @@
 
 | Reading | What it shows | Sources |
 | --- | --- | --- |
-| Flight grid | Up to ten nearby aircraft with callsigns, distance, altitude, speed and track. | [adsb.lol API](https://www.adsb.lol/docs/open-data/api) |
-| Marine traffic | Up to ten nearby vessels with distance, speed, course and vessel type. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) |
-| Flight restrictions | Up to ten mapped, time-limited U.S. notices. Shows active and upcoming windows, distance, altitude and NOTAM number. | [FAA temporary flight restrictions](https://tfr.faa.gov/) |
-| Cruise ships | Up to ten recently reported passenger ships matched to cruise-ship identifiers, with distance, speed, course and length. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) · [Wikidata cruise ships](https://www.wikidata.org/wiki/Q39804) |
-| Flight map | Offline coastlines and city labels behind aircraft positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
-| Marine map | Offline coastlines and city labels behind vessel positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
+| Flight grid | Nearby aircraft with callsigns, distance, altitude, speed and track. Highlights up to eight, prioritizing identifiable fire and government aircraft. Shows roles or aircraft types when available. | [adsb.lol API](https://www.adsb.lol/docs/open-data/api) |
+| Marine traffic | Highlights up to eight nearby vessels with distance, speed, course and vessel type. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) |
+| Flight restrictions | Highlights up to eight mapped, time-limited U.S. notices. Shows active and upcoming windows, distance, altitude and NOTAM number. | [FAA temporary flight restrictions](https://tfr.faa.gov/) |
+| Cruise ships | Highlights up to eight recently reported passenger ships matched to cruise-ship identifiers, with distance, speed, course and length. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) · [Wikidata cruise ships](https://www.wikidata.org/wiki/Q39804) |
+| Flight map | Offline coastlines, cities, terrain, main roads, airport codes, summits and US lookout sites. Landmarks share the background across maps. | [Natural Earth](https://www.naturalearthdata.com/) · [GeoNames](https://www.geonames.org/) · [OurAirports](https://ourairports.com/data/) · [Offline atlas](third_party/maps/README.md) |
+| Marine map | Coastlines, terrain, cities, major roads and landmarks behind vessel positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
 
 ## Radio
 
@@ -60,9 +60,8 @@
 | AM / FM radio | Nearby US broadcast stations, frequencies, cities and service classes. | [US AM towers](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_AM_Transmission_Towers/FeatureServer/0) · [US FM towers](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_FM_TransTowers/FeatureServer/0) · [Optional `broadcast.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
 | Weather radio | Nearby US weather transmitters, frequencies and rated power. | [NOAA Weather Radio](https://www.weather.gov/nwr/) · [Offline catalog](third_party/stations/README.md) |
 | HF propagation | Estimated daytime and nighttime radio band conditions and solar indices. | [N0NBH / HamQSL](https://www.hamqsl.com/solar.html) |
-| APRS traffic | Up to ten stations within 100–500 miles, with scrolling comments, visible station stats and an on-demand packet viewer. | [APRS World](https://aprs.world/) · Local CSV · [APRS-IS](https://www.aprs-is.net/Connecting.aspx) · [Tier 2 network](https://aprs2.net/) · [Optional `aprs.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
-| Airports | Nearby airfields with identifiers, elevations, runway lengths and frequencies. | [OurAirports](https://ourairports.com/data/) · [Offline catalog](third_party/stations/README.md) |
-| Cell towers | Recorded US tower locations, licensees, structure types and heights. | [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0) · [Optional `towers.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| APRS traffic | Highlights up to eight stations within 100–500 miles, with scrolling comments, visible station stats and an on-demand packet viewer. | [APRS World](https://aprs.world/) · Local CSV · [APRS-IS](https://www.aprs-is.net/Connecting.aspx) · [Tier 2 network](https://aprs2.net/) · [Optional `aprs.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Cell towers | Off by default. Recorded US tower locations, licensees, structure types and heights. | [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0) · [Optional `towers.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
 | Amateur passes | Predicted amateur satellite passes and reference radio frequencies. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [AMSAT](https://www.amsat.org/) |
 
 ## Space
@@ -71,7 +70,7 @@
 | --- | --- | --- |
 | Rocket launches | Upcoming launches within the selected radius, with mission, provider, pad, status and countdown. | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) |
 | Satellite grid | Estimated satellite positions, distances and purpose labels for recognized objects. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Satellite labels](src/satellites.cpp) |
-| Ground map with cities | Offline coastlines and cities beneath projected satellite positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
+| Ground map with cities | Coastlines, cities, terrain and scale-dependent landmarks beneath satellite positions. | [Natural Earth coastlines](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/) · [GeoNames cities](https://download.geonames.org/export/dump/readme.txt) · [Offline atlas](third_party/maps/README.md) |
 | Solar activity | Geomagnetic activity, solar wind, radio flux and X-ray history. | [NOAA SWPC](https://services.swpc.noaa.gov/) |
 | ISS visibility | Predicted passes of the sunlit International Space Station during local darkness. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) · [Local orbit calculations](src/satellites.cpp) |
 | Space stations | A moving map follows the ISS and Tiangong in turn. Shows ground coordinates, a 500-mile radius, path, altitude, orbital speed, course and period. | [CelesTrak stations](https://celestrak.org/NORAD/elements/table.php?GROUP=stations) · [SGP4](https://github.com/aholinch/sgp4) · [Natural Earth](https://www.naturalearthdata.com/) · [GeoNames](https://www.geonames.org/) |
@@ -96,13 +95,13 @@
 | Weekly forecast | Seven days of weather symbols, highs, lows and precipitation chances. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
 | Earthquakes | Earthquakes within 250 miles over the past day, with magnitude and depth. | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) |
 | Fire hotspots | Satellite detections of intense heat in the past day, including possible fires. | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) |
-| Active fires | Up to ten US wildfires within 250 miles, with reported origin, acres, containment and update times. | [NIFC WFIGS current incidents](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0) |
+| Active fires | US wildfire origins, acres, containment and update times within 250 miles. The full-size map adds available boundaries. | [NIFC WFIGS perimeters](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0) · [NIFC WFIGS current incidents](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0) |
 | Lightning | Recent lightning flashes near the selected location where coverage is available. | [WxAlerts](https://api.wxalerts.org/) |
 | Air quality | Modeled US air quality index with a color-coded status, pollutant levels and overhead smoke where available. | [AirNow AQI categories](https://www.airnow.gov/aqi/aqi-basics/) · [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) · [CAMS](https://atmosphere.copernicus.eu/) · [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) · [WildfireData](https://wildfiredata.dev/) |
 | Air pollution map | Hourly 280-mile map of estimated US AQI with nearby cities, coastlines and the regional peak. The HUD interpolates 77 model samples. | [Open-Meteo Air Quality](https://open-meteo.com/en/docs/air-quality-api) · [CAMS](https://atmosphere.copernicus.eu/) |
-| Weather radar | Up to four recent precipitation radar frames for the selected area. | [RainViewer](https://www.rainviewer.com/api.html) |
+| Weather radar | Up to four recent precipitation radar frames. Cloud cover and rain stay visible on the full-size map. | [RainViewer](https://www.rainviewer.com/api.html) · [Open-Meteo cloud cover](https://open-meteo.com/en/docs) |
 | Volcanoes | Monitored US volcanoes with elevated alert levels. | [USGS Volcano Hazards Program](https://volcanoes.usgs.gov/) |
-| Ocean buoys | Nearby buoy reports for waves, wind, water temperature and swell. | [NOAA NDBC](https://www.ndbc.noaa.gov/) |
+| Ocean buoys | Off by default. Highlights up to eight nearby buoy reports for waves, wind, water temperature and swell. | [NOAA NDBC](https://www.ndbc.noaa.gov/) |
 | Tides | Next high and low tides and a 48-hour prediction for a nearby US tide gauge. | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/) · [Offline catalog](third_party/stations/README.md) |
 | Weather alerts | Active US weather alerts for the selected location, including severity. | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) |
 | Radiation | Ambient gamma dose rates from monitoring stations in Germany or a local file. | [German BfS](https://odlinfo.bfs.de/) · [Optional `radiation.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
@@ -123,8 +122,6 @@
 | --- | --- | --- |
 | Passenger trains | Nearby US passenger trains with route, destination, speed and heading. | [Amtraker](https://amtraker.com/) |
 | Highway traffic | California highway incidents, construction reports and traffic notices. | [California Highway Patrol](https://media.chp.ca.gov/) |
-| Mountain peaks | Nearby US peaks with elevation, distance and bearing. | [GeoNames](https://www.geonames.org/) · [Offline catalog](third_party/stations/README.md) |
-| Fire lookouts | Named US lookout sites, including historical locations, with elevation and bearing. | [GeoNames](https://www.geonames.org/) · [Offline catalog](third_party/stations/README.md) |
 | Snowpack | Modeled snow depth and snowfall over the past 24 hours. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
 | Air pressure | Sea-level pressure and its trend over the past day. | [Open-Meteo forecast](https://open-meteo.com/en/docs) |
 | Weather stations | Nearby aviation weather stations with identifiers, locations and elevations. | [NOAA Aviation Weather Center](https://aviationweather.gov/data/api/) |
@@ -165,5 +162,5 @@
 | Generation mix | Shares of California ISO generation from solar, wind, nuclear, gas, hydro and other sources. | [California ISO](https://www.caiso.com/todays-outlook) |
 | Grid capacity | Demand relative to demand plus the available four-hour capacity in the California ISO region. | [California ISO](https://www.caiso.com/todays-outlook) |
 | Grid forecast | Remaining day-ahead demand curve and projected peak in MW with Pacific time. | [California ISO](https://www.caiso.com/todays-outlook) |
-| Power plants | Up to ten nearby plants rated 10 MW or more, with fuel and capacity, within 250 miles. | [WRI Global Power Plant Database, 2021](third_party/energy/README.md) |
+| Power plants | Highlights up to eight nearby plants rated 10 MW or more, with fuel and capacity, within 250 miles. | [WRI Global Power Plant Database, 2021](third_party/energy/README.md) |
 | Solar potential | Estimated 24-hour output of a flat 1 kWp reference array at your selected location. | [Open-Meteo shortwave radiation](https://open-meteo.com/en/docs) · [Model](src/feeds.cpp) |

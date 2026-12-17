@@ -13,7 +13,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, FullMap, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
@@ -542,8 +542,10 @@ void Settings::build(){
         int switchWidth=MulDiv(px(60),layoutWidth,client.right);
         button(ShuffleNow,tr(L"Shuffle sections"),20,300,420-switchWidth-3,32);
         button(Shuffle,tr(L"Automatic shuffle"),440-switchWidth,300,switchWidth,32);
-        button(Animate,tr(L"Fade between readings"),20,338,420,32);
-        button(Decorative,tr(L"Decorative Japanese text"),20,376,420,32);
+        button(Animate,tr(L"Fade between readings"),20,338,204,32);
+        button(Decorative,tr(L"Decorative Japanese text"),235,338,205,32);
+        text(tr(L"Widget + screensaver"),20,381,204);
+        button(FullMap,tr(L"Full size map"),235,376,205,32);
         text(tr(L"Skin"),20,419,204);
         auto skin=combo(SkinPick,245,414,195);
         for(const auto& option:skins())populate(skin,tr(option.name.c_str()));
@@ -581,18 +583,18 @@ void Settings::build(){
         if(tab==6){
             button(HideStationary,tr(L"Hide stationary vessels"),20,190,420,34);
             button(MarineMap,tr(L"City and coastline map"),20,230,420,34);
-            text(tr(L"Up to 10 vessels within 50 miles. Refreshes every five minutes while visible."),20,310,420,54);
+            text(tr(L"Up to 8 vessels within 50 miles. Refreshes every five minutes while visible."),20,38,420,54);
             text(tr(L"Open Waters AIS receives the search area. For personal, noncommercial display only."),20,368,420,63);
             button(MarineCredit,L"Data: AISHub contributors   ·   www.aishub.net ↗",20,438,420,34);
         }else if(tab==5){
             button(HideStarlink,tr(L"Hide Starlink"),20,190,420,34);
             button(HideNorad,tr(L"Hide NORAD-only satellites"),20,230,420,34);
             button(SatelliteMap,tr(L"Ground map with cities"),20,270,420,34);
-            text(tr(L"The 10 nearest satellites above the horizon. Positions are estimated locally every five seconds while visible."),20,343,420,62);
+            text(tr(L"The 8 nearest satellites above the horizon. Positions are estimated locally every five seconds while visible."),20,343,420,62);
             text(tr(L"CelesTrak supplies orbit data every six hours. Your coordinates stay on this PC for orbit calculations."),20,405,420,78);
         }else{
             button(AirMap,tr(L"City and coastline map"),20,190,420,34);
-            text(tr(L"Up to 10 aircraft within 25 miles. Positions refresh every five minutes while the grid is visible."),20,304,420,66);
+            text(tr(L"Up to 8 aircraft within 25 miles. Positions refresh every five minutes while the grid is visible."),20,304,420,66);
             text(tr(L"adsb.lol receives the selected coordinates. The time shown is local to your PC. For display only."),20,378,420,96);
         }
     }else{
@@ -649,6 +651,7 @@ bool Settings::checked(int id)const{
     case Decorative:return cfg->decorativeJapanese;
     case Shuffle:return cfg->shuffle;
     case Animate:return cfg->animate;
+    case FullMap:return cfg->fullMap;
     case Meter:return cfg->meter;
     case Graph:return cfg->graph;
     case UnitC:return !cfg->fahrenheit;
@@ -846,6 +849,7 @@ void Settings::action(int id,int code){
         case Decorative:cfg->decorativeJapanese=!cfg->decorativeJapanese;break;
         case Shuffle:cfg->shuffle=!cfg->shuffle;break;
         case Animate:cfg->animate=!cfg->animate;break;
+        case FullMap:cfg->fullMap=!cfg->fullMap;break;
         case PublicIp:cfg->publicIp=!cfg->publicIp;break;
         case UnitC:case UnitF:
             if(checked(id))return;
@@ -887,7 +891,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
     bool tabButton=id>=Appearance&&id<=MarineTab,active=tabButton&&id==Appearance+tab;
     if(category)active=id==CategoryFirst+activeCategory;
     if(id==UnitC||id==UnitF)active=checked(id);
-    bool toggle=(id>=HideStarlink&&id<=HideStationary)||id==NowPlaying||id==Startup||id==UseUtc||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||(id>=MetricStart&&id<InspectStart)||id==Priority||id==Sounds||(id>=ModesFirst&&id<BandsFirst+3);
+    bool toggle=(id>=HideStarlink&&id<=HideStationary)||id==NowPlaying||id==Startup||id==UseUtc||id==FullMap||id==Decorative||(id>=Shuffle&&id<=Graph)||(id>=TrackLaunches&&id<=HideEmpty)||(id>=MetricStart&&id<InspectStart)||id==Priority||id==Sounds||(id>=ModesFirst&&id<BandsFirst+3);
     bool readingRow=id>=InspectStart && id<InspectStart+ReadingEnd;
     auto metric=readingRow?Metric(id-InspectStart):Count;
     bool locked=readingRow && cfg->locks[metric];

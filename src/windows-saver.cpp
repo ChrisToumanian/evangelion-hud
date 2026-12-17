@@ -1,10 +1,62 @@
 #include "windows-saver.hpp"
 #include "screensaver.hpp"
 #include "instruments.hpp"
+#include <objbase.h>
 #include <cwctype>
 #include <cerrno>
 
 namespace hud {
+SaverSetup SaverSetup::beside(const wstring& executable){
+    auto end=executable.find_last_of(L"\\/");
+    if(end==wstring::npos)return {};
+    return {executable,executable.substr(0,end+1)+L"NORAD@home.scr"};
+}
+
+bool SaverSetup::available() const {
+    DWORD attrs=GetFileAttributesW(saver.c_str());
+    return attrs!=INVALID_FILE_ATTRIBUTES && !(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+bool SaverSetup::install(HWND owner,decltype(&ShellExecuteExW) open) const {
+    // The ZIP contains two copies of one executable. Never install an unrelated
+    // script or a stale version. Hold the files read-only through shell dispatch.
+    if(!available())return false;
+    auto read=[](const wstring& name){
+        HANDLE file=CreateFileW(name.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
+                                OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+        return std::unique_ptr<void,decltype(&CloseHandle)>(file==INVALID_HANDLE_VALUE?nullptr:file,CloseHandle);
+    };
+    auto exe=read(widget),scr=read(saver);
+    if(!exe || !scr)return false;
+    LARGE_INTEGER expected{},actual{};
+    if(!GetFileSizeEx(exe.get(),&expected) || !GetFileSizeEx(scr.get(),&actual) ||
+       !expected.QuadPart || expected.QuadPart!=actual.QuadPart)return false;
+    vector<BYTE> a(65536),b(a.size());
+    for(auto left=expected.QuadPart;left>0;){
+        DWORD count=DWORD(std::min<LONGLONG>(left,a.size())),n=0;
+        if(!ReadFile(exe.get(),a.data(),count,&n,nullptr) || n!=count ||
+           !ReadFile(scr.get(),b.data(),count,&n,nullptr) || n!=count ||
+           memcmp(a.data(),b.data(),count)!=0)return false;
+        left-=count;
+    }
+
+    // Explicit class works even when AutoCAD owns .scr. Windows handles
+    // installation, its own security prompts, preview and idle settings.
+    HRESULT apartment=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(FAILED(apartment) && apartment!=RPC_E_CHANGED_MODE)return false;
+    SHELLEXECUTEINFOW request{};
+    request.cbSize=sizeof(request);
+    request.fMask=SEE_MASK_CLASSNAME|SEE_MASK_NOASYNC;
+    request.hwnd=owner;
+    request.lpClass=L"scrfile";
+    request.lpVerb=L"install";
+    request.lpFile=saver.c_str();
+    request.nShow=SW_SHOWNORMAL;
+    bool opened=open(&request)!=FALSE;
+    if(SUCCEEDED(apartment))CoUninitialize();
+    return opened;
+}
+
 SaverCommand SaverCommand::parse(const wchar_t* args){
     auto spaces=[&]{while(iswspace(*args))++args;};
     spaces();

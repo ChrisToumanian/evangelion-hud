@@ -1,4 +1,6 @@
-#include "hud.hpp"
+#include "instruments.hpp"
+#include <sstream>
+#include <cstdlib>
 #include <cstring>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -32,14 +34,14 @@ struct Atlas {
     const BYTE* index=nullptr;
     const BYTE* data=nullptr;
     size_t size=0;
-    Atlas(){
+    Atlas(int id=3,const char* magic="HUD1"){
         auto module=GetModuleHandleW(nullptr);
-        auto resource=FindResourceW(module,MAKEINTRESOURCEW(3),RT_RCDATA);
+        auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),RT_RCDATA);
         if(!resource)return;
         constexpr size_t header=4+4*(rows*cols+1);
         auto bytes=SizeofResource(module,resource);
         auto base=static_cast<const BYTE*>(LockResource(LoadResource(module,resource)));
-        if(!base || bytes<header || std::memcmp(base,"HUD1",4))return;
+        if(!base || bytes<header || std::memcmp(base,magic,4))return;
         index=base+4;data=base+header;size=bytes-header;
     }
     Reader tile(int id) const {
@@ -98,9 +100,8 @@ struct Coast {
     }
 };
 
-void collect(Reader r,const Projection& project,int south,int west,int halfWidth,int halfHeight,vector<MapLayer::City>& cities){
+void collect(Reader r,const Projection& project,int south,int west,int halfWidth,int halfHeight,vector<MapLayer::City>& cities,size_t limit){
     // Records are already in descending priority within each tile.
-    constexpr size_t limit=48;
     while(r.left()>=6){
         int x=r.word(),y=r.word();
         unsigned rank=*r.p++,len=*r.p++;
@@ -118,6 +119,8 @@ void collect(Reader r,const Projection& project,int south,int west,int halfWidth
         if(cities.size()>limit)cities.pop_back();
     }
 }
+
+#include "map-context.inc"
 }
 
 // The orbit feed gives slant range, not distance along the surface.
@@ -141,14 +144,16 @@ float AirField::sample(float east,float north) const {
 namespace {
 // Render the honeycomb once per model run or viewport change. Coastline
 // alpha distinguishes the original land, water and antialiased shore ink.
-void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWidth,int halfHeight){
+void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWidth,int halfHeight,int wallRange){
     struct Stop {float aqi,r,g,b;};
     // Discrete color bands follow whole hexagons, with a little shading
     // within each band. City labels still use the unquantized model field.
     constexpr Stop tones[]={{30,1,36,21},{50,1,55,39},{71,36,15,82},
         {100,99,5,63},{150,156,5,34},{200,209,13,34},{300,161,15,114},{500,95,6,84}};
     float scale=2.f*halfWidth/w,radius=halfWidth>200?4.25f:2.6f;
+    if(wallRange)radius=std::clamp(halfHeight/68.f,3.6f,9.f);
     float pitch=radius*1.7320508f,step=radius*1.5f;
+    float miles=wallRange?float(wallRange)/halfHeight:AirField::span/(2.f*halfWidth);
     for(int y=0;y<h;++y)for(int x=0;x<w;++x){
         float u=(x+.5f)*scale-halfWidth,v=(y+.5f)*2*halfHeight/h-halfHeight;
         int row=int(std::floor(v/step));
@@ -159,7 +164,8 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
         if(dx2*dx2+dy2*dy2<dx*dx+dy*dy){dx=dx2;dy=dy2;}
         float edge=pitch*.5f-std::max(std::abs(dx),.5f*std::abs(dx)+.8660254f*std::abs(dy));
         float rim=std::clamp(.82f-edge/scale,0.f,1.f);
-        float miles=AirField::span/(2.f*halfWidth);
+        if(wallRange && (std::abs(u*miles)>AirField::span*.5f ||
+           std::abs(v*miles)>AirField::spacing*(AirField::rows/2)))continue;
         float aqi=std::min(500.f,field.sample((u-dx)*miles,(dy-v)*miles));
         int k=0;
         while(tones[k].aqi<aqi)++k;
@@ -169,6 +175,12 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
         auto& pixel=map.pixels[size_t(y)*w+x];
         float alpha=float(pixel>>24),sea=std::min(1.f,alpha/54);
         float coast=std::clamp((alpha-54)/110.f,0.f,1.f);
+        // Full-screen charts have an opaque navy sea and cyan outlines.
+        if(wallRange){
+            float blue=float(pixel&255);
+            sea=std::clamp((blue-18)/28.f,0.f,1.f);
+            coast=std::clamp((blue-46)/120.f,0.f,1.f);
+        }
         float fy=v/halfHeight;
         float bright=(1.f-.34f*sea)*(.88f+.23f*t-.13f*fy*fy);
         auto color=[&](float value,float water,float shore,float border,float haze){
@@ -182,22 +194,25 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
 }
 
 bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth,
-                       std::shared_ptr<const AirField> air){
+                       std::shared_ptr<const AirField> air,int viewW,int viewH){
     using namespace Gdiplus;
-    static const Atlas atlas;
+    static const Atlas atlas,context(9,"GEO1");
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
     // The larger viewport keeps the same geographic range and aspect
     // ratio around the observer, including the extra area at each side.
     const int extraHalf=extraWidth>=320?88:0;
-    const int halfWidth=(air?94:86)+extraWidth/2;
-    const int extent=air?halfWidth:(satellite?43:48)+extraHalf;
-    const int halfHeight=(air?82:satellite?47:54)+extraHalf;
-    const int resolution=std::min(cell,960);
+    const bool wall=viewW>0 && viewH>0;
+    const int halfWidth=wall?viewW/2:(air?94:86)+extraWidth/2;
+    const int extent=wall?viewH/2:air?halfWidth:(satellite?43:48)+extraHalf;
+    const int halfHeight=wall?viewH/2:(air?82:satellite?47:54)+extraHalf;
+    const int resolution=wall?320:std::min(cell,960);
     const int w=std::max(1,MulDiv(2*halfWidth,resolution,320)),h=std::max(1,MulDiv(halfHeight*2,resolution,320));
     if(width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField)return true;
-    range=0;cities.clear();
+    range=0;cities.clear();summits.clear();lookouts.clear();airports.clear();
     double phi=place.lat*rad;
     Projection project{std::sin(phi),std::cos(phi),place.lon,earth*extent/miles};
+    Context detail(project,halfWidth,halfHeight,miles,wall,*this);
+    if(!air || wall)detail.local(place);
     // Reject tiles outside the enclosing circle, allowing for half a tile
     // diagonal. The spherical test wraps naturally at the international date line.
     double angle=std::hypot(double(halfWidth),double(halfHeight))/project.scale + step*.71*rad;
@@ -212,6 +227,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
         double a=project.sl*std::sin(latCenter),b=project.cl*std::cos(latCenter);
         for(int col=0;col<cols;++col){
             if(a+b*dx[col]<bound)continue;
+            if(!air && context.data)detail.add(context.tile(row*cols+col),row,col);
             auto r=atlas.tile(row*cols+col);
             if(r.left()<4)continue;
             unsigned fine=r.word(),coarse=r.word();
@@ -219,7 +235,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
             auto mid=r.p+fine,end=mid+coarse;
             int west=col*step-180;
             if(!coast.add(miles<240?Reader{r.p,mid}:Reader{mid,end},project,south,west))return false;
-            collect({end,r.end},project,south,west,halfWidth,halfHeight,cities);
+            collect({end,r.end},project,south,west,halfWidth,halfHeight,cities,wall?192:48);
         }
     }
 
@@ -229,18 +245,19 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     Bitmap image(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(pixels.data()));
     Graphics canvas(&image);
     canvas.SetPageUnit(UnitPixel);
-    canvas.Clear(Color(54,25,108,156));
+    canvas.Clear(wall?Color(5,30,46):Color(54,25,108,156));
     canvas.TranslateTransform(w*.5f,h*.5f);
     canvas.ScaleTransform(w/(2.f*halfWidth),h/(2.f*halfHeight));
     if(coast.land.GetPointCount()){
         canvas.SetCompositingMode(CompositingModeSourceCopy);
-        SolidBrush clear(Color(0,0,0,0));
+        SolidBrush clear(wall?Color(Context::landColor):Color(0,0,0,0));
         canvas.FillPath(&clear,&coast.land);
         canvas.SetCompositingMode(CompositingModeSourceOver);
     }
+    if(!air || wall)detail.draw(canvas,coast.land,pixels);
     if(coast.lines.GetPointCount()){
         canvas.SetSmoothingMode(SmoothingModeAntiAlias);
-        Pen coastline(Color(165,104,199,233),.85f);
+        Pen coastline(Color(165,104,199,233),wall?1.1f:.85f);
         coastline.SetLineJoin(LineJoinRound);
         canvas.DrawPath(&coastline,&coast.lines);
     }
@@ -248,8 +265,8 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     // adding opaque boxes. This runs only when the cached map is rebuilt.
     canvas.Flush(FlushIntentionSync);
     airField=std::move(air);
-    if(airField)pollutionRaster(*this,*airField,w,h,halfWidth,halfHeight);
-    else for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+    if(airField)pollutionRaster(*this,*airField,w,h,halfWidth,halfHeight,wall?miles:0);
+    else if(!wall)for(int y=0;y<h;++y)for(int x=0;x<w;++x){
         float u=x*(2.f*halfWidth)/w,v=y*(halfHeight*2.f)/h;
         float gap=std::min(std::max(u-10,v-26),std::max(134+extraWidth-u,std::min(v,halfHeight*2.f-v)-12));
         if(gap>=5)continue;

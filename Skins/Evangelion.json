@@ -1,6 +1,7 @@
 {
   "version": 1,
   "name": "Evangelion",
+  "mapStyle": "tactical",
   "layouts": {
     "*": [
       "stack",
@@ -28,7 +29,6 @@
     ],
     "HAM repeaters": "vector",
     "AM / FM radio": "levels",
-    "Airports": "track",
     "Cell towers": "vector",
     "Weather stations": "vector",
     "Highway traffic": "track",
