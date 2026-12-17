@@ -45,7 +45,7 @@
 
 | Reading | What it shows | Sources |
 | --- | --- | --- |
-| Flight grid | Nearby aircraft with callsigns, distance, altitude, speed and track. Highlights up to eight, prioritizing identifiable fire and government aircraft. Shows roles or aircraft types when available. | [adsb.lol API](https://www.adsb.lol/docs/open-data/api) |
+| Flight grid | Nearby aircraft with callsigns, distance, altitude, speed and track. Highlights up to eight, prioritizing identifiable fire and government aircraft. Shows roles or aircraft types when available. **Government aircraft only** filters the grid and full size map using recognized callsigns, operator names and military flags. | [adsb.lol API](https://www.adsb.lol/docs/open-data/api) |
 | Marine traffic | Highlights up to eight nearby vessels with distance, speed, course and vessel type. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) |
 | Flight restrictions | Highlights up to eight mapped, time-limited U.S. notices. Shows active and upcoming windows, distance, altitude and NOTAM number. | [FAA temporary flight restrictions](https://tfr.faa.gov/) |
 | Cruise ships | Highlights up to eight recently reported passenger ships matched to cruise-ship identifiers, with distance, speed, course and length. | [AISHub contributors](https://www.aishub.net/) · [Open Waters AIS](https://openwaters.io/api/ais/) · [Wikidata cruise ships](https://www.wikidata.org/wiki/Q39804) |

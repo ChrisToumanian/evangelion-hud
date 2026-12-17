@@ -174,7 +174,8 @@ bool loadConfig(const wstring& path, Config& c){
     auto match=std::find(std::begin(switchIntervals),std::end(switchIntervals),interval);
     c.switchSeconds=match==std::end(switchIntervals)?defaultSwitchSeconds:*match;
     c.monitor=str(obj,"monitor");
-    flag("shuffle",c.shuffle);flag("animate",c.animate);flag("fullMap",c.fullMap);
+    flag("shuffle",c.shuffle);flag("animate",c.animate);
+    c.fullMap=obj.get("fullMap").is<bool>() && obj.get("fullMap").get<bool>();
     flag("nowPlaying",c.nowPlaying);
     flag("launches",c.launches);flag("spaceXOnly",c.spaceXOnly);flag("hideEmptyLaunches",c.hideEmptyLaunches);
     auto radius=num(obj,"launchRadius",500);
@@ -183,6 +184,7 @@ bool loadConfig(const wstring& path, Config& c){
     flag("hideStarlink",c.hideStarlink);
     flag("hideNorad",c.hideNorad);
     flag("aircraftMap",c.aircraftMap);
+    flag("governmentAircraftOnly",c.governmentAircraftOnly);
     flag("satelliteMap",c.satelliteMap);
     flag("marineMap",c.marineMap);
     flag("hideStationary",c.hideStationary);
@@ -280,6 +282,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["hideStarlink"]=Json(c.hideStarlink);
     obj["hideNorad"]=Json(c.hideNorad);
     obj["aircraftMap"]=Json(c.aircraftMap);
+    obj["governmentAircraftOnly"]=Json(c.governmentAircraftOnly);
     obj["satelliteMap"]=Json(c.satelliteMap);
     obj["marineMap"]=Json(c.marineMap);
     obj["hideStationary"]=Json(c.hideStationary);
@@ -495,8 +498,12 @@ AircraftFeed parseAircraft(const string& body,bool regional){
         };
         Flight plane{call.substr(0,8),miles,bearing,track};
         auto hex=str(row,"hex");
+        // readsb prefixes non-ICAO transponder addresses with '~'. Keep
+        // them in their own namespace so their tracks never join ICAO fixes.
+        const bool alternate=hex.size()==7 && hex.front()==L'~';
+        if(alternate)hex.erase(0,1);
         if(hex.size()==6 && hex.find_first_not_of(L"0123456789abcdefABCDEF")==wstring::npos)
-            plane.address=unsigned(std::wcstoul(hex.c_str(),nullptr,16));
+            plane.address=unsigned(std::wcstoul(hex.c_str(),nullptr,16))|(alternate?0x1000000u:0u);
         plane.age=unsigned(std::round(age));
         plane.altitudeFt=reading("alt_baro",-2000,120000);
         if(!plane.altitudeFt)plane.altitudeFt=reading("alt_geom",-2000,120000);
@@ -515,13 +522,19 @@ AircraftFeed parseAircraft(const string& body,bool regional){
         };
         if(miles<=FlightGrid::radius)insert(result.planes,FlightGrid::limit);
         insert(result.mapPlanes,mapFeedLimit);
+        if(plane.government){
+            if(miles<=FlightGrid::radius)insert(result.alternatePlanes,FlightGrid::limit);
+            insert(result.alternateMap,mapFeedLimit);
+        }
     }
-    auto& all=result.mapPlanes;
-    if(regional){
-        size_t local=std::count_if(all.begin(),all.end(),[](const Flight& f){return f.miles<=FlightGrid::radius;});
-        if(all.size()>std::max(local,FlightGrid::contextLimit))all.resize(std::max(local,FlightGrid::contextLimit));
+    for(auto* list:{&result.mapPlanes,&result.alternateMap}){
+        auto& all=*list;
+        if(regional){
+            size_t local=std::count_if(all.begin(),all.end(),[](const Flight& f){return f.miles<=FlightGrid::radius;});
+            if(all.size()>std::max(local,FlightGrid::contextLimit))all.resize(std::max(local,FlightGrid::contextLimit));
+        }
+        std::stable_sort(all.begin(),all.end(),[](const Flight& a,const Flight& b){return a.miles<b.miles;});
     }
-    std::stable_sort(all.begin(),all.end(),[](const Flight& a,const Flight& b){return a.miles<b.miles;});
     return result;
 }
 AircraftFeed fetchAircraft(Place center,bool regional){

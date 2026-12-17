@@ -452,7 +452,7 @@ struct App {
     void web(bool settingsChanged=false){
         auto now=GetTickCount64();
         auto& air=model.air;
-        air.select(config.place);
+        air.select(config.place,config.governmentAircraftOnly);
         if(ready(aircraftTask)){
             auto result=aircraftTask.get();
             if(result.retrySeconds && !flightLedger.empty())
@@ -695,7 +695,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.15.0   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.15.1   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");

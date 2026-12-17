@@ -266,7 +266,7 @@ struct Config {
     wstring monitor;
     Place place{L"Tokyo",35.6895,139.6917};
     bool hideStarlink=false,hideNorad=false;
-    bool aircraftMap=true,satelliteMap=true;
+    bool aircraftMap=true,satelliteMap=true,governmentAircraftOnly=false;
     bool marineMap=true,hideStationary=false;
     bool timeEnabled() const {return on(LocalDate)||on(Clock)||on(Uptime);}
     bool on(Metric m) const { return extra(m)?enabled[m]:(mask & bit(m))!=0; }
@@ -322,6 +322,7 @@ struct Flight {
     unsigned address=0,age=0;
     AirPriority priority=AirPriority::Routine;
     wstring role{},airframe{},typeCode{};
+    bool government=false;
     void identify(wstring owner,wstring model,wstring code,bool military);
     wstring description(const Config& c,bool compact=false) const;
     static bool first(const Flight& a,const Flight& b){
@@ -334,6 +335,10 @@ struct AircraftFeed {
     bool ok=false;
     unsigned retrySeconds=0;
     vector<Flight> mapPlanes{};
+    // Keep a bounded second selection from the same response. Switching
+    // filters never needs a new download or discards the unfiltered view.
+    vector<Flight> alternatePlanes{},alternateMap{};
+    void swapFilter(){planes.swap(alternatePlanes);mapPlanes.swap(alternateMap);}
 };
 AircraftFeed parseAircraft(const std::string& body,bool regional=false);
 AircraftFeed fetchAircraft(Place center,bool regional=false);
@@ -346,6 +351,7 @@ struct FlightGrid {
     static constexpr size_t limit=mapHighlightLimit,contextLimit=20;
     Place center;
     AircraftFeed feed;
+    bool governmentOnly=false;
     void refill(size_t start);
     Tick stamp=0;
     Tick refreshAt=0,blockedUntil=0,rotateAt=0;
@@ -353,7 +359,7 @@ struct FlightGrid {
     vector<size_t> upcoming;
     std::minstd_rand rng{static_cast<unsigned>(GetTickCount64())};
     bool matches(const Place& p)const{return center.lat==p.lat && center.lon==p.lon;}
-    void select(const Place& p);
+    void select(const Place& p,bool government=false);
     bool due(Tick now,bool visible,bool featured=false) const;
     void accept(AircraftFeed result,const Place& request,Tick now);
     void advance(Tick now,bool entering);
@@ -893,7 +899,7 @@ struct Surface {
     bool resize(Grid next);
     bool resize(int cell){return resize(Grid{cell});}
     void render(const Model& m,const Config& c,uint32_t* output=nullptr,bool desktopShadow=true,
-                const Channels* visiblePanels=nullptr,Metric omitStrip=Count);
+                const Channels* visiblePanels=nullptr,Metric omitStrip=Count,bool stripRow=false);
     vector<Part> changes(const Layout& layout,const vector<uint32_t>& frame) const;
     void reveal(const Part& part,const vector<uint32_t>& frame);
     void scrollRows(const Layout& layout,const vector<uint32_t>& before,const vector<uint32_t>& after,double progress);

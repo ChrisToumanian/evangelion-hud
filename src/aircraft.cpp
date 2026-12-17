@@ -77,6 +77,12 @@ void Flight::identify(wstring owner,wstring model,wstring code,bool military){
             has(L"NATIONAL GUARD"))set(P::Government,L"MILITARY");
     else if(has(L"GOVERNMENT OF") || has(L"DEPARTMENT OF THE INTERIOR") ||
             has(L"CUSTOMS AND BORDER PROTECTION"))set(P::Government,L"GOVERNMENT");
+    // Role and operator are independent. A tanker callsign by itself does
+    // not establish that the operator is a public agency.
+    government=military || priority==P::Government || role==L"CAL FIRE" ||
+        has(L"FIRE DEPARTMENT") || has(L"FIRE DEPT") || has(L"FIRE PROTECTION DISTRICT") ||
+        has(L"FIRE AUTHORITY") || has(L"FOREST SERVICE") || has(L"CAL FIRE") ||
+        has(L"CALFIRE") || has(L"FORESTRY AND FIRE PROTECTION") || has(L"DEPARTMENT OF THE INTERIOR");
 }
 wstring Flight::description(const Config& c,bool compact)const{
     auto model=airframe.empty() || (compact && !typeCode.empty())?typeCode:airframe;
@@ -86,12 +92,18 @@ wstring Flight::description(const Config& c,bool compact)const{
     return text;
 }
 
-void FlightGrid::select(const Place& p){
+void FlightGrid::select(const Place& p,bool government){
     if(!matches(p)){
         feed={};stamp={};upcoming.clear();
         refreshAt=rotateAt=index=0;
     }
     center=p;
+    if(government!=governmentOnly){
+        governmentOnly=government;
+        feed.swapFilter();
+        index=rotateAt=0;
+        refill(1);
+    }
 }
 bool FlightGrid::due(Tick now,bool visible,bool featured)const{
     bool fast=featured && feed.ok && (!feed.planes.empty() || !feed.mapPlanes.empty()) && now+interval>=refreshAt+burst;
@@ -105,6 +117,7 @@ void FlightGrid::accept(AircraftFeed result,const Place& request,Tick now){
     std::stable_sort(result.planes.begin(),result.planes.end(),Flight::first);
     if(result.planes.size()>limit)result.planes.resize(limit);
     feed=std::move(result);
+    if(governmentOnly)feed.swapFilter();
     refill(1);
     refreshAt=now+interval;
     index=0;rotateAt=now+highlight;
@@ -136,7 +149,7 @@ const wchar_t* FlightGrid::status(Tick now)const{
     if(now<blockedUntil)return L"Flight data rate limited";
     if(now>=refreshAt)return L"Checking air traffic…";
     if(!feed.ok)return L"Flight data unavailable";
-    if(feed.planes.empty())return L"No aircraft reported";
+    if(feed.planes.empty())return governmentOnly?L"No government aircraft reported":L"No aircraft reported";
     return nullptr;
 }
 }

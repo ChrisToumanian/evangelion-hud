@@ -13,6 +13,8 @@ constexpr double nearRadius=12;
 constexpr Tick dwell=4000;
 constexpr size_t stopLimit=mapHighlightLimit;
 constexpr Tick minimumStop=10000;
+constexpr Tick flightHistory=FlightGrid::interval/1000;
+constexpr double flightPass=double(stopLimit*dwell)/1000;
 wstring upper(wstring value){
     CharUpperBuffW(value.data(),DWORD(value.size()));
     return value;
@@ -31,7 +33,9 @@ void atLocation(Contact& item,const Place& origin,double lat,double lon){
 // the last two seconds if no further observation follows.
 double FullMapView::Target::remaining(Tick now)const{
     if(!buffered || now<moveStart)return 0;
-    double span=type==Aircraft?12.:64.;
+    // Stretch a single fix across the visit while waiting for a second
+    // position. Once the burst delivers fixes, follow their native cadence.
+    double span=type==Aircraft?(trail.size()==1?flightPass:12.):64.;
     double left=span-double(now-moveStart)/1000.;
     if(left<=-1)return 0;
     if(left<1)left=.25*(left+1)*(left+1);
@@ -45,8 +49,8 @@ void FullMapView::Target::start(Tick now,Tick utc){
     buffered=0;lead={};moveStart=now;
     if(trail.empty() || item.speedKt==0)return;
     auto& fix=trail.back();
-    if(fix.stamp>utc || utc-fix.stamp>(type==Aircraft?15:120))return;
-    const double span=type==Aircraft?12.:64.;
+    if(fix.stamp>utc || utc-fix.stamp>(type==Aircraft?flightHistory:120))return;
+    const double span=type==Aircraft?(trail.size()==1?16.:12.):64.;
     if(trail.size()>=2){
         buffered=std::min(span,double(fix.stamp-trail[trail.size()-2].stamp));
     }else if(fix.stamp>Tick(span) && fix.heading>=0 && item.speedKt>0 && item.speedKt<=(type==Aircraft?950:100)){
@@ -59,7 +63,9 @@ void FullMapView::Target::start(Tick now,Tick utc){
 
 void FullMapView::Target::record(Tick now,Tick utc,bool active){
     if(!item.trackId || !item.utc)return;
-    const Tick lifetime=type==Aircraft?50:300;
+    // Keep a last observation through a normal five-minute polling gap.
+    // Wake strength still decays after 50 seconds. Long gaps break the path.
+    const Tick lifetime=type==Aircraft?flightHistory:300;
     while(!trail.empty() && trail.front().stamp+lifetime<utc)trail.erase(trail.begin());
     if(trail.empty()){buffered=0;segment=0;plotted={east,north,item.utc,heading};}
     if(item.utc+lifetime<utc || (!trail.empty() && item.utc<=trail.back().stamp))return;
@@ -128,6 +134,7 @@ void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now
     const auto& planes=model.air.feed;
     if(c.on(Aircraft) && model.air.matches(c.place) && planes.ok){
         for(auto& flight:planes.mapPlanes.empty()?planes.planes:planes.mapPlanes){
+            if(c.governmentAircraftOnly && !flight.government)continue;
             Contact p;p.name=flight.call;p.miles=flight.miles;p.bearing=flight.bearing;p.utc=model.air.stamp-std::min<Tick>(model.air.stamp,flight.age);
             if(flight.altitudeFt)p.fields.push_back({L"ALTITUDE",std::to_wstring(*flight.altitudeFt),L"FT"});
             if(flight.groundSpeedKt)p.fields.push_back({L"GRND SPEED",std::to_wstring(*flight.groundSpeedKt),L"KT"});
@@ -253,18 +260,20 @@ void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now
     if(wasSolo && !targets.empty() && !singleCategory())home=std::min(home,nearRadius);
 }
 
-void FullMapView::resize(int w,int h,int stripCount){
+void FullMapView::resize(int w,int h,int stripCount,int cell,bool multipleRows){
     width=w;height=h;
     if(widget){
         // Preserve the chosen grid footprint. Scale type independently of
         // map width so an ultrawide desktop still has one compact strip row.
         unit=std::clamp(std::min(h/328.f,w/400.f),.39f,1.65f);
-        bars=std::min(stripCount,std::clamp(int(w/(300*unit)),1,maxGrid));
-        stripHeight=bars?std::min(h*.17f,w*50.f/(320*bars)):0;
-        stripHeight=std::min(stripHeight,57*unit);
+        // Use the desktop cell, including display DPI. A partial row keeps
+        // its first column instead of centering or stretching across the map.
+        Grid lane{cell>0?cell:w,1,multipleRows?2:1};
+        bars=std::min(stripCount,std::clamp(w/lane.cell,1,maxGrid));
+        stripHeight=bars?float(lane.px(multipleRows?58:53)):0;
         sideWidth=std::clamp(w/unit*.317f,125.f,180.f);sideGap=9;
         left=std::max(2,int(unit*4));
-        top=left+(bars?int(std::ceil(stripHeight+3*unit)):0);
+        top=bars?int(stripHeight):left;
         mapWidth=std::max(8,int((width-2*left-(sideWidth+sideGap)*unit)/2)*2);
         mapHeight=std::max(8,(height-top-left)/2*2);
         header.resize(size_t(width)*top);
@@ -273,10 +282,12 @@ void FullMapView::resize(int w,int h,int stripCount){
     sideWidth=180;sideGap=16;
     unit=std::max(.28f,std::min(h/526.f,w/(w>=h*2?1920.f:1280.f)));
     if(w<h*1.35)unit=std::max(.28f,std::min(w/820.f,h/600.f));
-    bars=std::min(stripCount,std::clamp(int(w*.95f/(310*unit)+.25f),1,maxGrid));
-    stripHeight=50*unit;
+    // Wide screens can fit more normal-size strips below the clocks.
+    const float band=cell>0?std::min(unit,cell/320.f):unit;
+    bars=std::min(stripCount,std::clamp(int(w*.95f/(320*band)),1,maxGrid));
+    stripHeight=50*band;
     left=int(w*.027f);
-    top=int(h*.114f+(bars?52:0)*unit);
+    top=int(h*.114f+(bars?stripHeight+2*unit:0));
     mapWidth=std::max(8,int((w-2*left-198*unit)/2)*2);
     mapHeight=std::max(8,int((h*.904f-top)/2)*2);
     header.resize(size_t(w)*top);
@@ -439,7 +450,8 @@ bool FullMapView::beginLayer(Metric id,Tick now){
         auto& t=targets[i];
         t.queued=0;
         if(t.type!=id)continue;
-        if(t.item.trackId && (id!=featured || !position)){
+        const bool replay=id==Aircraft && !t.remaining(now) && t.item.utc+15<utc;
+        if(t.item.trackId && (id!=featured || !position || replay)){
             t.start(now,utc);
             // Keep a fresh lead-in inside the view when its actual report
             // is on screen, including the first frame of a solo category.
@@ -1206,6 +1218,12 @@ struct Plot {
                 id==LaunchBar?L"The Space Devs":channel(id).source;
             if(note)source=note->source==AprsReport::World?L"APRS World":
                 note->source==AprsReport::Stream?L"APRS-IS":L"aprs.csv";
+            // The timestamp remains the actual report time. Never project
+            // past a fix or present a cached course as a live observation.
+            if(id==Aircraft && active->item.utc && active->item.utc+15<view.utc){
+                bool playing=active->remaining(now)>0;
+                source=upper(c.tr(playing?L"Replay":L"Cached"));
+            }
             label(source,0,h-38,w-47,9.3f,ice);
             bool timed=note && std::any_of(fields.begin(),fields.end(),[&](const auto& f){
                 return f.instant==active->item.utc;

@@ -513,7 +513,7 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
     }
     // Strips are re-ordered into new rows independently of their desktop
     // columns. Give every extracted strip equal gutters at both ends.
-    if(config.theme())for(auto& bar:layout.strips)bar.innerLeft=bar.innerRight=false;
+    if(!widget && config.theme())for(auto& bar:layout.strips)bar.innerLeft=bar.innerRight=false;
     mapType=Count;displayed.reset();
     auto markBar=[&](const Panel& bar){
         if(bar.network)displayed.set(Adapter);
@@ -533,7 +533,8 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
                 bar.meter!=Count && config.meter && config.on(bar.meter);
             if(enabled)allowed.push_back(bar);
         }
-        survey.resize(width,height,int(allowed.size()));
+        const int cell=widget?std::clamp(layout.grid.cell>0?layout.grid.cell:width,1,width):MulDiv(320,config.scale,100);
+        survey.resize(width,height,int(allowed.size()),cell,layout.grid.rows>1);
         survey.collect(model,config,utc,now);
         {
             Bitmap header(width,survey.top,width*4,widget?PixelFormat32bppPARGB:PixelFormat32bppRGB,
@@ -546,13 +547,13 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
                 // Render just one lane. Page through any excess strips without
                 // moving the map or changing the regular desktop layout.
                 auto& bars=allowed;
-                int sourceCell=widget?int(std::round(survey.stripHeight*6.4f)):int(survey.unit*320);
-                Grid grid{std::clamp(sourceCell,240,640),survey.bars,2};
+                const int sourceCell=widget?cell:std::clamp(int(std::ceil(survey.stripHeight*6.4f)),240,640);
+                Grid grid{sourceCell,survey.bars,widget && layout.grid.rows==1?1:2};
                 grid.usedRows=0;grid.usedBars=survey.bars;
                 if(!atlas.resize(grid))return false;
-                size_t start=bars.size()>size_t(survey.bars) && !layout.held && config.shuffle?
+                size_t start=!widget && bars.size()>size_t(survey.bars) && !layout.held && config.shuffle?
                     (utc/std::max(8,config.switchSeconds)*survey.bars)%bars.size():0;
-                if(bars.size()>size_t(survey.bars) && !layout.held && config.shuffle){
+                if(!widget && bars.size()>size_t(survey.bars) && !layout.held && config.shuffle){
                     const int interval=std::max(8,config.switchSeconds);
                     if(utc%interval+5>=Tick(interval))for(int i=0;i<survey.bars;++i)
                         markBar(bars[(start+survey.bars+i)%bars.size()]);
@@ -562,16 +563,20 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
                 for(auto& bar:bars)markBar(bar);
                 Channels none;
                 layout.strips.swap(bars);
-                atlas.render(model,config,nullptr,false,&none);
+                atlas.render(model,config,nullptr,widget,&none,Count,true);
                 layout.strips.swap(bars);
-                Bitmap texture(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,
-                               reinterpret_cast<BYTE*>(atlas.pixels));
-                float w=widget?std::min(float(width),survey.bars*6.4f*survey.stripHeight):
-                    std::min(width*.96f,survey.bars*320*survey.unit);
-                float y=widget?0.f:survey.top-52*survey.unit;
-                g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
-                g.DrawImage(&texture,RectF((width-w)/2,y,w,survey.stripHeight),
-                            0.f,float(grid.px(atlas.grid.laneTop(0))),float(grid.width()),float(grid.px(50)),UnitPixel);
+                if(widget){
+                    // Exact premultiplied pixels, no second scaling or filtering.
+                    for(int y=0;y<survey.top;++y)
+                        std::copy_n(atlas.pixels+y*grid.width(),grid.width(),survey.header.data()+y*width);
+                }else{
+                    Bitmap texture(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,
+                                   reinterpret_cast<BYTE*>(atlas.pixels));
+                    float w=std::min(width*.96f,survey.bars*6.4f*survey.stripHeight);
+                    g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+                    g.DrawImage(&texture,RectF((width-w)/2,height*.114f,w,survey.stripHeight),
+                                0.f,float(grid.px(atlas.grid.laneTop(0))),float(grid.width()),float(grid.px(50)),UnitPixel);
+                }
             }
         }
         survey.paint(pixels,now);

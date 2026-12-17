@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.15.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.0)** brings the [animated regional map](#full-size-map) to both the desktop widget and the Windows screen saver. Follow nearby flights, ships, weather, fires and satellites in either skin. You can also install the screen saver from the tray menu.
+**[Version 1.15.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.1)** keeps the top row steady on the [animated regional map](#full-size-map) and shows aircraft motion between flight updates. Follow nearby flights, ships, weather, fires and satellites in either skin. You can also install the screen saver from the tray menu.
 
 ## Choose what rotates
 
@@ -121,12 +121,12 @@ Quit the previous version from its tray icon. Back up any edits to `Skins\Evange
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.15.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.15.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.1) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `39e60355d98a7521faae9ced3fdb9bc17b800da15a0811ccfa77772142746aee` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `c190f1c75060b1cde88f6f26fe243e920649c64e0ce455ad830cd74ca9076e29` |
+| `norad-at-home.zip` | `5ca1ff1102f5926efd304e0600513c67fabb61be5f216790914ff28b86739663` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `f1d7df79ded94f793a9d66eb6c64d9a54b089312e8f8eca15343727fbd9cc217` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -464,7 +464,9 @@ A 16:9 screen fits two smaller panels per side. Ultrawide screens (2:1 or wider)
 
 ![Evangelion full size map with a simulated tanker near Long Beach](docs/full-map.png)
 
-Turn on **Settings → General → Full size map** to use the same animated map in both places. The screen saver stays on the map. The desktop starts with the map, then alternates with the usual panels. Use **Hold layout** in the tray menu to stay on the current view. A single row of enabled wide readings fits across the top. Without any bars the map fills the widget. Choose **Evangelion** for a sector reticle and a striped telemetry panel.
+[Watch the simulated map tour on ZIPFX](https://www.zipfx.net/norad-at-home.html#full-map).
+
+Full size map starts off. Turn on **Settings → General → Full size map** to use the same animated map in both places. The screen saver stays on the map. The desktop starts with the map, then alternates with the usual panels. Use **Hold layout** in the tray menu to stay on the current view. The top row keeps the normal desktop bar sizes and columns. Without any bars the map fills the widget. Choose **Evangelion** for a sector reticle and a striped telemetry panel.
 
 The selected city stays at the center. The map starts with the densest nearby group and zooms out between categories. The sidebar highlights up to **eight contacts per category**, even if just one category is enabled. Extra markers remain visible. The nearest reports are selected first, with the [flight priority rules](#flight-grid) for aircraft. One contact gets ten seconds, two get five seconds each, and larger groups get four seconds per contact. Long APRS comments get extra time. The sidebar shows the next three categories when space allows. After the last stop, the map returns home.
 
@@ -472,9 +474,9 @@ The selected city stays at the center. The map starts with the densest nearby gr
 
 Airports, mountain peaks and fire lookouts stay in the background and never take a turn in the sidebar. Cell towers start off on a new setup.
 
-Choose the feeds in **Settings → Readings**. The map uses their existing refresh schedules, filters and coverage. It aims to fit at least eight reports per type when available. Crowded areas show smaller dots and fewer labels. A satellite marker shows the point on Earth directly below the satellite. The full-size map can widen a flight query from 25 to 75 miles to show up to twenty nearby aircraft in sparse areas. The desktop flight grid keeps its 25-mile radius. If fewer than eight qualify, the map shows as many as the feed provides.
+Choose the feeds in **Settings → Readings**. The map uses their existing refresh schedules, filters and coverage. It aims to fit at least eight reports per type when available. Crowded areas show smaller dots and fewer labels. A satellite marker shows the point on Earth directly below the satellite. The full-size map can widen a flight query from 25 to 75 miles to show up to twenty nearby aircraft in sparse areas. The desktop flight grid keeps its 25-mile radius. **Settings → Aircraft → Government aircraft only** filters both views using military flags, recognized agency callsigns and operator names. The filter starts off. A tanker callsign alone does not qualify, and incomplete operator data can hide a public aircraft. Switching the filter reuses the current report. If fewer than eight qualify, the map shows as many as the feed provides.
 
-The sidebar counter shows progress through the highlights. **In view** counts all contacts in the frame, including the dimmed layers. New reports normally enter the next round. Newly recognized priority aircraft can take the next available slot during an aircraft stop. Contacts that leave the view are skipped. Aircraft and vessels move only when their category is featured. A fresh speed and course can give the marker a short estimated start behind the first known position. After that it glides between reports. Trails use only observed positions. If updates pause, the marker stops at its latest fix. A pair of orange chevrons points toward the selected contact while it is outside the frame.
+The sidebar counter shows progress through the highlights. **In view** counts all contacts in the frame, including the dimmed layers. New reports normally enter the next round. Newly recognized priority aircraft can take the next available slot during an aircraft stop. Contacts that leave the view are skipped. Aircraft and vessels move only when their category is featured. A fresh speed and course can give the marker a short estimated start behind the first known position. After that it glides between reports. Trails use only observed positions. When updates slow down, **REPLAY** marks movement from a cached aircraft report up to five minutes old. The marker stops at the reported position, with **CACHED** beside the observation time. Aircraft never project beyond the last fix. A pair of orange chevrons points toward the selected contact while it is outside the frame.
 
 Marine traffic refreshes about once a minute in this view. While aircraft are featured, requests can be as close as 10 seconds apart. The [adsb.lol anonymous limit](https://www.adsb.lol/docs/open-data/api) is shared per IP. The app saves up to 16 requests for bursts and earns one request every 200 seconds. Provider limits and gaps in coverage can slow updates.
 

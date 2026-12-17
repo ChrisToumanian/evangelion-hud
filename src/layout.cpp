@@ -718,7 +718,7 @@ bool Model::update(const Config& c,Sample input,Tick now,bool record,bool next) 
     const bool wasAircraft=layout.shows(Aircraft);
     const bool wasMarine=layout.shows(Marine);
     marine.select(c.place,c.hideStationary);
-    air.select(c.place);
+    air.select(c.place,c.governmentAircraftOnly);
     satellites.select(c.place,c.hideStarlink,c.hideNorad);
     if(layout.shows(Satellites))satellites.advance(now);
     bool driveChanged=false;

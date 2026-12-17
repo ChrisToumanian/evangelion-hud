@@ -62,7 +62,7 @@ struct FullMapView {
     bool beginLayer(Metric id,Tick now);
     void zoomTo(double goal,Tick now,bool inward);
     void collect(const Model& model,const Config& c,Tick utc,Tick now);
-    void resize(int w,int h,int stripCount);
+    void resize(int w,int h,int stripCount,int cell=0,bool multipleRows=false);
     void advance(Tick now);
     double extent(const Target& t) const;
     void paint(vector<uint32_t>& pixels,Tick now);

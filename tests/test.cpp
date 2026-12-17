@@ -237,8 +237,12 @@ static int testMapTracks(){
         auto& next=traffic.air.feed.planes.front();next.track=2;next.bearing=58;next.miles=1.18;
         test.collect(traffic,live,utc+10,11000);test.advance(11000);
         CHECK(std::abs(last-test.targets[0].plotted.north)<.001 && test.targets[0].segment==0);
+        // The initial glide lasts a full pass. A fresh pair of fixes then
+        // follows the normal 12-second cadence, turning through north.
         test.advance(18000);
-        CHECK(test.targets[0].plotted.heading<.1 && test.targets[0].segment==1);
+        CHECK(test.targets[0].plotted.heading>358 && test.targets[0].segment==1);
+        auto turn=test.targets[0];
+        CHECK(turn.interpolate(20143) && turn.plotted.heading<.1);
         double frozen=test.targets[0].plotted.north;
         test.radius=8;CHECK(test.beginLayer(Marine,18000));
         CHECK(test.targets[1].plotted.east<0);
@@ -248,6 +252,24 @@ static int testMapTracks(){
         CHECK(test.targets[1].trail.size()==1);
         test.focusAt=100000;test.advance(88000);
         CHECK(!test.tracking && test.targets[1].plotted.east==0);
+        // The next visit may be well inside the 200-second refill window.
+        // Feed the same report on every tick, as the desktop worker does.
+        auto cached=parseAircraft(R"({"ac":[{"lat":35,"lon":139,"hex":"~123abc","dst":2,"dir":90,"seen_pos":1,"track":90,"gs":240}]})",true);
+        CHECK(cached.ok && cached.mapPlanes.size()==1 && cached.mapPlanes[0].address==0x1123abc);
+        traffic.air.feed=cached;traffic.air.stamp=utc;
+        live.setReading(Marine,false);
+        FullMapView replay;replay.widget=true;replay.resize(400,344,0,400);
+        double previous=-100;
+        for(int i=0;i<=30;i++){
+            replay.collect(traffic,live,utc+150+i,1000+1000*i);
+            replay.advance(1000+1000*i);
+            auto& jet=replay.targets.front();
+            CHECK(replay.featured==Aircraft && replay.tracking && jet.trail.size()==1);
+            CHECK(jet.plotted.east>previous && jet.plotted.east<jet.east);
+            previous=jet.plotted.east;
+        }
+        replay.collect(traffic,live,utc+302,160000);replay.advance(160000);
+        CHECK(!replay.tracking && replay.targets.front().trail.empty());
         auto stale=test.targets[1];stale.start(90000,utc+130);CHECK(!stale.interpolate(90000));
         auto stopped=test.targets[1];stopped.item.speedKt=0;stopped.start(90000,utc);CHECK(!stopped.interpolate(90000));
     }
@@ -540,6 +562,12 @@ static int testFullMap(){
                 CHECK(widget.render(demo,desk,w,h,utc,1000));
                 auto& v=widget.survey;
                 CHECK(v.widget && v.bars==1 && v.top>v.left && v.top<h/4);
+                CHECK(widget.atlas.size==grid.cell && v.top==grid.px(grid.rows==1?53:58));
+                for(int row=0;row<v.top;row++){
+                    auto p=v.header.begin()+size_t(row)*w;
+                    CHECK(std::equal(p,p+grid.cell,widget.atlas.pixels+row*grid.cell));
+                    CHECK(std::all_of(p+grid.cell,p+w,[](auto pixel){return !pixel;}));
+                }
                 CHECK(widget.pixels.size()==size_t(w)*h && widget.pixels.front()==0);
                 CHECK(v.left+v.mapWidth+(v.sideGap+v.sideWidth)*v.unit<=w);
                 CHECK(v.top+v.mapHeight>=h-v.left-1 && v.top+v.mapHeight<=h);
@@ -1112,11 +1140,17 @@ static int testHiddenSettings(){
         CHECK(reading(L"Segment meter") && reading(L"History graph") && reading(L"Decorative Japanese text"));
         dialog.tab=4;dialog.build();
         auto airMap=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"City and coastline map");
+        auto agencies=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Government aircraft only");
+        CHECK(agencies && !dialog.checked(GetDlgCtrlID(agencies)));
+        SendMessageW(agencies,BM_CLICK,0,0);CHECK(config.governmentAircraftOnly);
         CHECK(airMap && dialog.checked(GetDlgCtrlID(airMap)));
         SendMessageW(airMap,BM_CLICK,0,0);
         CHECK(!config.aircraftMap && config.satelliteMap);
         SendMessageW(airMap,BM_CLICK,0,0);
         CHECK(jump(L"Flight grid",3));
+        agencies=reading(L"Government aircraft only");
+        CHECK(agencies && dialog.checked(GetDlgCtrlID(agencies)));
+        SendMessageW(agencies,BM_CLICK,0,0);CHECK(!config.governmentAircraftOnly);
         auto toggle=reading(L"Flight grid");
         CHECK(toggle && dialog.checked(GetDlgCtrlID(toggle)));
         SendMessageW(toggle,BM_CLICK,0,0);
@@ -1431,6 +1465,31 @@ static int testFlightGrid(){
             {"lat":35,"lon":139,"seen_pos":1,"dir":0,"dst":1,"flight":"TKRX","dbFlags":2},
             {"lat":35,"lon":139,"seen_pos":1,"dir":0,"dst":14,"flight":"NOAA43"}]})";
         auto priority=parseAircraft(busy,true);
+        // Filtering works before the highlight and map limits, even when
+        // toggled while a request is in flight. No refresh is required.
+        {
+            Config opt;CHECK(!opt.governmentAircraftOnly);
+            opt.setAllReadings(false);opt.setReading(Aircraft,true);opt.fullMap=true;
+            Model data;auto& grid=data.air;
+            grid.select(opt.place);
+            grid.accept(priority,opt.place,1000);
+            auto deadline=grid.refreshAt;
+            opt.governmentAircraftOnly=true;grid.select(opt.place,true);
+            CHECK(grid.refreshAt==deadline && grid.feed.planes.size()==3 && grid.feed.mapPlanes.size()==3);
+            CHECK(grid.feed.planes.front().call==L"N165" && !priority.planes.front().government);
+            CHECK(grid.feed.planes[1].call==L"TEST" && grid.feed.planes[2].call==L"NOAA43");
+            FullMapView map;map.resize(1280,720,0);
+            map.collect(data,opt,grid.stamp,1100);map.advance(1100);
+            CHECK(map.targets.size()==3 && map.targets[map.focus].item.name==L"N165");
+            grid.accept(priority,opt.place,2000);
+            CHECK(grid.feed.planes.size()==3 && grid.feed.mapPlanes.size()==3);
+            grid.select(opt.place,false);
+            CHECK(grid.feed.planes.size()==8 && grid.feed.mapPlanes.size()==64);
+            grid.select(opt.place,true);
+            grid.accept(parseAircraft(R"({"ac":[{"lat":35,"lon":139,"seen_pos":1,"dir":22,"dst":3,"flight":"TKR413","ownOp":"Private tanker company"}]})"),opt.place,3000);
+            CHECK(grid.feed.planes.empty() && grid.feed.mapPlanes.empty() && grid.status(3001));
+            grid.select(opt.place,false);CHECK(grid.feed.planes.size()==1);
+        }
         CHECK(priority.mapPlanes.size()==64 && priority.planes.size()==8);
         CHECK(priority.planes[0].role==L"FIRE TANKER" && priority.planes[1].role==L"FIRE SERVICE");
         CHECK(priority.planes[2].role==L"MILITARY" && priority.planes[3].role==L"NOAA");
@@ -2841,7 +2900,9 @@ int main(int argc,char** argv){
         auto f=_wfopen(path.c_str(),L"wb");CHECK(f);
         fputs(R"({"operationMode":6,"readingCount":22,"readings":1,"modeReadings":{"2":{"CPU":true}}})",f);
         fclose(f);
+        restored.fullMap=true;
         CHECK(loadConfig(path,restored) && restored.mode==TrafficMode && restored.on(Cpu));
+        CHECK(!restored.fullMap);
         restored.selectMode(SpaceMode);
         CHECK(!restored.on(Cpu) && restored.on(Satellites) && restored.launches);
     }
@@ -2852,9 +2913,11 @@ int main(int argc,char** argv){
         custom.publicIp=false;
         custom.enabled.flip(Moon);custom.enabled.set(Latency);custom.mode=SpaceMode;custom.useUtc=true;custom.fullMap=true;
         custom.radioModes=6;custom.radioBands=2;custom.priority=false;custom.tones=true;
+        custom.governmentAircraftOnly=true;
         CHECK(saveConfig(path,custom) && loadConfig(path,restored));
         CHECK(restored.enabled==custom.enabled && restored.mode==SpaceMode && restored.useUtc && restored.fullMap && !restored.priority && restored.tones);
         CHECK(restored.radioModes==6 && restored.radioBands==2);
+        CHECK(restored.governmentAircraftOnly);
         CHECK(restored.fahrenheit && !restored.publicIp && !restored.on(Adapter));
         custom.fahrenheit=false;
         CHECK(!restored.launches && !restored.nowPlaying && restored.mask==custom.mask);

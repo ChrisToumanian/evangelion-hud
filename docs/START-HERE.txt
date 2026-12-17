@@ -22,16 +22,20 @@ Screen saver. Choose (None) or another screen saver before moving or
 deleting this folder. Windows manages sign-in and the idle timer.
 
 FULL SIZE MAP
-Turn on Full size map under Settings > General. The map rotates into the
+Off by default. Turn it on under Settings > General. The map rotates into the
 desktop widget and stays on in the screen saver. Choose Hold layout from
 the tray while the map is visible to keep it on the desktop.
 The map follows your location and features one type of report at a time.
 The city label marks the center. Up to eight contacts per category are
 highlighted. Extra markers remain visible. Identified firefighting and
 government aircraft come first. Labels cannot confirm active missions.
+Settings > Aircraft > Government aircraft only filters both maps by
+recognized agency callsigns, operators and military flags. It starts off.
 One or two objects get ten seconds in total before the next zoom.
 Aircraft and boats move when featured. An estimated start uses a recent
-speed and course.
+speed and course. REPLAY marks movement from a cached flight report.
+CACHED marks an older fixed position. Check the time beside it.
+Top bars keep their normal desktop size and column positions.
 Trails connect recorded positions. The map returns home after the last group.
 Roads, terrain, airports, peaks and US lookout sites are part of the
 background map. Their labels appear where space allows.

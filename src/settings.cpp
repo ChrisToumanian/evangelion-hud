@@ -13,7 +13,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, FullMap, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, GovernmentOnly, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, FullMap, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
@@ -389,6 +389,7 @@ void Settings::buildReadings(int top,int bottom){
     section();
     metrics(Aircraft,Marine);
     pair(AirMap,L"Flight map",MarineMap,L"Marine map");
+    make(readingList,GovernmentOnly,cfg->tr(L"Government aircraft only"),0,y,width,px(30));y+=px(36);
     make(readingList,HideStationary,cfg->tr(L"Hide stationary vessels"),0,y,width,px(30));y+=px(36);
     instruments(TrafficGroup);
     section();
@@ -579,7 +580,7 @@ void Settings::build(){
         text(tr(L"Current location"),20,118,155);
         text(L"",178,118,262,22,Selected);
         button(ChangeLocation,tr(L"Change location"),20,148,420,34);
-        text(L"",20,tab==5?306:tab==6?270:246,420,38,Status);
+        text(L"",20,tab==5?306:270,420,38,Status);
         if(tab==6){
             button(HideStationary,tr(L"Hide stationary vessels"),20,190,420,34);
             button(MarineMap,tr(L"City and coastline map"),20,230,420,34);
@@ -594,6 +595,7 @@ void Settings::build(){
             text(tr(L"CelesTrak supplies orbit data every six hours. Your coordinates stay on this PC for orbit calculations."),20,405,420,78);
         }else{
             button(AirMap,tr(L"City and coastline map"),20,190,420,34);
+            button(GovernmentOnly,tr(L"Government aircraft only"),20,230,420,34);
             text(tr(L"Up to 8 aircraft within 25 miles. Positions refresh every five minutes while the grid is visible."),20,304,420,66);
             text(tr(L"adsb.lol receives the selected coordinates. The time shown is local to your PC. For display only."),20,378,420,96);
         }
@@ -629,7 +631,7 @@ void Settings::build(){
 static bool optionAvailable(const Config& c,int id){
     if(id>=ModesFirst && id<BandsFirst+3)return c.on(Repeater);
     switch(id){
-    case AirMap:return c.on(Aircraft);
+    case AirMap:case GovernmentOnly:return c.on(Aircraft);
     case MarineMap:case HideStationary:return c.on(Marine);
     case HideStarlink:case HideNorad:case SatelliteMap:return c.on(Satellites);
     case SpaceXOnly:case HideEmpty:return c.launches;
@@ -659,6 +661,7 @@ bool Settings::checked(int id)const{
     case HideStarlink:return cfg->hideStarlink;
     case HideNorad:return cfg->hideNorad;
     case AirMap:return cfg->aircraftMap;
+    case GovernmentOnly:return cfg->governmentAircraftOnly;
     case SatelliteMap:return cfg->satelliteMap;
     case MarineMap:return cfg->marineMap;
     case HideStationary:return cfg->hideStationary;
@@ -680,7 +683,7 @@ void Settings::sync(){
             hint=cfg->tr(L"Select a mode again to reset it. Auto turns on all readings, including optional inputs.");
         else hint=cfg->tr(L"Click a name to show it. Click an enabled name to lock or unlock it.");
         title(window,Warning,hint);
-        for(int id:{PublicIp,AirMap,MarineMap,HideStationary,HideStarlink,HideNorad,SatelliteMap,SpaceXOnly,HideEmpty})
+        for(int id:{PublicIp,AirMap,GovernmentOnly,MarineMap,HideStationary,HideStarlink,HideNorad,SatelliteMap,SpaceXOnly,HideEmpty})
             EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
         for(int id=ModesFirst;id<BandsFirst+3;++id)
             EnableWindow(GetDlgItem(readingList,id),optionAvailable(*cfg,id));
@@ -858,6 +861,7 @@ void Settings::action(int id,int code){
         case HideStarlink:cfg->hideStarlink=!cfg->hideStarlink;break;
         case HideNorad:cfg->hideNorad=!cfg->hideNorad;break;
         case AirMap:cfg->aircraftMap=!cfg->aircraftMap;break;
+        case GovernmentOnly:cfg->governmentAircraftOnly=!cfg->governmentAircraftOnly;break;
         case SatelliteMap:cfg->satelliteMap=!cfg->satelliteMap;break;
         case MarineMap:cfg->marineMap=!cfg->marineMap;break;
         case HideStationary:cfg->hideStationary=!cfg->hideStationary;break;

@@ -1247,11 +1247,16 @@ void drawFeature(Graphics& g,Surface& atlas,MapLayer& map,const Model& model,con
 }
 
 void Surface::render(const Model& m,const Config& c,uint32_t* output,bool desktopShadow,
-                     const Channels* visiblePanels,Metric omitStrip){
+                     const Channels* visiblePanels,Metric omitStrip,bool stripRow){
     motion.clear();
     if(!output)output=pixels;
     if(!output)return;
-    grid.pack(m,c);
+    // A full map replaces only the instruments. Draw its header on the
+    // original column grid, with the first lane anchored at the top.
+    if(stripRow){
+        grid.usedRows=0;grid.usedBars=int(m.layout.strips.size());
+        grid.lowerOnly=false;grid.stacks={};
+    }else grid.pack(m,c);
     RECT unshaded{};
     {
         Bitmap buffer(grid.width(),grid.height(),grid.width()*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(output));
