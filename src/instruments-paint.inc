@@ -45,11 +45,15 @@
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
         label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
-        if(!v.trace.empty())graph(v,129,236,l.right()-131,32);
+        if(id==PcPower || id==PlugPower){
+            label(config.tr(v.caption),131,242,85,12,mint,false,L"Bahnschrift",true);
+            label(config.tr(v.legend),131,261,85,12,hot,false,L"Bahnschrift",true);
+            graph(v,219,236,l.right()-221,32);
+        }else if(!v.trace.empty())graph(v,129,236,l.right()-131,32);
         else{
-            label(text,131,242,l.right()-134,12,mint,true,L"Bahnschrift",true);
+            label(config.tr(text),131,242,l.right()-134,12,mint,true,L"Bahnschrift",true);
             wstring details=v.legend;
-            if(!v.fields.empty())details=v.fields[0].title+L"   "+v.fields[0].text(config)+L" "+v.fields[0].unit;
+            if(!v.fields.empty())details=config.tr(v.fields[0].title)+L"   "+v.fields[0].text(config)+L" "+v.fields[0].unit;
             label(details,131,261,l.right()-134,13,hot,true,L"Consolas",true);
         }
         g.Restore(saved);
@@ -599,6 +603,25 @@
                 if(l.focus==HF)line2=L"D / N";
                 else if(n && line1.empty())line1=channel(l.focus).source;
                 if(n && line2.empty())line2=format(L"%02u/%02u",unsigned(focus+1),unsigned(n));
+            }
+            break;
+        }
+        case Instrument::Mix:{
+            const wchar_t* names[]{L"SOLAR",L"WIND",L"NUCLEAR",L"GAS",L"HYDRO",L"OTHER"};
+            Color palette[]{hot,ice,mint,faded(hot,184),faded(ice,172),faded(hot,99)};
+            double total=0;for(auto mw:v.trace)total+=mw;
+            if(v.trace.size()!=6 || !(total>0))break;
+            float x=10;
+            for(int i=0;i<6;++i){
+                double share=v.trace[i]/total;
+                float width=float(168*share);
+                if(width>1)box(x,35,width-1,14,palette[i]);
+                x+=width;
+                float left=10+(i%2)*87,y=65+(i/2)*22;
+                box(left,y-5,3,10,palette[i]);
+                label(config.tr(names[i]),left+6,y,44,10.2f,hot,false,L"Bahnschrift",true);
+                label(format(L"%.0f%%",100*share),left+50,y,30,11.2f,ice,true,mono,true);
+                box(left,y+8,80,1,faded(ice,64));
             }
             break;
         }

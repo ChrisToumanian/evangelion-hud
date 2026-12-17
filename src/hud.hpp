@@ -30,17 +30,17 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, EndMetric };
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, EndMetric };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
 // Auto followed by the Readings categories in their display order.
 enum Mode {AllMode,SystemMode,HardwareMode,NetworkMode,TrafficMode,RadioMode,SpaceMode,
-    EnvironmentMode,GlobalMode,LocalMode,TimeMode,ModeCount};
+    EnvironmentMode,GlobalMode,LocalMode,TimeMode,EnergyMode,ModeCount};
 inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Hardware",L"Network",L"Traffic",
-    L"Radio",L"Space",L"Environment",L"Global",L"Local",L"Time and place"};
+    L"Radio",L"Space",L"Environment",L"Global",L"Local",L"Time and place",L"Energy"};
 static_assert(std::size(modes)==ModeCount);
-enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,GroupCount};
-inline constexpr Mode groupModes[]{RadioMode,SpaceMode,EnvironmentMode,HardwareMode,GlobalMode,LocalMode,TimeMode};
+enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,EnergyGroup,NetworkGroup,GroupCount};
+inline constexpr Mode groupModes[]{RadioMode,SpaceMode,EnvironmentMode,HardwareMode,GlobalMode,LocalMode,TimeMode,EnergyMode,NetworkMode};
 static_assert(std::size(groupModes)==GroupCount);
 struct Channel {Metric id;const wchar_t* name; Metric feed; Group group;const wchar_t* source;unsigned seconds;};
 inline constexpr Channel channels[]{
@@ -79,24 +79,24 @@ inline constexpr Channel channels[]{
     {CrewStations,L"Space stations",CrewStations,SpaceGroup,L"CelesTrak / SGP4",1},
     {StarChart,L"Star chart",StarChart,SpaceGroup,L"Astronomy Engine / D3-Celestial",60},
     {Vram,L"GPU memory",Vram,HardwareGroup,L"Windows / NVML",2},
-    {GpuWatts,L"GPU power",Vram,HardwareGroup,L"NVML / WMI",2},
-    {CpuWatts,L"CPU power",Vram,HardwareGroup,L"Hardware Monitor",2},
+    {GpuWatts,L"GPU power",Vram,EnergyGroup,L"NVML / WMI",2},
+    {CpuWatts,L"CPU power",Vram,EnergyGroup,L"Hardware Monitor",2},
     {DiskIO,L"Disk activity",Vram,HardwareGroup,L"Windows PDH",2},
     {Health,L"Drive health",Health,HardwareGroup,L"Windows storage",3600},
     {Latency,L"Network latency",Latency,HardwareGroup,L"ICMP • 1.1.1.1",15},
     {Connectivity,L"Connectivity",Vram,HardwareGroup,L"Windows NLM",2},
     {TopApps,L"Top processes",TopApps,HardwareGroup,L"Windows",5},
     {Spectrum,L"Audio spectrum",Spectrum,HardwareGroup,L"WASAPI • FFT",1},
-    {BatteryLife,L"Battery health",Health,HardwareGroup,L"Windows battery",3600},
+    {BatteryLife,L"Battery health",Health,EnergyGroup,L"Windows battery",3600},
     {LocalAI,L"Local inference",LocalAI,HardwareGroup,L"Ollama / ComfyUI",10},
-    {Ups,L"UPS telemetry",Ups,HardwareGroup,L"NUT / Windows",60},
+    {Ups,L"UPS telemetry",Ups,EnergyGroup,L"NUT / Windows",60},
     {TotalQuakes,L"Quake count",Quakes,GlobalGroup,L"USGS • 24H",300},
     {TotalPlanes,L"World flights",TotalPlanes,GlobalGroup,L"adsb.lol",900},
     {TotalSats,L"Above horizon",Iss,GlobalGroup,L"CelesTrak",1800},
-    {Outages,L"Internet outages",Outages,GlobalGroup,L"IODA",1800},
+    {Outages,L"Internet outages",Outages,NetworkGroup,L"IODA",1800},
     {Cables,L"Subsea cables",Cables,GlobalGroup,L"TeleGeography",86400},
-    {PowerGrid,L"Grid load",PowerGrid,GlobalGroup,L"California ISO",900},
-    {Renewables,L"Renewables",PowerGrid,GlobalGroup,L"California ISO",900},
+    {PowerGrid,L"Grid load",PowerGrid,EnergyGroup,L"California ISO",900},
+    {Renewables,L"Renewables",PowerGrid,EnergyGroup,L"California ISO",900},
     {Water,L"Reservoirs",Water,GlobalGroup,L"California DWR",21600},
     {Rail,L"Passenger trains",Rail,LocalGroup,L"Amtraker • USA",300},
     {Road,L"Highway traffic",Road,LocalGroup,L"CHP USA",600},
@@ -116,6 +116,15 @@ inline constexpr Channel channels[]{
     {Antipode,L"Antipode",Zulu,TimeGroup,L"Great circle",1},
     {WorldTime,L"World clocks",Zulu,TimeGroup,L"Windows zones",1},
     {EventLog,L"Event history",EventLog,TimeGroup,L"HUD",1},
+    {PcPower,L"PC power",Vram,EnergyGroup,L"PC sensors / Shelly",2},
+    {EnergyUse,L"Energy consumption",Vram,EnergyGroup,L"Sampled power",2},
+    {PowerCost,L"Electricity cost",Vram,EnergyGroup,L"Local rate",2},
+    {PlugPower,L"Smart plug",Vram,EnergyGroup,L"Shelly Gen2+",15},
+    {GenerationMix,L"Generation mix",PowerGrid,EnergyGroup,L"California ISO",900},
+    {GridCapacity,L"Grid capacity",PowerGrid,EnergyGroup,L"California ISO",900},
+    {GridForecast,L"Grid forecast",PowerGrid,EnergyGroup,L"California ISO",900},
+    {Plants,L"Power plants",Plants,EnergyGroup,L"WRI 2021",86400},
+    {SolarPotential,L"Solar potential",Snow,EnergyGroup,L"Open-Meteo",3600},
 };
 static_assert(std::size(channels)==EndMetric-Count-1);
 constexpr const Channel& channel(Metric id){return channels[int(id)-Count-1];}
@@ -154,7 +163,10 @@ struct Place {
         return !name.empty() && std::abs(lat)<=90 && std::abs(lon)<=180;
     }
 };
+bool validPlug(const wstring& ip);
 struct Config {
+    double energyRate=0;
+    wstring plugIp;
     unsigned mask=defaults;
     Channels enabled=defaultChannels();
     bool graph=true,meter=true,launches=true,nowPlaying=true,publicIp=true;
@@ -470,7 +482,7 @@ struct JovianView;
 struct StationView;
 struct StarView;
 struct Instrument {
-    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome} kind=Numeric;
+    enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome,Mix} kind=Numeric;
     wstring headline,unit,caption,legend;
     vector<FieldValue> fields;
     vector<Contact> points;

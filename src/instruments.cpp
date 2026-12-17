@@ -6,7 +6,7 @@ Channels defaultChannels(){
     Channels result;
     for(auto& ch:channels)result.set(ch.id);
     // Capture, external probes and connections to optional local services are opt-in.
-    for(auto id:{Aprs,Latency,Spectrum,LocalAI,Ups,BatteryLife,TopApps})result.reset(id);
+    for(auto id:{Aprs,Latency,Spectrum,LocalAI,Ups,BatteryLife,TopApps,PowerCost,PlugPower})result.reset(id);
     return result;
 }
 bool inMode(Mode mode,Metric id){
@@ -247,7 +247,8 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             auto it=results.find(spec.id);
             if(it==results.end())continue;
             if(it->second.empty()){
-                notices[spec.id]=c.tr(L"No sensor");
+                notices[spec.id]=c.tr(spec.id==PlugPower && c.plugIp.empty()?L"Set plug IP":
+                    spec.id==PowerCost && !c.energyRate?L"Set rate":L"No sensor");
                 views.erase(spec.id);
                 continue;
             }

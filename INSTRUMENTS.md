@@ -1,13 +1,13 @@
 # Instrument guide
 
-This guide covers Auto, ten category modes and 72 additional readings in Evangelion HUD. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, eleven category modes and 81 additional readings in Evangelion HUD. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
 ## Try a reading
 
 1. Right-click the tray icon and open **Settings → Readings**.
-2. Jump to one of the ten categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
+2. Jump to one of the eleven categories on the left or scroll through all the readings on the right. Turn on an instrument and select **Show** to bring it into the HUD for about 30 seconds. You can also use **Instruments** in the tray menu.
 3. Choose an [operating mode](#operating-modes) to start with a category. Turn on any additional readings you like. **Show** keeps you in your current mode.
 4. Use **Location** to change the city shared by the location-based displays. The HUD uses your PC’s local time in 24-hour format. Enable **General → Use UTC (Zulu)** to switch to UTC. A **Z** suffix marks UTC. Times marked **PT** are Pacific time.
 5. A highlighted marker and its side readings change together. Empty feeds stay out of automatic rotation. A manual view can display **Updating**, **No reports**, **No sensor** or a pass availability message. After starting the app, give the feeds time to load.
@@ -25,15 +25,16 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | Mode | Readings |
 | --- | --- |
 | [System](READINGS.md#system) | PC activity, drives, audio, music, battery, meter and history graph |
-| [Hardware](READINGS.md#hardware) | Sensors, power, drive health, latency, connectivity and local services |
-| [Network](READINGS.md#network) | Download, upload, adapter and public IP |
+| [Hardware](READINGS.md#hardware) | Temperatures, fans, drive health, latency, connectivity and local services |
+| [Network](READINGS.md#network) | Download, upload, adapter, public IP and Internet outages |
 | [Traffic](READINGS.md#traffic) | Aircraft and ships with their maps |
 | [Radio](READINGS.md#radio) | Radio stations, propagation, airports, cell towers and amateur passes |
 | [Space](READINGS.md#space) | Launches, satellites, crewed stations, star chart, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
 | [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
-| [Global](READINGS.md#global) | Counts, infrastructure, outages, energy and reservoirs |
+| [Global](READINGS.md#global) | Counts, subsea cables and reservoirs |
 | [Local](READINGS.md#local) | Rail, roads, peaks, lookouts, snowpack, pressure, stations and airport weather |
 | [Time and place](READINGS.md#time-and-place) | Time bar, clocks, coordinates, magnetic north and event history |
+| [Energy](READINGS.md#energy) | PC and plug watts, energy, cost, battery health, UPS, California grid, nearby plants and local solar potential |
 
 In any mode, enable Date, Uptime or Local clock to add the time bar. The enabled fields share its width. Turn off all three to remove it. Older Orbital and Astronomy selections open as Space, Marine and Aviation as Traffic, Weather as Environment, Regional as Local and Power as Hardware.
 
@@ -107,14 +108,46 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 | Weather alerts | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) active alerts at the selected point. Severe and extreme reports receive priority. | 10 min |
 | Radiation | [German BfS](https://odlinfo.bfs.de/) monitoring stations reporting ambient gamma dose rates in µSv/h. Other networks can supply CSV. | Hourly |
 
+### Network
+
+| Reading | Data and coverage | Refresh |
+| --- | --- | --- |
+| Internet outages | [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) country-level disruption signals overlapping the last day. Markers use country centers. A signal may affect only part of a country. | 30 min |
+
+### Energy
+
+![Energy settings including rate, Shelly IP and independent switches](docs/energy-settings.png)
+
+Choose **Settings → Readings → Energy**. The buttons on the left jump to a section. The operating mode at the top changes the active switches. Use **Show** to bring a reading into view.
+
+| Reading | Data and coverage | Refresh |
+| --- | --- | --- |
+| PC power | Watts from the available CPU package and first GPU. The source label changes to **CPU ONLY**, **GPU ONLY**, **CPU + GPU** or **WALL**. Components omit other power draws and conversion losses. | 2 s |
+| Energy consumption | Samples integrated over time and grouped by source. The main number covers today. The side panel shows session, day and month. Values switch from Wh to kWh at 1,000 Wh. | 2 s |
+| Electricity cost | Enter your flat price in **Rate (USD/kWh)** and press **Apply**. The current rate applies to each displayed energy total. This estimate excludes fixed fees, taxes and time-of-use pricing. Clear the field to disable it. | 2 s |
+| Smart plug | A [Shelly Gen2+ metering switch](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/) with local HTTP access. Enter its private IPv4 address and press **Apply**. Channel 0 must expose `apower`. | 15 s, 60 s after failure |
+| Grid load, Renewables | [California ISO](https://www.caiso.com/todays-outlook) demand and generation, with solar, wind and nuclear detail. The renewable fraction uses solar, wind, geothermal, biomass, biogas and small hydro divided by reported generation excluding imports and batteries. Always labeled CAISO. | 15 min |
+| Generation mix | CAISO solar, wind, nuclear, gas, combined hydro and other generation. Both percentage views count positive generation and exclude batteries and imports. | 15 min |
+| Grid capacity | CAISO demand divided by demand plus unloaded capacity available within four hours. | 15 min |
+| Grid forecast | Remaining CAISO day-ahead forecast from the latest demand interval to midnight, with peak MW and time in Pacific time. | 15 min |
+| Power plants | [WRI’s 2021 inventory](third_party/energy/README.md) of plants rated at least 10 MW. Shows up to ten within 250 miles. Capacity is historical nameplate capacity. | Offline |
+| Solar potential | [Open-Meteo](https://open-meteo.com/en/docs) hourly horizontal irradiance for your location. Estimates the current hour and next 23 hours for a flat 1 kWp array with 20% losses, capped at 1 kW. Panel orientation, local shade and actual equipment will change production. | Hourly |
+
+- **CPU power** looks for measured package watts from [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) or [Open Hardware Monitor](https://openhardwaremonitor.org/) WMI sensors. GPU power can also use these providers. The HUD installs no driver. Unsupported power readings stay hidden.
+- **GPU power** checks NVIDIA NVML first. The individual CPU and GPU switches control their own cards. The combined readings can still sample the sensors when the individual cards are hidden.
+- **Battery health** compares full charge with design capacity hourly.
+- **UPS telemetry** checks the Windows UPS provider and the first local [Network UPS Tools](https://networkupstools.org/) device on 127.0.0.1 port 3493 once per minute. Load, input voltage, battery charge and runtime depend on device support.
+
+With **Smart plug** enabled and an address set, the HUD uses the outlet alone. Connect only the PC to measure its wall power. A failed poll pauses the outlet totals. Changing the address resets them. The HUD sends only a read-only HTTP GET to `/rpc/Switch.GetStatus?id=0` on the specified private LAN address. It never scans the network, sends credentials, follows redirects or changes the switch. Leave the address empty to avoid any plug requests.
+
+The HUD integrates successive valid power samples while energy readings run. Gaps longer than eight seconds and changes of source break the interval. **Today** and **Month** follow the PC’s local calendar even with UTC display enabled. The HUD saves aggregate Wh and the plug address in `%LOCALAPPDATA%\EvangelionHUD.energy.json` about once a minute and on clean exit. Session totals reset at startup.
+
 ### Global and local
 
 | Reading | Data and coverage | Refresh |
 | --- | --- | --- |
 | Quake count, World flights, Above horizon | USGS 24-hour histogram, [adsb.lol](https://www.adsb.lol/live) tracked aircraft and ground count, and CelesTrak satellites above the local horizon. Aircraft totals depend on receiver coverage and the provider’s public statistics page. | 5, 15 and 30 min |
-| Internet outages | [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) country-level disruption signals overlapping the last day. Markers use country centers. A signal may affect only part of a country. | 30 min |
 | Subsea cables | [TeleGeography Submarine Cable Map](https://www.submarinecablemap.com/) simplified route geometry for personal review. Distances use sampled route points. Cable data stays in memory. Check provider terms before distribution. | Daily |
-| Grid load, Renewables | [California ISO](https://www.caiso.com/todays-outlook) demand and generation, with solar, wind and nuclear detail. The renewable fraction uses solar, wind, geothermal, biomass, biogas and small hydro divided by reported generation excluding imports and batteries. Always labeled CAISO. | 15 min |
 | Reservoirs | [California DWR / CDEC](https://cdec.water.ca.gov/) storage in thousands of acre-feet and percentage of capacity. | 6 h |
 | Passenger trains | [Amtraker](https://amtraker.com/) active US passenger services with route, speed, heading and destination. | 5 min |
 | Highway traffic | [California Highway Patrol](https://media.chp.ca.gov/) reported highway incidents, construction and traffic notices. This feed does not measure travel speeds on every road. | 10 min |
@@ -128,17 +161,17 @@ The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead g
 
 ### Hardware
 
-- **GPU memory and power** use NVIDIA NVML where present, with Windows DXGI and PDH for dedicated memory on other supported adapters. NVML reports the first adapter. Windows may aggregate adapters.
-- **CPU power** looks for measured package watts from [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) or [Open Hardware Monitor](https://openhardwaremonitor.org/) WMI sensors. GPU power can also use these providers. The HUD installs no driver. Unsupported power readings stay hidden.
-- **Disk activity** shows combined physical read and write rates. **Drive health** uses Windows Storage health and drive wear counters where exposed. Only a reported wear value produces a remaining-life estimate. **Battery health** compares full charge and design capacity. Disk and battery health refresh hourly.
+- **GPU memory** use NVIDIA NVML where present, with Windows DXGI and PDH for dedicated memory on other supported adapters. NVML reports the first adapter. Windows may aggregate adapters.
+
+- **Disk activity** shows combined physical read and write rates. **Drive health** uses Windows Storage health and drive wear counters where exposed. Only a reported wear value produces a remaining-life estimate. Drive health refreshes hourly.
 - **Connectivity** tracks Windows internet status and the duration of observed interruptions. **Network latency** sends one ICMP echo to 1.1.1.1 every 15 seconds and tracks loss and jitter. A blocked probe can time out while internet access still works.
 - **Top processes** ranks accessible executable names by CPU and working set every five seconds. **Audio spectrum** samples a short window of the default playback device while shown and computes a 2,048-point FFT. It never uses the microphone or writes audio to disk.
 - **Local inference** checks only loopback every 10 seconds. It reads [Ollama](https://docs.ollama.com/api/ps) loaded model and VRAM on port 11434, [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) queue count on 8188 and [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) token rate on 8080 when metrics are enabled. A loaded model can be idle. No prompts are requested. Other tools can export a CSV.
-- **UPS telemetry** checks the Windows UPS provider and the first local [Network UPS Tools](https://networkupstools.org/) device on 127.0.0.1 port 3493 once per minute. Load, input voltage, battery charge and runtime depend on device support.
+
 
 ## Privacy and optional inputs
 
-Latency probes, process names, audio spectrum, local inference, APRS, UPS and battery health start off. You can enable them individually, by choosing their category mode, by returning to **Auto** or with **Turn all on**. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
+Latency probes, process names, audio spectrum, local inference, APRS, UPS, battery health, cost and smart plug start off. You can enable them individually, by choosing their category mode, by returning to **Auto** or with **Turn all on**. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
 
 Create a folder named `HUD-sources` beside the EXE to supply your own data. Files are UTF-8 CSV with headers, comma separators and a 4 MiB limit per file. Use decimal degrees and UTC ISO timestamps such as `2026-12-16T15:14:00Z`. Use current timestamps for live inputs. The HUD rejects stale rows and rows too far in the future. Replace the file atomically if another program writes it. Only the first four optional fields are displayed.
 

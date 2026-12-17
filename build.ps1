@@ -15,16 +15,16 @@ try {
                '-Isrc','-isystem','third_party','-finput-charset=UTF-8','-fexec-charset=UTF-8')
     $libs = @('-static','-lgdiplus','-liphlpapi','-lwinhttp','-lpdh','-lcomctl32','-lcomdlg32',
               '-lshcore','-ldwmapi','-lgdi32','-lshell32','-lole32','-luuid','-lws2_32','-lruntimeobject','-loleaut32','-lwbemuuid','-lcabinet','-lwinmm','-lsetupapi','-lpowrprof','-lshlwapi','-lxmllite','-ldxgi')
-    $common = @('build/instruments.o','build/ephemeris.o','build/feeds.o','build/dsn.o','build/juno.o','build/receivers.o','build/stations.o','build/telemetry.o','build/astronomy.o','build/layout.o','build/metrics.o','build/cooling.o','build/media.o','build/render.o','build/map.o','build/data.o','build/launch.o','build/aircraft.o','build/marine.o','build/satellites.o','build/language.o','build/startup.o','build/system.o')
+    $common = @('build/instruments.o','build/energy.o','build/ephemeris.o','build/feeds.o','build/dsn.o','build/juno.o','build/receivers.o','build/stations.o','build/telemetry.o','build/astronomy.o','build/layout.o','build/metrics.o','build/cooling.o','build/media.o','build/render.o','build/map.o','build/data.o','build/launch.o','build/aircraft.o','build/marine.o','build/satellites.o','build/language.o','build/startup.o','build/system.o')
     & windres -I . src/hud.rc -O coff -o build/resources.o
     if ($LASTEXITCODE) { throw 'Windows resources failed to compile.' }
     & gcc -std=c11 -Os -c third_party/astronomy/astronomy.c -o build/astronomy.o
     if ($LASTEXITCODE) { throw 'Astronomy Engine compilation failed.' }
-    foreach ($file in 'instruments','ephemeris','feeds','dsn','juno','receivers','stations','telemetry','layout','metrics','cooling','media','render','map','data','launch','aircraft','marine','satellites','language','startup','system','settings','desktop','main') {
+    foreach ($file in 'instruments','energy','ephemeris','feeds','dsn','juno','receivers','stations','telemetry','layout','metrics','cooling','media','render','map','data','launch','aircraft','marine','satellites','language','startup','system','settings','desktop','main') {
         Write-Host "Compiling $file.cpp"
         $options = $flags
         # GCC 12 warns on the inactive union in picojson's null value.
-        if ($file -in 'data','feeds','telemetry') { $options += '-Wno-maybe-uninitialized' }
+        if ($file -in 'data','feeds','telemetry','energy') { $options += '-Wno-maybe-uninitialized' }
         & g++ @options -c "src/$file.cpp" -o "build/$file.o"
         if ($LASTEXITCODE) { throw "Compilation failed for $file." }
     }

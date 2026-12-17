@@ -284,18 +284,20 @@ void spectrum(Instrument& v){
         v.headline=hud::format(L"%.0f",hz);v.unit=L"Hz";v.add(L"PEAK",hud::format(L"%.1f",20*log10(peak)),L"dBFS");
     }else v.headline=L"IDLE";
 }
-string localRequest(int port,const wchar_t* path){
-    // Literal IPv4 loopback, no proxy, no redirects, no credentials, no prompts.
+string localRequest(int port,const wchar_t* path,const wchar_t* host=L"127.0.0.1"){
+    // Only loopback or the user's validated private IPv4. No proxy, redirects or authentication.
     struct Http {HINTERNET h;~Http(){if(h)WinHttpCloseHandle(h);}};
     Http session{WinHttpOpen(L"EvangelionHUD",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0)};
     if(!session.h)return {};
     WinHttpSetTimeouts(session.h,250,350,350,500);
-    Http conn{WinHttpConnect(session.h,L"127.0.0.1",INTERNET_PORT(port),0)};
+    Http conn{WinHttpConnect(session.h,host,INTERNET_PORT(port),0)};
     if(!conn.h)return {};
     Http req{WinHttpOpenRequest(conn.h,L"GET",path,nullptr,nullptr,nullptr,0)};
     DWORD off=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
     if(!req.h || !WinHttpSetOption(req.h,WINHTTP_OPTION_DISABLE_FEATURE,&off,sizeof(off)) ||
        !WinHttpSendRequest(req.h,nullptr,0,nullptr,0,0,0)||!WinHttpReceiveResponse(req.h,nullptr))return {};
+    DWORD status=0,size=sizeof(status);
+    if(!WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr) || status!=200)return {};
     string result;char buffer[4096];DWORD n=0;
     while(WinHttpReadData(req.h,buffer,sizeof(buffer),&n)&&n){
         if(result.size()+n>131072)return {};
@@ -378,6 +380,10 @@ struct LocalReader::Impl {
     Link link;
     std::array<Tick,EndMetric> due{};
     std::map<Metric,vector<double>> history;
+    EnergyMeter meter;
+    Tick nextPlug=0;
+    wstring plugIp;
+    double wall=NAN,board=NAN;
     Tick nextPower=0;
     double cpu=NAN,gpu=NAN;
     vector<double> append(Metric id,double n){
@@ -412,8 +418,9 @@ struct LocalReader::Impl {
         if((c.on(CpuWatts)||(c.on(GpuWatts)&&!nvPower)) && utc>=nextPower){
             cpu=gpu=NAN;powers(cpu,gpu);nextPower=utc+(cpu>=0||gpu>=0?6:90);
         }
+        board=nvPower?mw*.001:gpu;
         for(auto id:{CpuWatts,GpuWatts})if(c.on(id)){
-            auto& v=out[id];auto watts=id==CpuWatts?cpu:nvPower?mw*.001:gpu;
+            auto& v=out[id];auto watts=id==CpuWatts?cpu:board;
             if(!(watts>=0))continue;
             v.kind=Instrument::Chart;v.headline=format(L"%.1f",watts);v.unit=L"W";
             v.trace=append(id,watts);v.caption=id==CpuWatts?L"PACKAGE":nvPower?L"NVML":L"WMI";
@@ -431,12 +438,44 @@ Series LocalReader::read(const Config& c,Tick utc,Metric selected){
         if(utc<a.due[id])return false;
         a.due[id]=utc+channel(id).seconds;return true;
     };
+    bool power=c.on(PcPower)||c.on(EnergyUse)||c.on(PowerCost)||c.on(PlugPower);
+    bool plug=c.on(PlugPower) && validPlug(c.plugIp);
+    Config sensors=c;
+    if(power && !plug && (c.on(PcPower)||c.on(EnergyUse)||(c.on(PowerCost)&&c.energyRate))){
+        sensors.enabled.set(CpuWatts);sensors.enabled.set(GpuWatts);
+    }
     auto file=[&](Metric id,const wchar_t* name){
-        auto rows=parseTelemetry(telemetryPath()+name,id,c,utc);
-        for(auto& row:rows)if(c.on(row.first))out[row.first]=std::move(row.second);
+        auto rows=parseTelemetry(telemetryPath()+name,id,sensors,utc);
+        for(auto& row:rows)if(sensors.on(row.first))out[row.first]=std::move(row.second);
     };
-    if((c.on(Connectivity)||c.on(CpuWatts)||c.on(GpuWatts)||c.on(DiskIO)||c.on(Vram)) && utc>=a.due[Vram]){
-        a.due[Vram]=utc+2;a.sample(out,c,utc);file(Vram,L"power.csv");
+    if((power||c.on(Connectivity)||c.on(CpuWatts)||c.on(GpuWatts)||c.on(DiskIO)||c.on(Vram)) && utc>=a.due[Vram]){
+        a.due[Vram]=utc+2;a.sample(out,sensors,utc);
+        if(sensors.on(CpuWatts)||sensors.on(GpuWatts)||c.on(Vram))file(Vram,L"power.csv");
+        if(!plug || a.plugIp!=c.plugIp){
+            a.plugIp=c.plugIp;a.wall=NAN;a.nextPlug=0;
+        }
+        if(plug && (utc>=a.nextPlug || a.nextPlug>utc+60)){
+            a.wall=shellyWatts(localRequest(80,L"/rpc/Switch.GetStatus?id=0",c.plugIp.c_str()));
+            a.nextPlug=utc+(std::isfinite(a.wall)?channel(PlugPower).seconds:60);
+        }
+        if(power){
+            if(a.meter.path.empty()){
+                auto path=settingsPath(true);
+                if(!path.empty())a.meter.load(path.substr(0,path.size()-5)+L".energy.json");
+            }
+            auto watts=[&](Metric id,double native){
+                if(!sensors.on(id))return double(NAN);
+                for(auto& field:out[id].fields)if(field.title==L"watts"){
+                    wchar_t* end=nullptr;
+                    auto n=wcstod(field.value.c_str(),&end);
+                    if(end!=field.value.c_str() && !*end)return n;
+                }
+                return native;
+            };
+            a.meter.update(out,c,utc,watts(CpuWatts,a.cpu),watts(GpuWatts,a.board),a.wall);
+        }
+        if(!c.on(CpuWatts))out.erase(CpuWatts);
+        if(!c.on(GpuWatts))out.erase(GpuWatts);
     }
     if(due(Health)){health(out[Health]);file(Health,L"health.csv");}
     if(due(BatteryLife))battery(out[BatteryLife]);

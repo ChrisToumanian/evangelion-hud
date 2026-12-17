@@ -22,17 +22,14 @@
 | PC temperatures | CPU, GPU and drive temperatures where sensors are available. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Windows GPU performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) · [Windows drive temperatures](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ns-ntddstor-_storage_temperature_info) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) |
 | Fan speeds | Fan RPM or GPU fan setting when the driver only reports a percentage. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Windows GPU performance data](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) |
 | GPU memory | Dedicated video memory in use and total capacity. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1) · [Windows performance counters](https://learn.microsoft.com/en-us/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data) |
-| GPU power | Current and recent peak graphics card power in watts. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) · [Optional `power.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
-| CPU power | CPU package power and recent peak in watts. | [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) · [Optional `power.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
 | Disk activity | Combined read and write speeds across physical disks. | [Windows performance counters](https://learn.microsoft.com/en-us/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data) |
 | Drive health | Disk status, model, capacity and estimated life remaining when wear data is available. | [Windows Storage](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-physicaldisk) · [Drive wear](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagereliabilitycounter) · [Optional `health.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
 | Network latency | Round-trip time, jitter and packet loss for a ping to 1.1.1.1. | [Windows ICMP](https://learn.microsoft.com/en-us/windows/win32/api/icmpapi/nf-icmpapi-icmpsendecho) · [Cloudflare 1.1.1.1](https://one.one.one.one/) |
 | Connectivity | Internet connection status and the duration of observed outages. | [Windows Network List Manager](https://learn.microsoft.com/en-us/windows/win32/api/netlistmgr/nn-netlistmgr-inetworklistmanager) |
 | Top processes | Applications ranked by CPU use and resident memory. | [Windows process snapshot](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot) · [Windows process statistics](src/telemetry.cpp) |
 | Audio spectrum | Frequency levels calculated from the default playback device. | [Windows audio loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audclnt-streamflags-xxx-constants) |
-| Battery health | Full-charge capacity compared with the battery’s original design capacity. | [Windows battery data](src/telemetry.cpp) |
 | Local inference | Loaded models, video memory, job queue or token rate from local AI services. | [Ollama](https://docs.ollama.com/api/ps) · [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) · [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) · [Optional `ai.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
-| UPS telemetry | Backup power status, load, input voltage and remaining runtime where available. | [Windows UPS](https://learn.microsoft.com/en-us/previous-versions/aa394503%28v%3Dvs.85%29) · [Network UPS Tools](https://networkupstools.org/) · [Optional `ups.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+
 
 ## Network
 
@@ -42,6 +39,7 @@
 | Upload | Outgoing data rate across active physical network adapters. | [Windows interface counters](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getiftable2) |
 | Network adapter | Active outbound adapter, link speed and local IP address. | [Windows IP Helper](https://learn.microsoft.com/en-us/windows/win32/iphlp/ip-helper-start-page) |
 | Public IP | Optional external IP address shown on the network adapter strip. | [ipify](https://www.ipify.org/) |
+| Internet outages | Country-level internet disruption signals over the past day, plotted at country centers. | [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) · [Google DSPL](https://raw.githubusercontent.com/google/dspl/master/samples/google/canonical/countries.csv) · [Natural Earth](https://www.naturalearthdata.com/) |
 
 ## Traffic
 
@@ -113,10 +111,7 @@
 | Quake count | Worldwide earthquake count and hourly distribution over the past 24 hours. | [USGS](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) |
 | World flights | Global count of tracked aircraft with airborne and ground totals where available. | [adsb.lol statistics](https://www.adsb.lol/live) · [Optional `aircraft.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
 | Above horizon | Estimated number of satellites above the local horizon, split into Starlink and others. | [CelesTrak](https://celestrak.org/) · [SGP4](https://github.com/aholinch/sgp4) |
-| Internet outages | Country-level internet disruption signals over the past day, plotted at country centers. | [Georgia Tech IODA](https://ioda.inetintel.cc.gatech.edu/) · [Google DSPL](https://raw.githubusercontent.com/google/dspl/master/samples/google/canonical/countries.csv) · [Natural Earth](https://www.naturalearthdata.com/) |
 | Subsea cables | Submarine cable routes and approximate distances to sampled points along each route. | [TeleGeography Submarine Cable Map](https://www.submarinecablemap.com/) |
-| Grid load | Electricity demand in the California ISO region, in megawatts, with generation details. | [California ISO](https://www.caiso.com/todays-outlook) · [CAISO demand](https://www.caiso.com/outlook/current/demand.csv) · [CAISO generation](https://www.caiso.com/outlook/current/fuelsource.csv) |
-| Renewables | Renewable share of California ISO generation, excluding imports and batteries. | [California ISO](https://www.caiso.com/todays-outlook) · [CAISO generation](https://www.caiso.com/outlook/current/fuelsource.csv) |
 | Reservoirs | Storage and percentage of capacity for nearby California reservoirs. | [California DWR / CDEC](https://cdec.water.ca.gov/) · [Reservoir dataset](https://services.arcgis.com/aa38u6OgfNoCkTJ6/ArcGIS/rest/services/CDEC_Reservoir_Levels_Daily_Updated_Points/FeatureServer/0) |
 
 ## Local
@@ -149,3 +144,23 @@
 | Antipode | Coordinates of the point directly opposite the selected location on Earth. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) · [HUD calculations](src/ephemeris.cpp) |
 | World clocks | Local times and dates for ten cities using Windows time-zone rules. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
 | Event history | The most recent 36 events from the current HUD session, in local time or UTC. | [HUD event log](src/instruments.cpp) · [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+
+## Energy
+
+| Reading | What it shows | Sources |
+| --- | --- | --- |
+| PC power | Live watts and a short trend. The source label identifies CPU, GPU, both components or a metered outlet. | [Component sensors](src/telemetry.cpp) · [Shelly](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/) |
+| Energy consumption | Sampled energy for this session, local day and month, in Wh or kWh. Each source has its own totals. | [Power integration](src/energy.cpp) |
+| Electricity cost | Estimated session, day and month costs in USD at the rate you enter. | [Sampled energy and local rate](INSTRUMENTS.md#energy) |
+| Smart plug | Outlet watts from a configured Shelly Gen2+ metering switch, channel 0, on your LAN. | [Shelly Switch.GetStatus](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/) |
+| CPU power | CPU package power and recent peak in watts. | [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) · [Optional `power.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| GPU power | Current and recent peak graphics card power in watts. | [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/) · [Optional `power.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| UPS telemetry | Backup power status, load, input voltage and remaining runtime where available. | [Windows UPS](https://learn.microsoft.com/en-us/previous-versions/aa394503%28v%3Dvs.85%29) · [Network UPS Tools](https://networkupstools.org/) · [Optional `ups.csv`](INSTRUMENTS.md#privacy-and-optional-inputs) |
+| Battery health | Full-charge capacity compared with the battery’s original design capacity. | [Windows battery data](src/telemetry.cpp) |
+| Grid load | Electricity demand in the California ISO region, in megawatts, with generation details. | [California ISO](https://www.caiso.com/todays-outlook) · [CAISO demand](https://www.caiso.com/outlook/current/demand.csv) · [CAISO generation](https://www.caiso.com/outlook/current/fuelsource.csv) |
+| Renewables | Renewable share of California ISO generation, excluding imports and batteries. | [California ISO](https://www.caiso.com/todays-outlook) · [CAISO generation](https://www.caiso.com/outlook/current/fuelsource.csv) |
+| Generation mix | Shares of California ISO generation from solar, wind, nuclear, gas, hydro and other sources. | [California ISO](https://www.caiso.com/todays-outlook) |
+| Grid capacity | Demand relative to demand plus the available four-hour capacity in the California ISO region. | [California ISO](https://www.caiso.com/todays-outlook) |
+| Grid forecast | Remaining day-ahead demand curve and projected peak in MW with Pacific time. | [California ISO](https://www.caiso.com/todays-outlook) |
+| Power plants | Up to ten nearby plants rated 10 MW or more, with fuel and capacity, within 250 miles. | [WRI Global Power Plant Database, 2021](third_party/energy/README.md) |
+| Solar potential | Estimated 24-hour output of a flat 1 kWp reference array at your selected location. | [Open-Meteo shortwave radiation](https://open-meteo.com/en/docs) · [Model](src/feeds.cpp) |

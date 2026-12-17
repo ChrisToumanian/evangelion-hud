@@ -13,7 +13,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"EvangelionHUD.Settings";
@@ -344,16 +344,17 @@ void Settings::buildReadings(int top,int bottom){
         y+=px(36);
     };
     auto metrics=[&](Metric a,Metric b){pair(MetricStart+a,names[a],MetricStart+b,names[b]);};
+    auto instrument=[&](const Channel& spec){
+        make(readingList,MetricStart+spec.id,cfg->tr(spec.name),0,y,col,px(30));
+        int show=std::min(px(66),col/3);
+        auto status=CreateWindowExW(0,L"STATIC",spec.source,WS_CHILD|WS_VISIBLE|SS_NOPREFIX|SS_ENDELLIPSIS|SS_CENTERIMAGE,
+            col+gutter,y,col-show-gutter,px(30),readingList,HMENU(INT_PTR(ReportStart+spec.id)),GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(status,WM_SETFONT,WPARAM(ui),0);
+        make(readingList,InspectStart+spec.id,cfg->tr(L"Show"),width-show,y,show,px(30));
+        y+=px(36);
+    };
     auto instruments=[&](Group group){
-        for(auto& spec:channels)if(spec.group==group){
-            make(readingList,MetricStart+spec.id,cfg->tr(spec.name),0,y,col,px(30));
-            int show=std::min(px(66),col/3);
-            auto status=CreateWindowExW(0,L"STATIC",spec.source,WS_CHILD|WS_VISIBLE|SS_NOPREFIX|SS_ENDELLIPSIS|SS_CENTERIMAGE,
-                col+gutter,y,col-show-gutter,px(30),readingList,HMENU(INT_PTR(ReportStart+spec.id)),GetModuleHandleW(nullptr),nullptr);
-            SendMessageW(status,WM_SETFONT,WPARAM(ui),0);
-            make(readingList,InspectStart+spec.id,cfg->tr(L"Show"),width-show,y,show,px(30));
-            y+=px(36);
-        }
+        for(auto& spec:channels)if(spec.group==group)instrument(spec);
     };
     // Categories are bookmarks into a single list. Nothing is filtered out.
     section();
@@ -369,6 +370,7 @@ void Settings::buildReadings(int top,int bottom){
     section();
     metrics(Rx,Tx);
     pair(MetricStart+Adapter,names[Adapter],PublicIp,L"Public IP");
+    instruments(NetworkGroup);
     section();
     metrics(Aircraft,Marine);
     pair(AirMap,L"Flight map",MarineMap,L"Marine map");
@@ -401,6 +403,23 @@ void Settings::buildReadings(int top,int bottom){
     pair(MetricStart+Clock,cfg->useUtc?L"UTC clock":names[Clock],MetricStart+LocalDate,names[LocalDate]);
     pair(MetricStart+Uptime,names[Uptime],Decorative,L"Decorative Japanese text");
     instruments(TimeGroup);
+    section();
+    auto energyEdit=[&](int id,int left,int span,const wchar_t* label,const wstring& value){
+        auto text=CreateWindowExW(0,L"STATIC",cfg->tr(label),WS_CHILD|WS_VISIBLE|SS_NOPREFIX|SS_CENTERIMAGE,
+            left,y,span,px(21),readingList,nullptr,GetModuleHandleW(nullptr),nullptr);
+        auto edit=CreateWindowExW(0,L"EDIT",value.c_str(),WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,
+            left,y+px(23),span,px(28),readingList,HMENU(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
+        for(auto control:{text,edit})SendMessageW(control,WM_SETFONT,WPARAM(ui),0);
+        SendMessageW(edit,EM_SETLIMITTEXT,24,0);
+    };
+    int apply=px(86);
+    energyEdit(RateInput,0,col,L"Rate (USD/kWh)",cfg->energyRate?format(L"%.8g",cfg->energyRate):L"");
+    energyEdit(PlugInput,col+gutter,col-apply-gutter,L"Shelly IPv4",cfg->plugIp);
+    make(readingList,ApplyEnergy,cfg->tr(L"Apply"),width-apply,y+px(22),apply,px(30));
+    y+=px(62);
+    // Keep the summaries together with their rate and plug address controls.
+    for(auto id:{PcPower,EnergyUse,PowerCost,PlugPower})instrument(channel(id));
+    for(auto& spec:channels)if(spec.group==EnergyGroup && (spec.id<PcPower || spec.id>PlugPower))instrument(spec);
     SCROLLINFO range{};range.cbSize=sizeof(range);
     range.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;range.nPage=height;
     range.nMax=std::max(y,categoryOffsets.back()+height)-1;
@@ -640,6 +659,8 @@ void Settings::sync(){
         for(auto& spec:channels){
             wstring message=reports[spec.id].empty()?spec.source:reports[spec.id];
             if(!cfg->on(spec.id))message=cfg->tr(L"Off");
+            else if(spec.id==PowerCost && !cfg->energyRate)message=cfg->tr(L"Set rate");
+            else if(spec.id==PlugPower && cfg->plugIp.empty())message=cfg->tr(L"Set plug IP");
             auto show=GetDlgItem(readingList,InspectStart+spec.id);
             EnableWindow(show,cfg->on(spec.id));
             title(readingList,ReportStart+spec.id,message);
@@ -701,6 +722,22 @@ void Settings::action(int id,int code){
         SendMessageW(owner,changedMsg,0,0);
         PostMessageW(owner,previewMsg,metric,0);
         sync();InvalidateRect(window,nullptr,TRUE);return;
+    }
+    if(id==RateInput || id==PlugInput)return;
+    if(id==ApplyEnergy && code==BN_CLICKED){
+        auto rate=caption(GetDlgItem(readingList,RateInput)),ip=caption(GetDlgItem(readingList,PlugInput));
+        std::replace(rate.begin(),rate.end(),L',',L'.');
+        wchar_t* end=nullptr;double n=wcstod(rate.c_str(),&end);
+        bool invalid=!rate.empty() && (end==rate.c_str() || *end || !(n>0 && n<=1000));
+        if(invalid || (!ip.empty() && !validPlug(ip))){
+            MessageBoxW(window,cfg->tr(invalid?L"Enter a positive rate or leave blank.":L"Enter a private IPv4 address or leave blank."),
+                        cfg->tr(L"Energy"),MB_ICONWARNING);
+            SetFocus(GetDlgItem(readingList,invalid?RateInput:PlugInput));return;
+        }
+        if(n!=cfg->energyRate)cfg->enabled.set(PowerCost,n>0);
+        if(ip!=cfg->plugIp)cfg->enabled.set(PlugPower,!ip.empty());
+        cfg->energyRate=n;cfg->plugIp=ip;
+        sync();SendMessageW(owner,changedMsg,0,0);return;
     }
     if(id==City&&code==EN_CHANGE){
         lookup.query=caption(GetDlgItem(window,City));return;

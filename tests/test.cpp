@@ -61,11 +61,21 @@ static int testHiddenSettings(){
         }
         dialog.tab=1;dialog.build();
         CHECK(!FindWindowExW(dialog.window,nullptr,L"BUTTON",L"More"));
-        CHECK(dialog.readingList && dialog.categoryOffsets.size()==10);
+        CHECK(dialog.readingList && dialog.categoryOffsets.size()==ModeCount-1);
         auto reading=[&](const wchar_t* label){return FindWindowExW(dialog.readingList,nullptr,L"BUTTON",label);};
         auto mode=FindWindowExW(dialog.window,nullptr,L"COMBOBOX",nullptr);
         CHECK(mode && SendMessageW(mode,CB_GETCOUNT,0,0)==ModeCount);
         const auto saved=config;
+        SendMessageW(FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Energy"),BM_CLICK,0,0);
+        CHECK(dialog.readingScroll==dialog.categoryOffsets.back());
+        HWND rate=FindWindowExW(dialog.readingList,nullptr,L"EDIT",nullptr);
+        HWND plug=FindWindowExW(dialog.readingList,rate,L"EDIT",nullptr);
+        CHECK(rate && plug && reading(L"Apply"));
+        SetWindowTextW(rate,L"0,25");SetWindowTextW(plug,L"192.168.1.20");
+        SendMessageW(reading(L"Apply"),BM_CLICK,0,0);
+        CHECK(config.energyRate==.25 && config.plugIp==L"192.168.1.20" && config.on(PowerCost) && config.on(PlugPower));
+        SetWindowTextW(rate,L"");SetWindowTextW(plug,L"");SendMessageW(reading(L"Apply"),BM_CLICK,0,0);
+        CHECK(!config.energyRate && config.plugIp.empty() && !config.on(PowerCost) && !config.on(PlugPower));
         for(int i=0;i<ModeCount;++i){
             CHECK(SendMessageW(mode,CB_SETCURSEL,i,0)==i);
             dialog.action(GetDlgCtrlID(mode),CBN_SELCHANGE);
@@ -1574,6 +1584,22 @@ int main(int argc,char** argv){
             CHECK(loadConfig(path,before) && before.mode==legacy[i] && !before.on(Zulu) && !before.useUtc);
         }
         Config selection,restored;
+        {
+            auto f=_wfopen(path.c_str(),L"wb");CHECK(f);
+            fprintf(f,R"({"operationMode":13,"readingCount":%d,"readings":0,"explicitReadings":true,)",Count);
+            fprintf(f,R"("graph":false,"meter":false,"launches":false,"nowPlaying":false,"instruments":{)");
+            bool comma=false;
+            for(auto& ch:channels)if(ch.id<PcPower){
+                bool on=ch.group==GlobalGroup || ch.id==PowerGrid || ch.id==Renewables || ch.id==Outages;
+                fprintf(f,"%s\"%ls\":%s",comma?",":"",ch.name,on?"true":"false");comma=true;
+            }
+            fprintf(f,"}}");fclose(f);
+            CHECK(loadConfig(path,restored) && restored.mode==GlobalMode);
+            CHECK(!restored.on(Outages) && !restored.on(PowerGrid) && !restored.on(Renewables) && restored.on(Cables));
+        }
+        selection.selectMode(EnergyMode);selection.energyRate=.312;selection.plugIp=L"192.168.0.123";
+        CHECK(saveConfig(path,selection) && loadConfig(path,restored));
+        CHECK(restored.mode==EnergyMode && restored.plugIp==selection.plugIp && restored.energyRate==.312);
         selection.setAllReadings(false);
         for(int i=0;i<ModeCount;++i){
             selection.mode=Mode(i);
@@ -1816,7 +1842,7 @@ int main(int argc,char** argv){
     CHECK(m.layout.focus==Count && m.layout.graph==Count && m.layout.meter==Count && m.layout.side.empty());
     c=Config{};
     CHECK(testInstruments()==0);
-    std::cout<<"All ten reading categories, Auto, DSN, Juno, local/UTC clocks, ephemerides, feeds and event history passed."<<std::endl;
+    std::cout<<"All eleven reading categories, Energy, Auto, DSN, Juno, local/UTC clocks, ephemerides, feeds and event history passed."<<std::endl;
     CHECK(testMaps()==0);
     std::cout<<"Map tiles, coastlines, city projection, date line, satellite scale and cache footprint passed."<<std::endl;
     CHECK(testNetwork()==0);

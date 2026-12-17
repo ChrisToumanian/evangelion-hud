@@ -66,6 +66,22 @@ Instrument aprsPositions(string_view packets,const Config& c,Tick utc);
 Instrument readAprs(const Config& c,Tick utc);
 void readUps(Instrument& v);
 void sound(int kind);
+struct EnergyMeter {
+    struct Totals {double session=0,day=0,month=0;};
+    std::array<Totals,5> wh{};
+    unsigned date=0,source=0;
+    Tick previous=0,lastWrite=0;
+    double watts=0;
+    vector<double> history;
+    wstring path,plug;
+    bool dirty=false;
+    void load(const wstring& file);
+    void save();
+    ~EnergyMeter(){save();}
+    void update(Series& out,const Config& c,Tick utc,double cpu,double gpu,double wall);
+};
+double shellyWatts(const string& json);
+Instrument powerPlants(const Place& place);
 struct LocalReader {
     struct Impl;
     std::unique_ptr<Impl> impl;

@@ -230,6 +230,29 @@ bool captureWideRow(){
     if(l.grid.stacks.before[0][0]==l.grid.stacks.before[1][0])l.moveStrip();
     return captureHud(m,c,L"docs/row-mixed.png");
 }
+bool captureEnergy(){
+    Config c;c.selectMode(EnergyMode);c.place={L"Los Angeles",34.052,-118.243};
+    auto utc=parseLaunchTime(L"2026-12-16T20:10:00Z");
+    auto cards=getViews(PowerGrid,c,utc,[](const wchar_t*,const wstring& path)->string{
+        if(path.find(L"fuelsource.csv")!=wstring::npos)
+            return "12:10,10120,2785,714,251,163,317,0,2248,4873,1784,320,3215,0\n";
+        return {};
+    });
+    EnergyMeter meter;
+    int gpu[]{25,28,32,29,32,47,68,82,71,45,40,37,43,39,34,30,
+              32,34,35,44,60,92,99,117,109,89,73,58,54,62,67,71};
+    for(unsigned i=0;i<std::size(gpu);++i)
+        meter.update(cards,c,utc-64+2*i,19.6+gpu[i]*.32,gpu[i]+.3,NAN);
+    for(auto id:{PcPower,GenerationMix}){
+        Model single;single.viewUtc=utc;
+        single.layout.grid=Grid{400,1,1};single.layout.focus=id;
+        single.instruments.emplace(id,cards.at(id));
+        single.instruments.at(id).stamp=utc;single.sample.extraViews={id};
+        single.arrange(c);
+        if(!captureHud(single,c,id==PcPower?L"docs/energy.png":L"docs/generation.png"))return false;
+    }
+    return true;
+}
 bool captureTracking(){
     Config c;c.selectMode(SpaceMode);c.columns=2;
     c.place={L"Tokyo",35.6895,139.6917};
@@ -336,6 +359,8 @@ int render(){
     s.scrollReadings(s.categoryOffsets.at(5));
     ok&=capture(s,L"docs/instrument-settings.png");
     auto original=config;
+    config.selectMode(EnergyMode);s.build();s.scrollReadings(s.categoryOffsets.back());
+    ok&=capture(s,L"docs/energy-settings.png");
     config.selectMode(TrafficMode);s.build();s.scrollReadings(s.categoryOffsets.at(3));
     ok&=capture(s,L"docs/traffic-mode.png");
     config=original;
@@ -361,6 +386,7 @@ int render(){
     ok&=captureMarine();
     ok&=captureCompactSky();
     ok&=captureTracking();
+    ok&=captureEnergy();
     ok&=captureWideRow();
     ok&=captureEnvironment();
     config.hideStarlink=false;

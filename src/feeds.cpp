@@ -603,27 +603,62 @@ void grid(Series& out,Load get){
     auto& load=out[PowerGrid];auto& green=out[Renewables];
     load.kind=green.kind=Instrument::Chart;
     string line;
+    Instrument forecast;forecast.kind=Instrument::Chart;
+    wstring peakTime;double peak=0;
     while(std::getline(demand,line)){
         auto a=columns(line);
-        if(a.size()<4 || !(decimal(a[3])>0))continue;
+        if(a.size()<4)continue;
+        bool current=decimal(a[3])>0;
+        if(current){forecast.trace.clear();peak=0;}
+        auto expected=decimal(a[1]);
+        if(expected>0){
+            forecast.trace.push_back(expected);
+            if(expected>peak){peak=expected;peakTime=fromBytes(a[0]);}
+        }
+        if(!current)continue;
         load.trace.push_back(decimal(a[3]));load.headline=fromBytes(a[3]);load.unit=L"MW";
         load.caption=L"CAISO / "+fromBytes(a[0])+L" PT";load.legend=L"LOAD";
     }
+    if(!load.trace.empty() && forecast.trace.size()>=2){
+        forecast.headline=digits(peak);forecast.unit=L"MW";
+        forecast.caption=L"CAISO / PEAK";forecast.legend=peakTime+L" PT";
+        forecast.add(L"LOAD",load.headline,L"MW");
+        forecast.add(L"FORECAST",digits(forecast.trace.front()),L"MW");
+        forecast.add(L"PEAK",forecast.headline,L"MW");forecast.add(L"TIME",peakTime,L"PT");
+        out[GridForecast]=std::move(forecast);
+    }
+    auto stats=json(get(L"www.caiso.com",L"/outlook/current/stats.txt"));
+    auto demandNow=num(stats,"CurrentSystemDemand"),capacity=num(stats,"CurrentSystemDemandPlusUnloaded4h");
+    if(demandNow>0 && capacity>=demandNow){
+        auto& v=out[GridCapacity];v.headline=digits(100*demandNow/capacity,1);v.unit=L"%";
+        v.caption=L"CAISO / 4H";v.legend=L"LOAD";
+        v.add(L"LOAD",digits(demandNow),L"MW");v.add(L"CAPACITY",digits(capacity),L"MW");
+        v.add(L"AVAILABLE",digits(capacity-demandNow),L"MW");
+    }
     while(std::getline(fuel,line)){
         auto a=columns(line);if(a.size()<14)continue;
-        double clean=0,total=0;
+        double clean=0,total=0,values[14]{};
         for(int i=1;i<14;i++){
+            if(i==11 || i==12)continue; // storage and imports aren't local generation
             double n=decimal(a[i]);
-            if(i==11 || i==12)continue;
-            if(i<=6)clean+=n;
-            total+=n;
+            if(!std::isfinite(n)){total=0;break;}
+            values[i]=std::max(0.,n);
+            if(i<=6)clean+=values[i];
+            total+=values[i];
         }
         if(!(total>0))continue;
+        auto& mix=out[GenerationMix];mix.kind=Instrument::Mix;
+        mix.trace={values[1],values[2],values[8],values[9],values[6]+values[10],
+                   values[3]+values[4]+values[5]+values[7]+values[13]};
+        mix.headline=digits(total);mix.unit=L"MW";mix.caption=L"CAISO / "+fromBytes(a[0])+L" PT";
+        mix.legend=digits(total/1000,2)+L" GW";mix.fields.clear();
+        mix.add(L"GAS",digits(values[9]),L"MW");mix.add(L"HYDRO",digits(mix.trace[4]),L"MW");
+        mix.add(L"SOLAR",digits(values[1]),L"MW");mix.add(L"WIND",digits(values[2]),L"MW");
         green.trace.push_back(clean/total*100);green.headline=digits(green.trace.back(),1);green.unit=L"%";
         green.caption=L"CAISO / "+fromBytes(a[0])+L" PT";green.legend=L"GEN";
         green.fields.clear();load.fields.clear();
         for(auto v:{&green,&load}){
-            v->add(L"GENERATION",digits(total),L"MW");v->add(L"SOLAR",fromBytes(a[1]),L"MW");
+            v->add(L"GENERATION",digits(total),L"MW");v->add(L"SOLAR",digits(values[1]),L"MW");
             v->add(L"WIND",fromBytes(a[2]),L"MW");v->add(L"NUCLEAR",fromBytes(a[8]),L"MW");
         }
     }
@@ -656,7 +691,7 @@ void trafficReports(Series& out,Load get,const Place& p){
     }
 }
 void pressure(Series& out,Load get,const Place& p,Tick utc){
-    auto root=json(get(L"api.open-meteo.com",L"/v1/forecast?"+params(p)+L"&hourly=snow_depth,snowfall,pressure_msl&past_days=1&forecast_days=2&timeformat=unixtime"));
+    auto root=json(get(L"api.open-meteo.com",L"/v1/forecast?"+params(p)+L"&hourly=snow_depth,snowfall,pressure_msl,shortwave_radiation&past_days=1&forecast_days=3&timeformat=unixtime"));
     auto& h=at(root,"hourly");auto& time=arr(at(h,"time"));double total=0;
     for(size_t i=0;i<time.size();++i){
         auto t=epoch(val(time[i]));if(t>utc||!recent(t,utc,86399))continue;
@@ -670,6 +705,25 @@ void pressure(Series& out,Load get,const Place& p,Tick utc){
                 v.headline=digits(n*100,1);v.unit=L"cm";
             }else{v.headline=digits(n,1);v.unit=L"hPa";}
         }
+    }
+    // Each shortwave value is the mean over the preceding hour. Use 24 full
+    // forecast intervals starting at the current hour for a flat 1 kWp array.
+    Instrument solar;double wh=0,peak=0;
+    Tick first=utc-utc%3600+3600;
+    for(size_t i=0;i<time.size() && solar.trace.size()<24;++i){
+        auto t=epoch(val(time[i]));
+        if(t!=first+solar.trace.size()*3600)continue;
+        double radiation=val(nth(at(h,"shortwave_radiation"),i));
+        if(!(radiation>=0 && radiation<=1600))break;
+        double w=std::min(1000.,radiation*.8);
+        solar.trace.push_back(w);wh+=w;peak=std::max(peak,w);
+    }
+    if(solar.trace.size()==24){
+        solar.kind=Instrument::Chart;solar.headline=digits(wh/1000,2);solar.unit=L"kWh";
+        solar.caption=L"1 kWp / EST";solar.legend=L"24H";
+        solar.add(L"ARRAY",L"1.0",L"kWp");solar.add(L"PEAK",digits(peak),L"W");
+        solar.add(L"YIELD",solar.headline,L"kWh");solar.add(L"LOSSES",L"20",L"%");
+        out[SolarPotential]=std::move(solar);
     }
     if(out.count(Pressure)){
         auto& v=out.at(Pressure);v.add(L"Δ 24H",digits(v.trace.back()-v.trace.front(),1),L"hPa");
@@ -714,6 +768,7 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     case Outages:outages(out,get,utc);break;
     case Cables:cables(out,get,p);break;
     case PowerGrid:grid(out,get);break;
+    case Plants:out[Plants]=powerPlants(p);break;
     case Rail:trains(out,get,p,utc);break;
     case Road:trafficReports(out,get,p);break;
     case Snow:pressure(out,get,p,utc);break;

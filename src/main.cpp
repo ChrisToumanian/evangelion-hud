@@ -611,9 +611,10 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"Evangelion HUD   /   1.7.0\n";
+            wstring credits=L"Evangelion HUD   /   1.8.0\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
             credits+=L"  ·  CC BY 4.0\n";
+            credits+=L"Power plants · WRI et al. 2021 · reduced Global Power Plant Database · CC BY 4.0\n";
             credits+=config.tr(L"City data by GeoNames");
             credits+=L"  ·  geonames.org  ·  selected, ranked and tiled\n";
             credits+=L"CC BY 4.0  ·  creativecommons.org/licenses/by/4.0/\n";

@@ -78,6 +78,7 @@ static string recordedFeed(const wchar_t* host,const wstring& path){
     if(!wcscmp(host,L"tilecache.rainviewer.com"))return "corrupt";
     if(!wcscmp(host,L"api-v3.amtraker.com"))return R"({"5":[{"lat":34.05,"lon":-118.24,"trainNum":"5","routeName":"Western","trainState":"Active","updatedAt":"2026-12-16T07:10:00-08:00","velocity":18}]})";
     if(path.find(L"fuelsource.csv")!=wstring::npos)return "01:00,100,50,50,0,0,0,0,300,0,0,10,30,0\n02:00,,,,,,,,,,,,,\n";
+    if(path.find(L"stats.txt")!=wstring::npos)return R"({"CurrentSystemDemand":600,"CurrentSystemDemandPlusUnloaded4h":800})";
     if(path.find(L"demand.csv")!=wstring::npos)return "01:00,1,2,600,\n02:00,700,700,,\n";
     if(path.find(L"weather")!=wstring::npos)return "{}";
     return "not json";
@@ -99,15 +100,17 @@ static int testInstruments(){
     const vector<vector<Metric>> categories{
         {},
         {Cpu,Ram,Gpu,Disk,SystemInfo,Processes,Audio,Idle,Battery},
-        {Temperatures,Fans,Vram,GpuWatts,CpuWatts,DiskIO,Health,Latency,Connectivity,TopApps,Spectrum,BatteryLife,LocalAI,Ups},
-        {Rx,Tx,Adapter},
+        {Temperatures,Fans,Vram,DiskIO,Health,Latency,Connectivity,TopApps,Spectrum,LocalAI},
+        {Rx,Tx,Adapter,Outages},
         {Aircraft,Marine},
         {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
         {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart},
         {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},
-        {TotalQuakes,TotalPlanes,TotalSats,Outages,Cables,PowerGrid,Renewables,Water},
+        {TotalQuakes,TotalPlanes,TotalSats,Cables,Water},
         {Rail,Road,Peaks,Lookouts,Snow,Pressure,Stations,Metar},
-        {Clock,LocalDate,Uptime,Zulu,Julian,GpsWeek,Sidereal,Locator,Declination,Position,Antipode,WorldTime,EventLog}
+        {Clock,LocalDate,Uptime,Zulu,Julian,GpsWeek,Sidereal,Locator,Declination,Position,Antipode,WorldTime,EventLog},
+        {CpuWatts,GpuWatts,BatteryLife,Ups,PowerGrid,Renewables,PcPower,EnergyUse,PowerCost,PlugPower,
+            GenerationMix,GridCapacity,GridForecast,Plants,SolarPotential}
     };
     CHECK(categories.size()==ModeCount);
     Config all;all.setAllReadings(true);
@@ -281,6 +284,55 @@ $$EOE)";
     CHECK(getViews(TotalPlanes,c,time,recordedFeed).at(TotalPlanes).headline==L"12400");
     auto grid=getViews(PowerGrid,c,time,recordedFeed);
     CHECK(grid.at(PowerGrid).headline==L"600" && grid.at(Renewables).headline==L"40.0");
+    CHECK(grid.at(GridForecast).headline==L"700" && grid.at(GridForecast).trace.size()==2);
+    CHECK(grid.at(GridCapacity).headline==L"75.0" && grid.at(GenerationMix).trace[2]==300);
+    auto plants=getViews(Plants,c,time,recordedFeed).at(Plants);
+    CHECK(plants.points.size()==10 && plants.points.front().miles<plants.points.back().miles);
+    CHECK(plants.points.back().miles<=250 && plants.points.front().fields.size()==3);
+    auto sunFeed=[](const wchar_t*,const wstring& path){
+        if(path.find(L"shortwave_radiation")==wstring::npos)return string{};
+        string times,watts;
+        for(int i=1;i<=24;i++){
+            times+=(i>1?",":"")+std::to_string(1797433951/3600*3600+i*3600);
+            watts+=i>1?",500":"500";
+        }
+        return R"({"hourly":{"time":[)"+times+R"(],"shortwave_radiation":[)"+watts+"]}}";
+    };
+    auto solar=getViews(Snow,c,time,sunFeed);
+    CHECK(solar.at(SolarPotential).headline==L"9.60" && solar.at(SolarPotential).trace.size()==24);
+    CHECK(!getViews(Snow,c,time+3600,sunFeed).count(SolarPotential));
+    CHECK(validPlug(L"192.168.1.42") && validPlug(L"10.0.1.8") && validPlug(L"172.31.0.4"));
+    for(auto bad:{L"127.0.0.1",L"172.32.0.1",L"8.8.8.8",L"169.254.169.254",L"host",L"192.168.1.4/evil",L"10.1",L""})CHECK(!validPlug(bad));
+    CHECK(shellyWatts(R"({"id":0,"apower":123.5})")==123.5);
+    for(auto bad:{"{}",R"({"apower":-1})",R"({"apower":"10"})","broken"})CHECK(std::isnan(shellyWatts(bad)));
+    {
+        Config energy;energy.selectMode(EnergyMode);energy.energyRate=.25;
+        EnergyMeter meter;Series readings;
+        auto path=settingsPath(false)+format(L".energy-test-%lu",GetCurrentProcessId());
+        meter.load(path);
+        auto sample=[&](Tick t,double cpu,double gpu,double wall=NAN){meter.update(readings,energy,t,cpu,gpu,wall);};
+        sample(time,100,200);sample(time+6,200,400);
+        CHECK(readings.at(PcPower).caption==L"CPU + GPU" && readings.at(PcPower).headline==L"600.0");
+        CHECK(meter.wh[3].day==.75 && readings.at(PowerCost).headline==L"0.0002");
+        sample(time+8,NAN,100);sample(time+10,NAN,100);
+        CHECK(readings.at(PcPower).caption==L"GPU ONLY" && meter.wh[3].day==.75);
+        CHECK(std::abs(meter.wh[2].day-200./3600)<1e-8);
+        sample(time+12,NAN,NAN);CHECK(readings.at(PcPower).empty());
+        sample(time+14,100,NAN);sample(time+180,100,NAN);
+        CHECK(!meter.wh[1].day);
+        energy.plugIp=L"192.168.1.42";
+        sample(time+182,100,200,450);sample(time+186,100,200,450);
+        CHECK(meter.wh[4].day==.5 && readings.at(PcPower).headline==L"450.0");
+        sample(time+188,100,200);CHECK(readings.at(EnergyUse).empty());
+        meter.save();EnergyMeter restart;restart.load(path);
+        CHECK(restart.wh[4].day==.5 && restart.wh[3].month==.75 && !restart.wh[4].session);
+        energy.plugIp=L"10.0.1.4";
+        restart.update(readings,energy,time+190,0,0,500);
+        CHECK(!restart.wh[4].day && restart.wh[3].month==.75);
+        restart.update(readings,energy,time+86400*32,0,0,500);
+        CHECK(!restart.wh[3].month && !restart.wh[2].day);
+        restart.path.clear();CHECK(DeleteFileW(path.c_str()));
+    }
     auto aprs=aprsPositions("# comment\nTEST1>APRS:!3403.10N/11814.84W>270/023\n"
         "TEST2>APRS:@161514z3403.00N/11713.00W_090/008g010t068\n"
         "TEST3>APRS:=9960.00N/11814.84W>\nTEST4>APRS:!bad\n",c,time);

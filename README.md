@@ -1,10 +1,10 @@
 # Evangelion HUD
 
-Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites, NASA deep-space communications and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose.
+Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the anime *Neon Genesis Evangelion*. It shows system activity, power use, PC temperatures and fan speeds, network addresses, local drive space, music playback, weather for any city, nearby aircraft and vessels, orbiting satellites, NASA deep-space communications and rocket launch countdowns on a transparent grid. Individual readings move at a pace you choose.
 
 **[Download EvangelionHUD.exe for Windows x64](https://www.zipfx.net/downloads/EvangelionHUD.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/evangelion-hud.html)
 
-[Quick start](#start-here) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -14,13 +14,13 @@ Evangelion HUD is a lightweight, portable Windows desktop widget inspired by the
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**New in [v1.7.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.7.0)** · [Follow the ISS and Tiangong or explore your local sky](#space-stations-and-star-chart). The station map follows the ground track as cities and coastlines pass beneath it. The star chart highlights constellations and bright objects above your horizon.
+**New in [v1.8.0](https://github.com/ChrisToumanian/evangelion-hud/releases/tag/v1.8.0)** · [Energy](#energy) brings live PC watts, energy use, estimated cost, California grid readings, nearby power plants and solar potential into one operating mode. **Internet outages** now lives under **Network**.
 
 ## Choose what rotates
 
-In **Settings → Readings**, each of the ten named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Returning to **Auto** turns every reading on, including optional inputs.
+In **Settings → Readings**, each of the eleven named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Returning to **Auto** turns every reading on, including optional inputs.
 
-The [instrument guide](INSTRUMENTS.md) covers 72 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+The [instrument guide](INSTRUMENTS.md) covers 81 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
 Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu.
 
@@ -29,6 +29,21 @@ Open **Settings → Readings**. Choose a category on the left or scroll the enti
 ![Simulated wildfire with red caution frame and containment](docs/fire-alert.png) ![Simulated air quality reading with green Good label](docs/air-good.png)
 
 ![Moon phase, local earthquakes, amateur repeaters, day and night, solar activity and airports](docs/instrument-preview.png)
+
+### Energy
+
+| PC power | California generation mix |
+| :---: | :---: |
+| ![Sample CPU and GPU watts, recent peak, energy today and power history](docs/energy.png) | ![Sample California generation shares by fuel, with total generation and source time](docs/generation.png) |
+
+Choose **Operating mode → Energy** from the tray. Open **Settings → Readings → Energy** to customize the cards. The previews above use sample data.
+
+- **PC power** identifies the available sensors. **GPU ONLY** means that only the graphics card contributes to your totals. Even **CPU + GPU** leaves out the rest of the system.
+- **Energy consumption** tracks sampled energy for the session, day and month. Enter your electricity rate in USD/kWh and press **Apply** for estimated costs. Totals cover time monitored by the HUD.
+- **Smart plug** can measure the outlet instead. Enter a compatible Shelly Gen2+ plug’s private IPv4 address and press **Apply**. Leave it blank for component readings.
+- **Grid load**, **Renewables**, **Generation mix**, **Grid capacity** and **Grid forecast** cover the California ISO region. **Power plants** and **Solar potential** use your selected location worldwide where data is available.
+
+See the [Energy setup and source guide](INSTRUMENTS.md#energy) for supported sensors, sampling, privacy and coverage.
 
 ### Space stations and star chart
 
@@ -169,15 +184,15 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 To add the time bar to any mode, open **Settings → Readings → Time and place** and enable **Date**, **Local clock** (or **UTC clock**) or **Uptime**. The fields divide the width evenly. Turn all three off to remove the bar.
 
-**Readings** holds every visibility switch. The ten categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus.
+**Readings** holds every visibility switch. The eleven categories on the left jump to sections of one continuous list. Use the mouse wheel or scrollbar to browse, or press Page Up, Page Down, Home or End while a reading has focus.
 
 **Clear all** above the category list switches off every reading in the current mode. The HUD goes transparent and stays in the tray. Enable just the readings you want, or click **Turn all on** to enable everything, including optional readings such as public IP, process names, audio spectrum and network latency. Both actions save automatically and preserve your mode, location, map options and filters.
 
 Choose an [operating mode](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. Switches show the active selection. Map options and filters are dimmed while the corresponding reading is off.
 
-Use **System** for the main PC readings and music, **Hardware** for sensors, **Network** for adapter and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and time bar controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
+Use **System** for the main PC readings and music, **Hardware** for sensors, **Energy** for power and grid data, **Network** for adapter details, outages and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and time bar controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
 
-![The wider Readings panel with ten category shortcuts, system switches and hardware sensors](docs/readings.png)
+![The wider Readings panel with eleven category shortcuts, system switches and hardware sensors](docs/readings.png)
 
 | Reading | What it shows |
 | --- | --- |
@@ -353,7 +368,7 @@ The feed refreshes hourly. A last-minute delay may reach the HUD after the count
 
 ### Network and privacy
 
-The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). Audio spectrum, top processes, latency probes, local inference, APRS, UPS and battery health start off. Selecting their category mode, returning to **Auto** or choosing **Turn all on** can enable these readings.
+The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). Audio spectrum, top processes, latency probes, local inference, APRS, UPS, battery health, cost and smart plug start off. Selecting their category mode, returning to **Auto** or choosing **Turn all on** can enable these readings.
 
 **Network adapter** and **Public IP** start on. The HUD requests a plain-text IP address from [ipify](https://www.ipify.org/) over HTTPS when a route is available. It refreshes every 30 minutes, retries after five minutes on failure and checks again when the adapter or local address changes. The request contains no adapter name, local IP or sensor data. Addresses stay in memory and the HUD never writes them to its settings file.
 
@@ -465,6 +480,7 @@ See the [instrument source directory](INSTRUMENTS.md#where-the-readings-come-fro
 | Aircraft positions, flight IDs and telemetry | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and reads the selected aircraft’s altitude, ground speed, vertical speed and track from the same snapshot. |
 | Vessel positions and details | Data: [AISHub contributors](https://www.aishub.net/) · [Terms](https://www.aishub.net/terms) · [Open Waters AIS](https://openwaters.io/api/ais/) | Anonymous snapshots for personal, noncommercial use. Distance, bearing and type labels are calculated locally. |
 | Star chart | [D3-Celestial](https://github.com/ofrohn/d3-celestial) © 2015 Olaf Frohn · [BSD-3-Clause license](third_party/sky/LICENSE) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) | The [catalog tool](tools/sky-catalog.mjs) packs bright stars and constellation outlines into a [small table](third_party/sky/catalog.inc). The HUD calculates local positions and planetary brightness offline. |
+| Energy | [California ISO](https://www.caiso.com/todays-outlook) · [Open-Meteo](https://open-meteo.com/en/docs) · [Global Power Plant Database, WRI et al., 2021](third_party/energy/README.md) (reduced offline catalog, CC BY 4.0) · [Shelly](https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/) |
 | Satellite orbits and names | [CelesTrak](https://celestrak.org/) · [General Perturbations data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) | Active satellites in CSV format, including six-digit catalog numbers. All positions and distances are estimates calculated locally. |
 | Upcoming rocket launches | [The Space Devs](https://thespacedevs.com/) · [Launch Library 2](https://thespacedevs.com/llapi) | Mission names, launch providers, pads, schedules and status. The HUD computes distances, countdowns and the ten-minute warning locally. |
 | Now playing | [Windows media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager) · [Windows audio meter](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue) | The active player supplies the metadata. Windows provides the output level. |

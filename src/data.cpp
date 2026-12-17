@@ -1,4 +1,4 @@
-#include "hud.hpp"
+#include "instruments.hpp"
 #include <shlobj.h>
 #include <winhttp.h>
 #include <picojson.h>
@@ -7,7 +7,7 @@ namespace hud {
 using std::string;
 using Json=picojson::value;
 // Keep persisted IDs independent of category order, including the old themed presets.
-static constexpr int modeIds[]{0,1,15,11,6,7,2,4,13,3,14};
+static constexpr int modeIds[]{0,1,15,11,6,7,2,4,13,3,14,16};
 static_assert(std::size(modeIds)==ModeCount);
 static Mode savedMode(int id){
     switch(id){
@@ -77,6 +77,32 @@ static bool saveObject(const wstring& path,const picojson::object& obj){
     DeleteFileW(tmp.c_str());return false;
 }
 
+void EnergyMeter::load(const wstring& file){
+    path=file;
+    Json data;
+    if(!loadObject(path,data))return;
+    auto stamp=num(data,"date",0);
+    if(!(stamp>=20000101 && stamp<=99991231))return;
+    date=unsigned(stamp);plug=str(data,"plug");
+    for(unsigned i=1;i<wh.size();++i){
+        auto& row=data.get(std::to_string(i));
+        if(!row.is<picojson::object>())continue;
+        double day=num(row,"day",0),month=num(row,"month",0);
+        if(day>=0 && month>=day && month<=1e8){wh[i].day=day;wh[i].month=month;}
+    }
+}
+void EnergyMeter::save(){
+    if(path.empty() || !dirty)return;
+    picojson::object data;
+    data["date"]=Json(double(date));data["plug"]=Json(utf8(plug));
+    for(unsigned i=1;i<wh.size();++i){
+        picojson::object totals;
+        totals["day"]=Json(wh[i].day);totals["month"]=Json(wh[i].month);
+        data[std::to_string(i)]=Json(totals);
+    }
+    if(saveObject(path,data))dirty=false;
+}
+
 bool loadConfig(const wstring& path, Config& c){
     Json obj;
     if(!loadObject(path,obj))return false;
@@ -127,11 +153,17 @@ bool loadConfig(const wstring& path, Config& c){
     flag("hideStationary",c.hideStationary);
     flag("eventPriority",c.priority);flag("instrumentTones",c.tones);
     flag("useUtc",c.useUtc);
-    c.mode=savedMode(integer("operationMode",0,0,15));
+    c.mode=savedMode(integer("operationMode",0,0,16));
+    double rate=num(obj,"energyRate",0);
+    if(rate>0 && rate<=1000)c.energyRate=rate;
+    auto plug=str(obj,"plugIp");
+    if(validPlug(plug))c.plugIp=plug;
     c.radioModes=integer("radioModes",15,1,15);
     c.radioBands=integer("radioBands",7,1,7);
     if(obj.get("instruments").is<picojson::object>()){
         const auto& flags=obj.get("instruments");
+        if(c.mode!=AllMode || !c.mask)
+            for(int i=PcPower;i<EndMetric;++i)c.enabled.reset(i);
         // Preserve older custom selections outside the two relevant presets.
         if((c.mode!=AllMode && c.mode!=SpaceMode) || (!c.mask && !c.launches && !c.meter && !c.graph && !c.nowPlaying)){
             c.enabled.reset(CrewStations);c.enabled.reset(StarChart);
@@ -144,6 +176,16 @@ bool loadConfig(const wstring& path, Config& c){
             const auto& v=spec.id==Zulu && !flags.get("24-hour clock").is<bool>()?
                 flags.get("UTC clock"):flags.get(utf8(spec.name));
             if(v.is<bool>())c.enabled[spec.id]=v.get<bool>();
+        }
+        // Move existing presets with their categories, but keep custom switches.
+        if(!flags.get("PC power").is<bool>() &&
+           (c.mode==NetworkMode || c.mode==GlobalMode || c.mode==HardwareMode)){
+            Config old;old.selectMode(c.mode);
+            old.enabled.set(Outages,c.mode==GlobalMode);
+            for(auto id:{PowerGrid,Renewables})old.enabled.set(id,c.mode==GlobalMode);
+            for(auto id:{CpuWatts,GpuWatts,BatteryLife,Ups})old.enabled.set(id,c.mode==HardwareMode);
+            if(c.mask==old.mask && c.enabled==old.enabled && !c.launches && !c.graph && !c.meter && !c.nowPlaying)
+                c.selectMode(c.mode);
         }
     }
     // v1.5.0 stored the active switches at the top level alongside extra
@@ -190,6 +232,8 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["hideStationary"]=Json(c.hideStationary);
     obj["eventPriority"]=Json(c.priority);obj["instrumentTones"]=Json(c.tones);
     obj["useUtc"]=Json(c.useUtc);
+    obj["energyRate"]=Json(c.energyRate);
+    obj["plugIp"]=Json(utf8(c.plugIp));
     obj["operationMode"]=Json(double(modeIds[c.mode]));
     obj["radioModes"]=Json(double(c.radioModes));obj["radioBands"]=Json(double(c.radioBands));
     picojson::object readings;
