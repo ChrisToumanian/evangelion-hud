@@ -13,7 +13,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600, ReportStart=800
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
@@ -375,6 +375,7 @@ void Settings::buildReadings(int top,int bottom){
     metrics(Aircraft,Marine);
     pair(AirMap,L"Flight map",MarineMap,L"Marine map");
     make(readingList,HideStationary,cfg->tr(L"Hide stationary vessels"),0,y,width,px(30));y+=px(36);
+    instruments(TrafficGroup);
     section();
     instruments(RadioGroup);
     make(readingList,HeadingFirst+categoryCount,cfg->tr(L"Repeater filters"),0,y,width,px(26),true);
@@ -521,7 +522,11 @@ void Settings::build(){
                      seconds<60?format(tr(L"~%d s per shuffle"),seconds):format(tr(L"~%d min per shuffle"),seconds/60));
             if(seconds==cfg->switchSeconds)choose(interval,i);
         }
-        button(Shuffle,tr(L"Shuffle sections"),20,300,420,32);
+        // Separate native buttons keep mouse, touch and keyboard activation
+        // independent. Reserve the same switch width at every monitor DPI.
+        int switchWidth=MulDiv(px(60),layoutWidth,client.right);
+        button(ShuffleNow,tr(L"Shuffle sections"),20,300,420-switchWidth-3,32);
+        button(Shuffle,tr(L"Automatic shuffle"),440-switchWidth,300,switchWidth,32);
         button(Animate,tr(L"Fade between readings"),20,338,420,32);
         button(Pass,tr(L"Let clicks pass through the HUD"),20,376,420,32);
         button(Decorative,tr(L"Decorative Japanese text"),20,414,420,32);
@@ -712,6 +717,10 @@ void Settings::found(Report reply){
     }
 }
 void Settings::action(int id,int code){
+    if(id==ShuffleNow && code==BN_CLICKED){
+        SendMessageW(owner,shuffleMsg,0,0);
+        return;
+    }
     if(id>=CategoryFirst && id<CategoryFirst+categoryCount && code==BN_CLICKED){
         if(readingList)scrollReadings(categoryOffsets.at(id-CategoryFirst));
         return;
@@ -894,6 +903,11 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
             SIZE extent{};GetTextExtentPoint32W(dc,label.c_str(),int(label.size()),&extent);
             fill(dc,{extent.cx+px(12),r.bottom/2,r.right,r.bottom/2+px(1)},RGB(60,62,68));
         }
+    }else if(id==Shuffle){
+        // The native name labels the switch for accessibility.
+        label.clear();
+    }else if(id==ShuffleNow){
+        flags&=~DT_CENTER;r.left+=px(12);
     }else if(toggle){
         flags&=~DT_CENTER;r.left+=px(12);r.right=switchX-px(4);
     }else if(id==ColorPick){
@@ -901,7 +915,7 @@ void Settings::paintItem(const DRAWITEMSTRUCT& item){
         r.left=px(35);label=format(L"#%02X%02X%02X",GetRValue(c),GetGValue(c),GetBValue(c));
     }
     HFONT fitted=nullptr;
-    if(tabButton || toggle || category || id==ToggleReadings){
+    if(tabButton || toggle || category || id==ToggleReadings || id==ShuffleNow){
         SIZE bounds{};
         GetTextExtentPoint32W(dc,label.c_str(),int(label.size()),&bounds);
         int available=r.right-r.left-px(6);

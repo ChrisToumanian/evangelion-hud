@@ -83,7 +83,133 @@ static string recordedFeed(const wchar_t* host,const wstring& path){
     if(path.find(L"weather")!=wstring::npos)return "{}";
     return "not json";
 }
+namespace {
+string sampleTfr(const wchar_t*,const wstring& path){
+    if(path.find(L"geoserver")!=wstring::npos){
+        string result=R"({"type":"FeatureCollection","features":[)";
+        for(int i=0;i<=14;i++){
+            if(i)result+=",";
+            auto id=std::to_string(1000+(i==14?2:i));
+            auto x=std::to_string(i==14?1:i),east=std::to_string((i==14?1:i)+.1);
+            result+=R"({"properties":{"NOTAM_KEY":"6/)"+id+R"(-1-FDC-F","TITLE":"Test, CA","STATE":"CA","LEGAL":"VIP"},)"
+                    R"("geometry":{"type":"Polygon","coordinates":[[[)"+x+",0],["+east+",0],["+x+",0.1],["+x+",0]]]}}";
+        }
+        return result+"]}";
+    }
+    if(path.size()!=27)return {};
+    string id(path.begin()+19,path.begin()+23);
+    string start="2026-12-16T09:00:00",end=id=="1001"?"2027-12-16T21:00:00":
+        id=="1003"?"2026-12-16T09:30:00":"2026-12-17T21:00:00";
+    string window="<dateEffective>"+start+"</dateEffective>";
+    if(id!="1000")window+="<dateExpire>"+end+"</dateExpire>";
+    auto daily=id=="1002"?"<isTimeSeparate>TRUE</isTimeSeparate><startTime>2026-12-15T10:00:00</startTime>"
+        "<endTime>2026-12-15T12:00:00</endTime>":"";
+    return "<XNOTAM-Update><Not><NotUid><noSeqNo>"+id+"</noSeqNo></NotUid>"+window+
+        "<TfrNot><TFRAreaGroup><aseTFRArea><valDistVerLower>0</valDistVerLower><uomDistVerLower>FT</uomDistVerLower>"
+        "<valDistVerUpper>180</valDistVerUpper><uomDistVerUpper>FL</uomDistVerUpper><ScheduleGroup>"+window+daily+
+        "</ScheduleGroup></aseTFRArea></TFRAreaGroup></TfrNot></Not></XNOTAM-Update>";
+}
+string bytesOf(uint64_t number){
+    string result;
+    while(number>127){result+=char((number&127)|128);number>>=7;}
+    return result+char(number);
+}
+string block(unsigned tag,const string& data){return char(tag)+bytesOf(data.size())+data;}
+string sampleCruise(const wchar_t*,const wstring& path){
+    if(path.find(L"/tiles/")!=wstring::npos){
+        string layer=block(10,"vessels")+block(26,"mmsi")+block(26,"source")+block(34,block(10,"aishub"));
+        unsigned i=0;
+        for(auto id:{308457000,111111111,311042900,311058700}){
+            layer+=block(34,bytesOf(40)+bytesOf(id));
+            layer+=block(18,block(18,bytesOf(0)+bytesOf(++i)+bytesOf(1)+bytesOf(0)));
+        }
+        return block(26,layer);
+    }
+    if(path.find(L"mmsi=308457000,311042900,311058700&")==wstring::npos)return {};
+    return R"({"type":"FeatureCollection","features":[
+      {"geometry":{"type":"Point","coordinates":[11,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":308457000,"name":"LINER","type":60,"seen":"2026-12-16T09:59:00Z","cog":35,"sog":15,"length":299}},
+      {"geometry":{"type":"Point","coordinates":[0,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":111111111,"name":"FERRY","type":60,"seen":"2026-12-16T09:59:00Z"}},
+      {"geometry":{"type":"Point","coordinates":[1,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":311042900,"name":"STALE","type":60,"seen":"2026-12-16T09:00:00Z"}},
+      {"geometry":{"type":"Point","coordinates":[2,0]},"properties":{"kind":"vessel","source":"aishub","mmsi":311058700,"name":"CARGO","type":70,"seen":"2026-12-16T09:59:00Z"}}
+    ]})";
+}
+int testTrafficFeeds(){
+    Config c;c.selectMode(TrafficMode);c.place={L"Origin",0,0};
+    CHECK(c.on(FlightRestrictions) && c.on(CruiseShips));
+    const auto now=parseLaunchTime(L"2026-12-16T10:00:00Z");
+    auto v=flightRestrictions(c.place,now,sampleTfr);
+    CHECK(!v.offline && v.points.size()==10 && v.range==1000);
+    CHECK(v.points.front().restriction->id==L"6/1002" && v.points.back().restriction->id==L"6/1012");
+    CHECK(v.points.front().restriction->outlines.size()==2 && v.points.front().restriction->altitude==L"SFC–FL180");
+    auto& a=*v.points.front().restriction;
+    CHECK(a.windows.size()==2 && a.next(now)->start==now && a.next(now)->end==now+7200);
+    CHECK(a.next(now+7200)->start==now+86400 && !a.next(now+86400+7200));
+    v.stamp=now;
+    CHECK(v.pick(now+4)==1);
+    v.points.resize(1);updateRestrictions(v,now);
+    CHECK(v.range==250);
+    updateRestrictions(v,now+86400+7200);CHECK(v.points.empty());
+    auto ships=cruiseShips(c.place,now,sampleCruise);
+    CHECK(ships.points.size()==1 && ships.range==1000 && ships.points[0].name==L"LINER");
+    CHECK(ships.points[0].fields.size()==4 && ships.points[0].strength==35);
+    c.enabled.set(Aprs);
+    auto aprsSample=[](const wchar_t*,const wstring& path)->string{
+        if(path.find(L"w=-2&")!=wstring::npos)return R"({"stations":[
+          {"callsign":"HERE","lat":0.2,"lon":0,"last_seen":"2026-12-16T09:58:00Z"}]})";
+        return R"({"stations":[
+          {"callsign":"HERE","lat":0.3,"lon":0,"last_seen":"2026-12-16T09:59:00Z","symbol_code":"_","comment":"Clear skies at the summit."},
+          {"callsign":"FAR","lat":4.4,"lon":0,"last_seen":"2026-12-16T09:51:03.184Z","speed_kmh":18.52},
+          {"callsign":"STALE","lat":2,"lon":0,"last_seen":"2026-12-16T09:30:00Z"},
+          {"callsign":"OUTSIDE","lat":8,"lon":0,"last_seen":"2026-12-16T09:55:00Z"}]})";
+    };
+    auto radio=getViews(Aprs,c,now,aprsSample);
+    CHECK(radio.count(Aprs) && radio.at(Aprs).points.size()==2);
+    auto& packets=radio.at(Aprs).points;
+    CHECK(packets[0].subtitle==L"WX" && packets[1].miles>300 && packets[1].fields[1].value==L"10.0");
+    CHECK(packets[0].aprs && packets[0].aprs->text==L"Clear skies at the summit.");
+    CHECK(packets[1].aprs && packets[1].aprs->pages()==0);
+    auto raw=[](const wchar_t* host,const wstring& path)->string{
+        if(wstring(host)!=L"api.aprs.world" || path!=L"/api/stations/TEST-1/raw?limit=10")return {};
+        return R"({"packets":[{"raw":"TEST-1>APRS::TEST-2   :Link open{32"},{"raw":"TEST-1>APRS:>OK"}]})";
+    };
+    CHECK(recentAprsPackets(L"TEST-1",raw)==L"TEST-1>APRS::TEST-2   :Link open{32\r\n\r\nTEST-1>APRS:>OK");
+    CHECK(recentAprsPackets(L"../test",raw).empty());
+    auto direct=aprsPositions("TEST5>APRS::TEST-2   :Link open{32\r\n"
+        "TEST5>APRS:!0400.00N/00000.00W>270/023\n"
+        "TEST6>APRS:!0500.00N/00000.00W>270/023Cloudy and cool.\n",c,now);
+    CHECK(direct.points.size()==2 && direct.points[0].aprs && direct.points[1].aprs);
+    CHECK(direct.points[0].aprs->title==L"MESSAGE" && direct.points[0].aprs->text==L"TEST-2   :Link open{32");
+    CHECK(direct.points[0].aprs->packet==L"TEST5>APRS::TEST-2   :Link open{32");
+    CHECK(direct.points[1].aprs->text==L"Cloudy and cool.");
+    auto longText=string(350,'X')+"1234567890123🌐é 終";
+    auto note=std::make_shared<AprsReport>(AprsReport::World,aprsText(longText));
+    CHECK(note->pages()>1 && note->text==wstring(350,L'X')+L"1234567890123🌐é 終");
+    for(auto& line:note->lines)CHECK(!line.empty() && !IS_HIGH_SURROGATE(line.back()) && !IS_LOW_SURROGATE(line.front()));
+    direct.points[0].aprs=note;direct.stamp=now;
+    Tick last=now+note->pageSeconds()*note->pages();int page=-1;
+    CHECK(direct.pick(now,&page)==0 && page==0);
+    CHECK(direct.pick(last-1,&page)==0 && page==int(note->pages())-1);
+    CHECK(direct.pick(last,&page)==0 && page==-1);
+    CHECK(direct.pick(last+4,&page)==1 && page==0);
+    wchar_t temp[MAX_PATH]{},csv[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH,temp) && GetTempFileNameW(temp,L"hud",0,csv));
+    auto f=_wfopen(csv,L"wb");CHECK(f);
+    fputs("utc,callsign,latitude,longitude,description,message,packet\n"
+          "2026-12-16T09:59:00Z,TEST1,1,0,WX,\"Hello, world\",TEST1>APRS:>Hello\n"
+          "2026-12-16T09:59:00Z,TEST2,2,0,Clear skies,,\n",f);
+    fclose(f);
+    auto local=parseTelemetry(csv,Aprs,c,now);
+    CHECK(DeleteFileW(csv));
+    CHECK(local[Aprs].points.size()==2 && local[Aprs].points[0].aprs->text==L"Hello, world");
+    CHECK(local[Aprs].points[0].aprs->packet==L"TEST1>APRS:>Hello");
+    CHECK(local[Aprs].points[1].aprs->text==L"Clear skies");
+    auto bad=[](const wchar_t*,const wstring&){return string("\x1a\xff");};
+    CHECK(cruiseShips(c.place,now,bad).offline && flightRestrictions(c.place,now,bad).offline);
+    return 0;
+}
+} // namespace
 static int testInstruments(){
+    CHECK(testTrafficFeeds()==0);
     CHECK(testSpaceViews()==0);
     Config c;c.place={L"Los Angeles",34.052,-118.243};
     Tick time=unixBase+1797433951;
@@ -102,7 +228,7 @@ static int testInstruments(){
         {Cpu,Ram,Gpu,Disk,SystemInfo,Processes,Audio,Idle,Battery},
         {Temperatures,Fans,Vram,DiskIO,Health,Latency,Connectivity,TopApps,Spectrum,LocalAI},
         {Rx,Tx,Adapter,Outages},
-        {Aircraft,Marine},
+        {Aircraft,Marine,FlightRestrictions,CruiseShips},
         {Repeater,Broadcast,RadioWx,HF,Aprs,Airfields,Towers,HamPass},
         {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart},
         {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation},

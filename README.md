@@ -20,13 +20,13 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.9.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.9.0)** introduces the NORAD@home name. [Upgrade from an earlier version](#upgrading) or explore [Energy](#energy), [space stations and stars](#space-stations-and-star-chart) and the [full reading list](READINGS.md).
+**[Version 1.10.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.10.0)** adds [flight restrictions, cruise ships and expanded APRS traffic](#flight-restrictions-and-cruise-ships). Click **Shuffle sections** for a one-time shuffle and use the switch beside it to control automatic shuffling. [Upgrade from an earlier version](#upgrading).
 
 ## Choose what rotates
 
 In **Settings → Readings**, each of the eleven named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Returning to **Auto** turns every reading on, including optional inputs.
 
-The [instrument guide](INSTRUMENTS.md) covers 81 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+The [instrument guide](INSTRUMENTS.md) covers 83 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
 Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Select **Show** beside an enabled instrument to bring it into view. The tray menu also has an **Instruments** submenu.
 
@@ -99,7 +99,7 @@ These **4 × 1** previews show the same four instruments with and without simula
 
 ![The simulated launch strip sits above the Moon and music plays below the Sun](docs/row-mixed.png)
 
-The next two examples use **2×2** in **Settings → General**. Traffic fits two maps into one row. Space uses both rows for four instruments. The previews use sample data.
+The next two examples use **2×2** in **Settings → General**. This Traffic example shows two maps in one row. Space uses both rows for four instruments. The previews use sample data.
 
 ![Traffic mode with ship and aircraft maps sharing one row](docs/compact-traffic.png)
 
@@ -171,7 +171,7 @@ Click the color swatch to replace the orange primary color. **Reset** restores `
 - Expanded grids group each large reading with related details, such as network peaks and averages, drive space or aircraft telemetry. Groups close up when a side column is empty. Each horizontal strip stays one column wide. The date, uptime and clock share one of these strips.
 - Stacked rows share the space for meters, graphs, temperatures, fan speeds, network addresses, launches and music. **Height** sets the maximum number of instrument rows. At 400 px per block and 100% Windows scaling, a full 5×2 layout measures 2,000 × 513 px. Empty rows collapse. Any unused cells in a partial row stay transparent.
 - **Switching pace** ranges from 4 seconds to 5 minutes. At the default 20-second pace, an expanded grid swaps one pair of groups every 10–15 seconds, swaps two horizontal strips every 20–30 seconds, and cycles one large reading every 25–35 seconds if another reading is available. The meter and history graph change sources about every 40–60 and 45–65 seconds respectively. When timers coincide, the HUD spaces out the changes. Live readings keep updating on their own schedule.
-- Turn off **Shuffle sections** to keep the grid positions fixed while the readings rotate. **Fade between readings** controls the short transition.
+- Click **Shuffle sections** to rearrange the visible sections once. Only the switch on the right changes automatic shuffling. With that switch off, the new arrangement stays in place as readings refresh. **Fade between readings** controls the short transition.
 - **Let clicks pass through the HUD** is on by default. You can click desktop icons even where the HUD overlaps them. Turn it off to left-click a lit part of the HUD for the next reading or right-click for the tray menu.
 
 A full **2×2** grid fits two large instruments and two horizontal strips in each column. The large instrument and its tall side column can trade sides independently. Whole groups swap mostly left to right and sometimes vertically. Individual strips can trade places with neighboring instruments. When a row packs several narrow instruments together, the columns stay aligned to avoid overlap. **Hold layout** pauses these moves.
@@ -204,7 +204,7 @@ To add the time bar to any mode, open **Settings → Readings → Time and place
 
 Choose an [operating mode](INSTRUMENTS.md#operating-modes) at the top of **Readings** or in the tray menu. Switches show the active selection. Map options and filters are dimmed while the corresponding reading is off.
 
-Use **System** for the main PC readings and music, **Hardware** for sensors, **Energy** for power and grid data, **Network** for adapter details, outages and transfer rates, and **Traffic** for aircraft and ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and time bar controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
+Use **System** for the main PC readings and music, **Hardware** for sensors, **Energy** for power and grid data, **Network** for adapter details, outages and transfer rates, and **Traffic** for aircraft, temporary flight restrictions, vessels and cruise ships. Find satellite tracking and launch countdowns in **Space**, weather in **Environment** and time bar controls in **Time and place**. The location and tracking tabs link directly to the matching switches. The [instrument guide](INSTRUMENTS.md) also explains Radio, Global and Local coverage, optional sources and privacy settings.
 
 ![The wider Readings panel with eleven category shortcuts, system switches and hardware sensors](docs/readings.png)
 
@@ -321,6 +321,23 @@ The side column follows the blue ring. It shows **altitude** in feet, **ground s
 
 The green time is the snapshot time on your PC. Positions refresh **every five minutes while the grid is showing**. Switching to another instrument pauses requests. Returning within five minutes reuses the snapshot. Highlighting a flight does not contact the provider. These snapshots can miss traffic or lag actual positions. Use them for display only.
 
+### Flight restrictions and cruise ships
+
+| FAA flight restrictions | Cruise ships | APRS traffic |
+| :---: | :---: | :---: |
+| ![Sample active and upcoming FAA restrictions with a countdown and altitude range](docs/flight-restrictions.png) | ![Simulated cruise ships off Miami with speed, course and length](docs/cruise-ships.png) | ![A test station’s complete APRS comment beside the map](docs/aprs-message.png) |
+
+These previews use simulated reports.
+
+In **Settings → Readings → Traffic**, choose **Show** beside either map. Both check for updates every five minutes. The highlight changes every four seconds. Numbers on the map show how many reports share a marker at that scale.
+
+- **Flight restrictions** starts at 250 miles and zooms out to show up to ten distinct, time-limited [FAA notices](https://tfr.faa.gov/). Red indicates an active restriction. Your primary color indicates an upcoming one. The countdown shows time until the next start or end. Always check the official NOTAM before flying.
+- **Cruise ships** zooms to the closest ten recent [AISHub](https://www.aishub.net/) reports that match the cruise catalog. Coverage varies. This uses [Open Waters AIS](https://openwaters.io/api/ais/) and [Wikidata](https://www.wikidata.org/wiki/Q39804). See [coverage, filtering and data terms](INSTRUMENTS.md#traffic).
+
+Under **Radio**, **APRS traffic** shows the selected station’s complete comment beside the map. Longer notes continue across numbered pages before the speed, altitude and other readings return. Right-click the tray icon, choose **APRS packets**, then select a callsign to read or copy the available text at your own pace.
+
+The map can use [APRS World](https://aprs.world/) without a callsign. It expands from 100 to 500 miles when fewer than four stations are nearby. [Local files and APRS-IS](INSTRUMENTS.md#privacy-and-optional-inputs) remain available.
+
 ### Marine traffic
 
 Enable **Marine traffic** under **Readings → Traffic**, then right-click the tray icon and choose **Marine traffic**. The green diamond marks your city. The map shows up to **ten nearby vessels within 50 miles**, closest first. A blue ring moves to the next vessel every four seconds. Choose **Hold layout** to keep the map in place while the highlight cycles.
@@ -396,7 +413,7 @@ The tracker requests up to 100 upcoming launches from [Launch Library 2](https:/
 
 The flight grid sends the shared location’s coordinates to [adsb.lol](https://www.adsb.lol/docs/open-data/api). It uses the public feed without an account or API key. Only the current snapshot is kept in memory. Selecting a different city can request a new snapshot immediately. Turn off **Flight grid** to stop requests.
 
-**Marine traffic** sends a rectangular search area around the shared location to [Open Waters AIS](https://openwaters.io/api/ais/). No account or API key is needed. The HUD filters AISHub reports by distance locally and keeps only the nearest results in memory. A new location can trigger a new request. Disable **Marine traffic** in **Readings** or **Marine** to stop requests.
+**Marine traffic** sends a rectangular search area around the shared location to [Open Waters AIS](https://openwaters.io/api/ais/). No account or API key is needed. The HUD filters AISHub reports by distance locally and keeps only the nearest results in memory. A new location can trigger a new request. Disable **Marine traffic** in **Readings** or **Marine** to stop these area requests. **Cruise ships** has a separate switch and sends vessel identifiers to the same service.
 
 The satellite grid requests the global active satellite catalog from [CelesTrak](https://celestrak.org/NORAD/documentation/gp-data-formats.php) when the grid is visible, **at most once every six hours**. It sends no city or coordinates to CelesTrak. The catalog and retry time are stored in `%LOCALAPPDATA%\norad-at-home.satellites.csv` and the adjacent `.csv.retry` file. A failed download triggers a 24-hour wait. Older data is labeled **CACHED** and expires after three days. Turn off **Satellite grid** to stop catalog downloads.
 

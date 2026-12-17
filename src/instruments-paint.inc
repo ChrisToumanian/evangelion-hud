@@ -196,6 +196,22 @@
                     g.DrawImage(&frame,RectF(8,-8,172,172));
                 }
             }
+            if(l.focus==FlightRestrictions){
+                for(size_t i=0;i<v.points.size();++i){
+                    const auto& area=*v.points[i].restriction;
+                    const auto* slot=area.next(model.viewUtc);
+                    if(!slot)continue;
+                    auto color=slot->start<=model.viewUtc?red:hot;
+                    SolidBrush fill(faded(color,i==focus?70:34));
+                    Pen edge(faded(color,i==focus?235:155),i==focus?1.2f:.8f);
+                    for(const auto& outline:area.outlines){
+                        vector<PointF> shape;shape.reserve(outline.size());
+                        for(auto pos:outline)shape.emplace_back(94+radius*pos.east/span,78-radius*pos.north/span);
+                        g.FillPolygon(&fill,shape.data(),int(shape.size()));
+                        g.DrawPolygon(&edge,shape.data(),int(shape.size()));
+                    }
+                }
+            }
             if(loaded)cityLabels(map,true,dots.data(),dots.size());
             for(int i=-3;i<=3;i++)stroke(94+i*21.5f,31,94+i*21.5f,125,faded(ice,68),.6f);
             for(int i=-2;i<=2;i++)stroke(8,78+i*21.5f,180,78+i*21.5f,faded(ice,68),.6f);
@@ -221,11 +237,45 @@
             }
             label(v.phase<0?L"EL −":L"EL +",135,37,40,10,mint,true,L"Consolas");
         }
+        // A city or port can have several reports at this scale. Keep every
+        // entry in the rotation while drawing one count at each tight group.
+        vector<unsigned> counts;
+        vector<bool> activeGroup;
+        if(l.focus==CruiseShips || l.focus==FlightRestrictions){
+            counts.resize(dots.size());activeGroup.resize(dots.size());
+            for(size_t k=0;k<dots.size();++k){
+                auto i=(focus+k)%dots.size(),group=i;
+                for(size_t j=0;j<dots.size();++j)if(counts[j] &&
+                    std::hypot(dots[i].X-dots[j].X,dots[i].Y-dots[j].Y)<7){group=j;break;}
+                ++counts[group];
+                if(auto& zone=v.points[i].restriction)
+                    if(auto w=zone->next(model.viewUtc);w && w->start<=model.viewUtc)activeGroup[group]=true;
+            }
+        }
         for(size_t k=1;k<=dots.size();++k){
             auto i=(focus+k)%dots.size();float x=dots[i].X,y=dots[i].Y;
             auto& pt=v.points[i];bool active=i==focus;
             auto tint=pt.cautionUntil>model.viewUtc?red:active?mint:hot;
-            if(l.focus==Quakes||l.focus==Lightning){
+            if(!counts.empty() && !counts[i])continue;
+            if(pt.restriction){
+                auto slot=pt.restriction->next(model.viewUtc);
+                if(!slot)continue;
+                tint=slot->start<=model.viewUtc?red:hot;
+            }
+            if(!counts.empty() && counts[i]>1){
+                SolidBrush shade(Color(240,10,18,28));
+                g.FillEllipse(&shade,x-5,y-5,10.f,10.f);
+                ring(x,y,5,activeGroup[i]?red:tint,.8f);
+                label(std::to_wstring(counts[i]),x-5,y,10,9.4f,tint,false,L"Consolas",true,true);
+            }else if(l.focus==CruiseShips){
+                auto angle=pt.strength*deg;
+                float dx=std::sin(angle),dy=-std::cos(angle);
+                if(pt.strength>=0)polygon({{x+4*dx,y+4*dy},{x-3*dx+2.2f*dy,y-3*dy-2.2f*dx},
+                                           {x-3*dx-2.2f*dy,y-3*dy+2.2f*dx}},tint);
+                else box(x-2,y-2,4,4,tint);
+            }else if(pt.restriction){
+                polygon({{x,y-3},{x+3,y},{x,y+3},{x-3,y}},tint);
+            }else if(l.focus==Quakes||l.focus==Lightning){
                 float age=pt.utc<model.viewUtc?float(model.viewUtc-pt.utc):0;
                 int alpha=255-int(170*std::min(1.f,age/(l.focus==Quakes?86400.f:1800.f)));
                 float r=l.focus==Quakes?float(std::clamp(1.4*pt.strength,1.8,8.)):2;
@@ -239,6 +289,16 @@
                 SolidBrush dot(tint);g.FillEllipse(&dot,x-2,y-2,4.f,4.f);
             }
             if(active){ring(x,y,7,tint,1.15f);stroke(x-10,y,x-5,y,tint);stroke(x+5,y,x+10,y,tint);}
+        }
+        if(l.focus==CruiseShips || l.focus==FlightRestrictions)
+            box(19,30,109,12,Color(195,9,16,25));
+        if(l.focus==CruiseShips)label(L"Open Waters AIS",21,36,101,10,ice);
+        if(l.focus==FlightRestrictions && !v.points.empty()){
+            if(auto slot=v.points[focus].restriction->next(model.viewUtc)){
+                bool live=slot->start<=model.viewUtc;
+                auto text=wstring(config.tr(live?L"ACTIVE":L"UPCOMING"))+L" "+remaining(live?slot->end:slot->start,model.viewUtc);
+                label(text,21,36,104,10,live?red:hot,false,L"Consolas",true);
+            }
         }
         g.Restore(state);
     }
@@ -535,7 +595,7 @@
         const auto* mono=L"Consolas";
         bool local=v.aqi>=0 || v.kind==Instrument::Map || v.kind==Instrument::Precipitation ||
                    v.kind==Instrument::Solar || v.kind==Instrument::Lunar || v.kind==Instrument::StarDome;
-        auto title=wstring(config.tr(channel(l.focus).name));
+        auto title=l.focus==FlightRestrictions?wstring(L"FAA TFR"):wstring(config.tr(channel(l.focus).name));
         for(auto& ch:title)ch=towupper(ch);
         float chip=std::clamp(22+title.size()*6.25f,68.f,126.f);
         if(fireAlert){
@@ -644,7 +704,7 @@
             center(config.tr(v.headline),v.unit.empty()?76:64,v.offline?17:v.headline.size()<=6?39:27,hot);
             if(v.aqi>=0){
                 center(v.unit,92,13,ice);
-                auto status=v.warning?red:v.aqi<=50?mint:v.aqi<=100?Color(255,218,88):Color(255,145,45);
+                auto status=v.warning?red:v.aqi<=50?mint:hot;
                 center(config.tr(v.airCategory()),114,12.5f,status);
             }else if(!v.unit.empty())center(v.unit,102,16,ice);
             for(float x:{12.f,176.f})for(int k=0;k<5;++k)box(x-1,38+k*3,2,1.5f,v.aqi>=0?line:mint);
@@ -659,10 +719,12 @@
             auto dist=format(pt.miles<100?L"%.1f %ls":L"%.0f %ls",pt.miles,config.tr(L"MI"));
             auto desc=pt.description(config);
             if(l.focus==Cables)desc=v.caption;
-            if(v.kind==Instrument::Map){
+            if(l.focus==CruiseShips)desc=L"Data: AISHub contributors";
+            else if(pt.restriction)desc=config.tr(pt.subtitle);
+            else if(v.kind==Instrument::Map){
                 desc=format(L"%03d°  ",int(pt.bearing+.5)%360)+desc;
             }else if(l.focus!=Cables)dist=v.caption;
-            label(config.tr(desc),10,154,107,10.7f,ice,false,L"Bahnschrift",true);
+            label(config.tr(desc),10,154,107,l.focus==CruiseShips?9.3f:10.7f,ice,false,L"Bahnschrift",true);
             label(dist,117,154,62,11,ice,true,mono,true);
         }else{
             if(line1.empty())line1=channel(l.focus).source;

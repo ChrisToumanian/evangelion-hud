@@ -15,7 +15,7 @@ namespace hud {
 constexpr wchar_t hostName[]=L"norad-at-home.Tray.1";
 enum : UINT { trayEvent=WM_APP+1, sampled, openSettings, menuEvent };
 enum : UINT { OneSecond=1,SaveSoon,Fade,Reveal,Marquee };
-enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20,ModeFirst=40 };
+enum : UINT { SettingsItem=1,Hold,Next,Hide,ClickThrough,Quit,Notice,BehindIcons,ShowInfo,ShowWeek,ShowAir,ShowSat,ShowMarine,CornerFirst=20,ModeFirst=40,AprsFirst=300 };
 static UINT taskbarCreated;
 class Worker {
     std::mutex lock;
@@ -81,6 +81,9 @@ struct App {
     Tick probeAt=0;
     Model model;
     Instruments board;
+    HWND packetWindow=nullptr;
+    std::future<wstring> packetTask;
+    wstring packetHeader,wantedCall,loadingCall;
     Worker worker;
     Surface screen;
     // Keep per-city deadlines when a user switches back and forth. Only the
@@ -565,6 +568,60 @@ struct App {
         update();
         worker.request(config.active(),displayId);
     }
+    static INT_PTR CALLBACK packetProc(HWND dialog,UINT msg,WPARAM wp,LPARAM lp){
+        if(msg==WM_INITDIALOG){
+            SetWindowLongPtrW(dialog,DWLP_USER,lp);
+            return TRUE;
+        }
+        if(msg==WM_CLOSE || (msg==WM_COMMAND && LOWORD(wp)==IDCANCEL)){
+            DestroyWindow(dialog);return TRUE;
+        }
+        if(msg==WM_DESTROY){
+            if(auto app=reinterpret_cast<App*>(GetWindowLongPtrW(dialog,DWLP_USER))){
+                app->packetWindow=nullptr;app->wantedCall.clear();app->packetHeader.clear();
+            }
+        }
+        return FALSE;
+    }
+    void pollPackets(){
+        if(ready(packetTask)){
+            wstring packets;
+            try{packets=packetTask.get();}catch(...){}
+            if(packetWindow && loadingCall==wantedCall){
+                auto body=packetHeader+(packets.empty()?config.tr(L"No reports"):packets);
+                SetDlgItemTextW(packetWindow,101,body.c_str());
+                wantedCall.clear();
+            }
+        }
+        if(packetWindow && !wantedCall.empty() && !packetTask.valid()){
+            loadingCall=wantedCall;
+            packetTask=std::async(std::launch::async,[call=loadingCall]{return recentAprsPackets(call);});
+        }
+    }
+    void showPackets(const Contact& station){
+        if(!station.aprs || !config.on(Aprs))return;
+        if(!packetWindow)packetWindow=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(9),
+                                                       host,packetProc,reinterpret_cast<LPARAM>(this));
+        if(!packetWindow)return;
+        const auto& report=*station.aprs;
+        wstring title=wstring(config.tr(L"APRS packets"))+L"  /  "+station.name;
+        SetWindowTextW(packetWindow,title.c_str());
+        packetHeader=station.name+L"    "+config.timeLabel(station.utc,true)+L"  "+config.zoneLabel()+L"\r\n";
+        if(!report.text.empty())packetHeader+=L"\r\n"+config.tr(report.title)+L"\r\n"+report.text+L"\r\n";
+        packetHeader+=L"\r\n";
+        wantedCall.clear();
+        wstring text=packetHeader;
+        if(report.source==AprsReport::World){
+            packetHeader+=L"APRS World  /  "+wstring(config.tr(L"APRS packets"))+L"\r\n\r\n";
+            wantedCall=station.name;
+            text=packetHeader+config.tr(L"Updating…");
+        }else if(!report.packet.empty())text+=report.packet;
+        else if(report.text.empty())text+=config.tr(L"No reports");
+        SetDlgItemTextW(packetWindow,101,text.c_str());
+        ShowWindow(packetWindow,SW_SHOWNORMAL);SetForegroundWindow(packetWindow);
+        SendDlgItemMessageW(packetWindow,101,EM_SETSEL,0,0);
+        pollPackets();
+    }
     void menu(){
         HMENU m=CreatePopupMenu(),corner=CreatePopupMenu();
         for(unsigned i=0;i<4;i++)AppendMenuW(corner,MF_STRING|(int(i)==config.corner?MF_CHECKED:0),CornerFirst+i,config.tr(corners[i]));
@@ -596,6 +653,20 @@ struct App {
         if(config.on(Satellites))AppendMenuW(m,MF_STRING,ShowSat,config.tr(names[Satellites]));
         if(config.on(Marine))AppendMenuW(m,MF_STRING,ShowMarine,config.tr(names[Marine]));
         if(config.on(Aircraft))AppendMenuW(m,MF_STRING,ShowAir,config.tr(names[Aircraft]));
+        // Snapshot the reports. The highlight and live feed can both change
+        // while the user is choosing a callsign in TrackPopupMenu.
+        vector<Contact> stations;
+        if(auto it=model.instruments.find(Aprs);config.on(Aprs) && it!=model.instruments.end() && !it->second.points.empty()){
+            auto packets=CreatePopupMenu();
+            stations=it->second.points;
+            auto selected=it->second.pick(model.viewUtc);
+            for(size_t i=0;i<stations.size();++i){
+                wstring name;
+                for(auto c:stations[i].name){name+=c;if(c==L'&')name+=c;}
+                AppendMenuW(packets,MF_STRING|(selected==i?MF_CHECKED:0),AprsFirst+i,name.c_str());
+            }
+            AppendMenuW(m,MF_POPUP,UINT_PTR(packets),config.tr(L"APRS packets"));
+        }
         AppendMenuW(m,MF_STRING,Hide,config.tr(hidden?L"S&how HUD":L"H&ide HUD"));
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,Notice,config.tr(L"&About && credits"));
@@ -606,12 +677,13 @@ struct App {
         // Open after the tray menu has released focus and its message loop has unwound.
         if(cmd==SettingsItem)PostMessageW(host,menuEvent,SettingsItem,0);
         else if(cmd==Quit)DestroyWindow(host);
+        else if(cmd>=AprsFirst && cmd-AprsFirst<stations.size())showPackets(stations[cmd-AprsFirst]);
         else if(cmd>=ModeFirst && cmd<ModeFirst+ModeCount){config.selectMode(Mode(cmd-ModeFirst));change();if(settings.window)settings.build();}
         else if(cmd>100+Count && cmd<100+EndMetric)preview(Metric(cmd-100));
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.9.0   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.10.0   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
@@ -629,6 +701,7 @@ struct App {
             credits+=L"HearHam  ·  OurAirports  ·  GeoNames CC BY 4.0  ·  Natural Earth\n";
             credits+=L"NOAA  ·  NASA  ·  USGS  ·  NIFC WFIGS  ·  RainViewer  ·  CAMS / Open-Meteo\n";
             credits+=L"TeleGeography  ·  submarinecablemap.com  ·  IODA  ·  CAISO\n";
+            credits+=L"FAA TFR  ·  tfr.faa.gov  ·  APRS World  ·  aprs.world  ·  Wikidata CC0\n";
             credits+=L"Additional sources and licenses in INSTRUMENTS.md\n";
             credits+=L"Open Waters AIS  ·  openwaters.io/ais/  ·  Data: AISHub contributors  ·  www.aishub.net\n";
             credits+=L"adsb.lol  ·  ODbL 1.0  ·  opendatacommons.org/licenses/odbl/1-0/\n\n";
@@ -707,6 +780,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_TIMER:
         if(wp==OneSecond){
+            a.pollPackets();
             if(!a.icon)a.addIcon();
             if(!a.hud || (a.layer.parent && !a.layer.available()) ||
                (a.config.useDesktopLayer() && !a.layerFailed && !a.layer.parent && GetTickCount64()>=a.probeAt))
@@ -743,6 +817,7 @@ static LRESULT CALLBACK hostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case openSettings:a.showHud();a.settings.open(hwnd,a.config);return 0;
     case changedMsg:a.change();if(a.config.tones)sound(0);return 0;
     case previewMsg:a.preview(Metric(wp));return 0;
+    case shuffleMsg:a.model.shuffleOnce(a.config.active());a.draw(true);return 0;
     case searchMsg:
         if(!a.cityTask.valid())
             a.cityTask=std::async(std::launch::async,searchPlaces,a.settings.lookup.query,a.config.language);
@@ -796,6 +871,7 @@ static int run(HINSTANCE module,bool settings,bool showSatellites,bool showMarin
                 continue;
             }
         }
+        if(a.packetWindow && IsDialogMessageW(a.packetWindow,&msg))continue;
         if(a.settings.window&&IsDialogMessageW(a.settings.window,&msg))continue;
         TranslateMessage(&msg);DispatchMessageW(&msg);
     }

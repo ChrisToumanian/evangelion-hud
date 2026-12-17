@@ -731,7 +731,75 @@ void pressure(Series& out,Load get,const Place& p,Tick utc){
     }
     if(out.count(Snow))out.at(Snow).add(L"SNOW / 24H",digits(total,1),L"cm");
 }
+// APRS World's public viewport API. Send integer-degree bounds, never an
+// identifier. Keep the small local search unless it yields fewer than four.
+Instrument publicAprs(const Place& place,Tick utc,Load get){
+    if(!place.valid())return {};
+    Instrument result;
+    bool answered=false;
+    std::map<wstring,Contact> stations;
+    for(int miles:{100,500}){
+        double angle=miles/3958.76;
+        int south=int(std::max(-90.,std::floor(place.lat-angle/deg)));
+        int north=int(std::min(90.,std::ceil(place.lat+angle/deg)));
+        double span=south<=-90 || north>=90?180:std::asin(std::sin(angle)/std::cos(place.lat*deg))/deg;
+        int west=span==180?-180:int(std::floor(place.lon-span));
+        int east=span==180?180:int(std::ceil(place.lon+span));
+        auto read=[&](int w,int e){
+            auto path=format(L"/api/stations/bbox?w=%d&s=%d&e=%d&n=%d&since=900&limit=1500",w,south,e,north);
+            auto root=json(get(L"api.aprs.world",path));
+            if(!at(root,"stations").is<Arr>())return;
+            answered=true;
+            for(auto& item:arr(at(root,"stations"))){
+                Contact pt;
+                pt.name=str(item,"callsign");pt.utc=iso(str(item,"last_seen"));
+                pt.lat=num(item,"lat");pt.lon=num(item,"lon");
+                if(pt.name.empty() || pt.name.size()>16 || !pt.utc || pt.utc>utc+60 || pt.utc+900<=utc ||
+                   !(std::abs(pt.lat)<=90 && std::abs(pt.lon)<=180) || (pt.lat==0 && pt.lon==0))continue;
+                auto existing=stations.find(pt.name);
+                if(existing!=stations.end() && existing->second.utc>=pt.utc)continue;
+                double speed=num(item,"speed_kmh"),course=num(item,"course_deg"),altitude=num(item,"altitude_m");
+                pt.subtitle=str(item,"symbol_code")==L"_"?L"WX":speed>1?L"MOBILE":L"APRS";
+                const auto& note=at(item,"comment");
+                pt.aprs=std::make_shared<AprsReport>(AprsReport::World,
+                    note.is<string>()?aprsText(note.get<string>()):wstring{});
+                putTime(pt,L"UPDATED",pt.utc);
+                if(speed>=0 && speed<2000)put(pt,L"SPEED",digits(speed/1.852,1),L"kt");
+                if(course>=0 && course<=360)put(pt,L"COURSE",digits(course),L"°");
+                if(altitude>=-500 && altitude<=50000)put(pt,L"ALTITUDE",digits(altitude),L"m");
+                auto key=pt.name;stations[std::move(key)]=std::move(pt);
+            }
+        };
+        read(std::max(-180,west),std::min(180,east));
+        if(west< -180)read(west+360,180);
+        if(east>180)read(-180,east-360);
+        result.points.clear();
+        for(auto& [call,pt]:stations)result.nearby(place,pt,10,miles);
+        if(!answered || result.points.size()>=4)break;
+    }
+    if(!answered){result.offline=true;result.headline=L"Feed unavailable";}
+    return result;
+}
 } // namespace
+wstring recentAprsPackets(const wstring& call,Load get){
+    // Only a selected public station can trigger this request. Treat received
+    // packets as plain text, never as URLs or commands.
+    if(call.empty() || call.size()>16 ||
+       call.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")!=wstring::npos)return {};
+    auto root=json(get(L"api.aprs.world",L"/api/stations/"+call+L"/raw?limit=10"));
+    wstring result;
+    size_t count=0;
+    for(auto& row:arr(at(root,"packets"))){
+        const auto& raw=at(row,"raw");
+        if(!raw.is<string>())continue;
+        auto line=aprsText(raw.get<string>());
+        if(line.empty())continue;
+        if(!result.empty())result+=L"\r\n\r\n";
+        result+=line;
+        if(++count==10)break;
+    }
+    return result;
+}
 Series getViews(Metric id,const Config& c,Tick utc,Load get){
     Series out;
     for(auto pair:{std::pair{Aprs,L"aprs.csv"},{Broadcast,L"broadcast.csv"},{Towers,L"towers.csv"},
@@ -742,7 +810,15 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     }
     const auto& p=c.place;
     switch(id){
-    case Aprs:if(get==downloadFeed)out[Aprs]=readAprs(c,utc);break;
+    case Aprs:{
+        if(!c.on(Aprs))break;
+        auto path=telemetryPath();
+        if(get==downloadFeed && GetFileAttributesW((path+L"aprs-call.txt").c_str())!=INVALID_FILE_ATTRIBUTES)
+            out[Aprs]=readAprs(c,utc);
+        else if(get!=downloadFeed || GetFileAttributesW((path+L"aprs.csv").c_str())==INVALID_FILE_ATTRIBUTES)
+            out[Aprs]=publicAprs(p,utc,get);
+        break;
+    }
     case Quakes:seismic(out,get,p,utc);break;
     case HF:propagation(out,get);break;
     case SpaceWx:solarActivity(out,get,utc);break;
@@ -769,6 +845,8 @@ Series getViews(Metric id,const Config& c,Tick utc,Load get){
     case Cables:cables(out,get,p);break;
     case PowerGrid:grid(out,get);break;
     case Plants:out[Plants]=powerPlants(p);break;
+    case CruiseShips:out[CruiseShips]=cruiseShips(p,utc,get);break;
+    case FlightRestrictions:out[FlightRestrictions]=flightRestrictions(p,utc,get);break;
     case Rail:trains(out,get,p,utc);break;
     case Road:trafficReports(out,get,p);break;
     case Snow:pressure(out,get,p,utc);break;

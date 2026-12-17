@@ -1,6 +1,6 @@
 # NORAD@home instrument guide
 
-This guide covers Auto, eleven category modes and 81 additional readings in NORAD@home. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, eleven category modes and 83 additional readings in NORAD@home. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -27,7 +27,7 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | [System](READINGS.md#system) | PC activity, drives, audio, music, battery, meter and history graph |
 | [Hardware](READINGS.md#hardware) | Temperatures, fans, drive health, latency, connectivity and local services |
 | [Network](READINGS.md#network) | Download, upload, adapter, public IP and Internet outages |
-| [Traffic](READINGS.md#traffic) | Aircraft and ships with their maps |
+| [Traffic](READINGS.md#traffic) | Aircraft, marine traffic, cruise ships and temporary flight restrictions |
 | [Radio](READINGS.md#radio) | Radio stations, propagation, airports, cell towers and amateur passes |
 | [Space](READINGS.md#space) | Launches, satellites, crewed stations, star chart, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
 | [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
@@ -46,6 +46,26 @@ In any mode, enable Date, Uptime or Local clock to add the time bar. The enabled
 
 Refresh times are nominal while the HUD is active. Switching between cached contacts, playing radar frames and updating countdowns do not issue new requests. Location changes invalidate local results. Multiple readings can share a request. Network polling uses two background slots for the new instruments. A failed refresh can leave the last usable sample on screen for up to two refresh periods. Expired severe alerts and lightning reports are removed.
 
+### Traffic
+
+Open **Settings → Readings → Traffic** and choose **Show** beside either reading. The map centers on the shared location. A numbered marker groups nearby reports. The highlighted report changes every four seconds. Both maps refresh every five minutes and are for situational awareness only. Use official briefings and charts for navigation.
+
+**Flight restrictions** uses the [FAA TFR map](https://tfr.faa.gov/) and the [FAA list and map guide](https://tfr.faa.gov/tfr3/AboutTFRWebsite.pdf). The HUD downloads the nationwide map, then looks up the closest notices’ XML schedules by NOTAM number. It reuses unchanged schedules in memory. It starts at 250 miles and widens to fit up to ten distinct notices. Distances approximate the center of the nearest mapped area. Red means active, with time to expiry. The primary color means upcoming, with time until the start. Local and UTC times follow General settings.
+
+The HUD includes mapped events with explicit start and end times spanning at most 90 days. It skips indefinite restrictions and notices without usable geometry or schedules. A notice with several areas counts once. Its outlines show the combined footprint and its status reflects any active window for that notice. Read the FAA notice for exact boundaries, altitude limits, exceptions and conditions. A temporary event may occur near a base.
+
+**Cruise ships** uses [Open Waters AIS](https://openwaters.io/api/ais/) passenger map tiles and [AISHub contributors](https://www.aishub.net/) for recent position reports. The HUD requests matching maritime mobile service identities (MMSIs) in batches of ten and ranks the returned coordinates on your PC. These requests send ship identifiers, without your city. Only passenger types 60–69 with reports at most 15 minutes old at retrieval qualify. Coverage depends on receivers, the map sample and the catalog. Ferries and other passenger ships without a cruise match are excluded. Personal, noncommercial display only. See [provider credits](https://openwaters.io/ais/faq/license/) and [AISHub terms](https://www.aishub.net/terms).
+
+The bundled [identifier list](src/cruise-mmsi.inc) uses [Wikidata](https://www.wikidata.org/wiki/Q39804) structured data under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). To refresh it, run this [Wikidata query](https://query.wikidata.org/) and keep unique nine-digit vessel MMSIs starting with 2 through 7.
+
+```sparql
+SELECT DISTINCT ?mmsi WHERE {
+  ?ship wdt:P31/wdt:P279* wd:Q39804 .
+  ?ship wdt:P587 ?mmsi .
+}
+ORDER BY ?mmsi
+```
+
 ### Radio
 
 | Reading | Data and coverage | Refresh |
@@ -54,7 +74,7 @@ Refresh times are nominal while the HUD is active. Switching between cached cont
 | AM / FM radio | US [FM](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_FM_TransTowers/FeatureServer/0) and [AM](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_AM_Transmission_Towers/FeatureServer/0) infrastructure records. Station, frequency, city, class and service. Format and transmitter power are supported with local data. | Daily |
 | Weather radio | [NOAA Weather Radio](https://www.weather.gov/nwr/) US transmitter locations, frequency and rated power where listed. | Offline |
 | HF propagation | [N0NBH / HamQSL](https://www.hamqsl.com/solar.html) day and night band estimates, solar flux, K index and X-rays. | 30 min |
-| APRS traffic | Local CSV or an opt-in [APRS-IS](https://www.aprs-is.net/Connecting.aspx) receive-only sample from the [Tier 2 network](https://aprs2.net/). Moving and weather stations where packets include telemetry. | 5 min |
+| APRS traffic | [APRS World](https://aprs.world/), local CSV or an opt-in [APRS-IS](https://www.aprs-is.net/Connecting.aspx) receive-only sample from the [Tier 2 network](https://aprs2.net/). Moving and weather stations where packets include telemetry. | 5 min |
 | Airports | [OurAirports](https://ourairports.com/data/) facility identifier, elevation, longest open runway and a selected radio frequency where recorded. | Offline |
 | Cell towers | [US cellular tower inventory](https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/Infrastructure_HVRA_Source_Data_CellularTowers/FeatureServer/0). Historical licensee, structure and height. This cannot identify your active cell or verify current carrier technology. Local CSV can supply those labels. | Daily |
 | Amateur passes | [CelesTrak](https://celestrak.org/) orbital elements and [AMSAT](https://www.amsat.org/) frequency references for SO-50, AO-91 and ISS FM. Frequencies are reference values. Service availability varies. | Local prediction every 30 min |
@@ -90,7 +110,7 @@ The existing satellite cache supplies the orbital readings. Running a countdown 
 
 **Active fires** skips prescribed fires and incidents reported as contained, controlled or out. A dash means the agency has not supplied a value. A reported 0% stays visible. **CAUTION** appears inside the map when a report less than 24 hours old places the origin within 25 miles, lists at least 100 acres and reports less than 50% containment. This HUD rule can trigger event priority. Reports can lag and fire boundaries can extend beyond the origin. Follow official local alerts for emergency decisions.
 
-**Air quality** uses the [AirNow US AQI categories](https://www.airnow.gov/aqi/aqi-basics/). The status label is green for Good (0–50), yellow for Moderate (51–100), orange for Unhealthy for Sensitive Groups (101–150) and red for Unhealthy (151–200), Very Unhealthy (201–300) and Hazardous (301+). The side column keeps your primary color.
+**Air quality** uses the [AirNow US AQI categories](https://www.airnow.gov/aqi/aqi-basics/). The status label is green for Good (0–50), your primary color for Moderate (51–100) and Unhealthy for Sensitive Groups (101–150) and red for Unhealthy (151–200), Very Unhealthy (201–300) and Hazardous (301+). The side column keeps your primary color.
 
 ![Simulated active fire report](docs/fire-alert.png) ![Simulated unhealthy air quality](docs/air-bad.png)
 
@@ -180,7 +200,7 @@ Create a folder named `HUD-sources` beside the EXE to supply your own data. File
 | `repeaters.csv` | `callsign,latitude,longitude,frequency,offset,tone,mode` in MHz, or Hz for both frequency and offset. Signed offsets are supported. |
 | `broadcast.csv` | `name,latitude,longitude,frequency,power,format` |
 | `towers.csv` | `name,latitude,longitude,carrier,technology` |
-| `aprs.csv` | `utc,callsign,latitude,longitude,description,speed,course,temperature` |
+| `aprs.csv` | `utc,callsign,latitude,longitude,description,speed,course,temperature,message,packet` |
 | `radiation.csv` | `utc,name,latitude,longitude,dose,status` |
 | `reentry.csv` | `utc,name,window,norad` with the future event time within 60 days |
 | `aircraft.csv` | `utc,name,description` with the total as the name |
@@ -191,6 +211,14 @@ Create a folder named `HUD-sources` beside the EXE to supply your own data. File
 
 The three static location files need no timestamp. A valid file replaces the matching native feed. Include units in optional text fields. Refresh live files regularly. The maximum sample age is twice the refresh interval or five minutes, whichever is longer. Reentries use their own future window.
 
-For an optional receive-only APRS-IS connection, enable **APRS traffic** and put your own unique amateur callsign and SSID on the first line of `HUD-sources/aprs-call.txt`. Without that file the HUD uses local data only. A fresh `aprs.csv` takes precedence. The optional connection sends the identifier and a 150 km filter around coordinates rounded to one decimal place in **cleartext** to a regional Tier 2 server on port 14580, with passcode −1. It samples for up to 12 seconds per refresh, accepts uncompressed position reports and transmits no beacons. This is a sample of recent packets and may miss many stations.
+**APRS traffic** uses [APRS World’s public map](https://aprs.world/guides/aprs-map-browser) when neither input file below exists. No callsign or API key is needed. The HUD requests the last 15 minutes of positions over HTTPS in a box rounded outward to whole degrees. If fewer than four stations are within 100 miles, it widens the search to 500 miles. It keeps the ten closest distinct stations reported, including weather stations. The map fits the results. Disable the reading to stop requests.
+
+The sidebar shows a station’s full comment or message in its original language. Long entries cycle through numbered pages before telemetry returns. On the tray menu, **APRS packets** lists the stations in the current sample. A checkmark identifies the station highlighted when you opened the menu. Choose a callsign to open a scrollable, read-only window. You can select and copy the text. Press **Esc** to close it.
+
+- **APRS World** provides position comments in the ordinary map response. Opening a station in **APRS packets** sends its callsign to APRS World over HTTPS to request up to ten recent raw packets. They can include newer reports than the displayed position. A beacon comment and a message addressed to another station are different packet contents. Some stations send only telemetry.
+- **Local CSV** accepts optional `message` and `packet` columns. The sidebar uses `description` when `message` is empty. The viewer displays the supplied text without contacting APRS World.
+- **APRS-IS** shows the latest addressed message or status from a station with a position in the same sample, falling back to its position comment. The viewer includes the original packet. It sends no follow-up request.
+
+For an optional receive-only APRS-IS connection, enable **APRS traffic** and put your own unique amateur callsign and SSID on the first line of `HUD-sources/aprs-call.txt`. A fresh `aprs.csv` takes precedence. For local-only use, keep `aprs.csv` and omit the callsign file. Both inputs accept stations within 500 miles. The optional connection sends the identifier and an 820 km filter around coordinates rounded to one decimal place in **cleartext** to a regional Tier 2 server on port 14580, with passcode −1. It samples for up to 12 seconds per refresh, accepts uncompressed position reports and transmits no beacons. This is a sample of recent packets and may miss many stations.
 
 See [embedded sources](third_party/stations/README.md) for station snapshot dates, attribution and build instructions. The runtime also includes [Astronomy Engine](third_party/astronomy/LICENSE) by Don Cross.

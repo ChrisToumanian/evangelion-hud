@@ -190,7 +190,14 @@ bool loadConfig(const wstring& path, Config& c){
     if(obj.get("instruments").is<picojson::object>()){
         const auto& flags=obj.get("instruments");
         if(c.mode!=AllMode || !c.mask)
-            for(int i=PcPower;i<EndMetric;++i)c.enabled.reset(i);
+            for(int i=PcPower;i<=SolarPotential;++i)c.enabled.reset(i);
+        // Older Traffic and Auto presets gain the maps. Saved per-reading
+        // flags below still take precedence over these initial values.
+        bool traffic=c.mode==TrafficMode && (c.mask&(bit(Aircraft)|bit(Marine)));
+        if(!traffic && !(c.mode==AllMode && c.mask)){
+            c.enabled.reset(FlightRestrictions);
+            c.enabled.reset(CruiseShips);
+        }
         // Preserve older custom selections outside the two relevant presets.
         if((c.mode!=AllMode && c.mode!=SpaceMode) || (!c.mask && !c.launches && !c.meter && !c.graph && !c.nowPlaying)){
             c.enabled.reset(CrewStations);c.enabled.reset(StarChart);
@@ -388,7 +395,7 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     const bool marine=!wcscmp(host,L"ais.openwaters.io");
     const size_t limit=cap?cap:orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
-    Handle session(WinHttpOpen(L"norad-at-home/1.9 (https://github.com/ChrisToumanian/norad-at-home)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+    Handle session(WinHttpOpen(L"norad-at-home/1.10 (https://github.com/ChrisToumanian/norad-at-home)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
     // Assembling the 100-event global schedule can take tens of seconds.
     // This call runs on the dedicated launch worker, independent of weather.
@@ -486,7 +493,7 @@ AircraftFeed fetchAircraft(Place center){
     feed.retrySeconds=delay;
     return feed;
 }
-MarineFeed parseMarine(const string& body,const Place& center,Tick utc){
+static MarineFeed readMarine(const string& body,const Place& center,Tick utc,const vector<unsigned>* cruise){
     Json root;
     if(!center.valid() || !picojson::parse(root,body).empty() || !root.is<picojson::object>() ||
        str(root,"type")!=L"FeatureCollection" || !root.get("features").is<picojson::array>())return {};
@@ -511,7 +518,9 @@ MarineFeed parseMarine(const string& body,const Place& center,Tick utc){
         Vessel ship;
         ship.mmsi=unsigned(id);
         ship.miles=distanceMiles(center.lat,center.lon,lat,lon);
-        if(ship.miles>MarineGrid::radius)continue;
+        if(cruise){
+            if(std::find(cruise->begin(),cruise->end(),ship.mmsi)==cruise->end())continue;
+        }else if(ship.miles>MarineGrid::radius)continue;
         constexpr double rad=3.14159265358979323846/180;
         double phi=center.lat*rad,d=(lon-center.lon)*rad,t=lat*rad;
         ship.bearing=std::atan2(std::sin(d)*std::cos(t),
@@ -536,9 +545,16 @@ MarineFeed parseMarine(const string& body,const Place& center,Tick utc){
         if(length>=1 && length<=1022)ship.length=int(std::round(length));
         if(type>=1 && type<=99 && std::floor(type)==type)ship.type=int(type);
         ship.stationary=nav==1 || nav==5 || nav==6 || (ship.speed>=0 && ship.speed<1);
+        if(cruise && (ship.type<60 || ship.type>69))continue;
         result.include(ship);
     }
     return result;
+}
+MarineFeed parseMarine(const string& body,const Place& center,Tick utc){
+    return readMarine(body,center,utc,nullptr);
+}
+MarineFeed parseCruiseReports(const string& body,const Place& center,Tick utc,const vector<unsigned>& ids){
+    return readMarine(body,center,utc,&ids);
 }
 MarineFeed fetchMarine(Place center){
     MarineFeed all;

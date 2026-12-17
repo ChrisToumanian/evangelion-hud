@@ -219,6 +219,7 @@ struct Painter {
         // put as the highlight rotates. Keep the compass and legends clear.
         const float cx=94,cy=satellite?78.f:84.f,half=satellite?47.f:54.f;
         vector<RectF> busy={{7,29,13,30},{130,29,51,18},{133,cy+half-15,48,16},{cx-8,cy-8,16,16}};
+        if(l.focus==FlightRestrictions || l.focus==CruiseShips)busy.emplace_back(19,29,112,15);
         if(satellite && (&map==&surface.seaMap || model.satellites.sky.cached))busy.emplace_back(7,109,45,16);
         for(size_t i=0;i<count;++i)busy.emplace_back(points[i].X-10,points[i].Y-10,20,20);
         auto clear=[&](const RectF& r){
@@ -233,6 +234,8 @@ struct Painter {
         unsigned placed=0;
         for(const auto& city:map.cities){
             float x=cx+city.x,y=cy+city.y;
+            if((l.focus==CruiseShips || l.focus==FlightRestrictions) && map.range>=1000 && count &&
+               std::none_of(points,points+count,[&](const auto& p){return std::hypot(p.X-x,p.Y-y)<14;}))continue;
             if(!clear(RectF(x-2,y-2,4,4)))continue;
             RectF bounds;
             auto str=city.name.c_str();
@@ -776,6 +779,31 @@ struct Painter {
         label(launch.status,207,266,89,10.6f,launch.urgent?red:mint,true,L"Consolas");
         g.Restore(saved);
     }
+    bool aprsNote(float x,float width){
+        auto it=model.instruments.find(Aprs);
+        if(it==model.instruments.end())return false;
+        auto& v=it->second;
+        int page=-1;
+        auto index=v.pick(model.viewUtc,&page);
+        if(page<0)return false;
+        const auto& pt=v.points[index];
+        const auto& report=*pt.aprs;
+        const size_t first=page*AprsReport::linesPerPage;
+        const size_t count=std::min(AprsReport::linesPerPage,report.lines.size()-first);
+        // Center short notes like the standard sidebar. The map stays visible.
+        float top=140.f-((count-1)*13.5f+40.f)/2;
+        bool multiple=report.pages()>1;
+        label(config.tr(report.title),x,top,width-(multiple?28.f:0.f),11,hot,false,L"Bahnschrift",true);
+        if(multiple)label(format(L"%d/%u",page+1,unsigned(report.pages())),x+width-28,top,28,9.6f,mint,true,L"Consolas",true);
+        stroke(x,top+9,x+width,top+9,faded(line,165));
+        for(size_t i=0;i<count;++i)
+            label(report.lines[first+i],x,top+20+i*13.5f,width,11.1f,ice,false,L"Consolas",true);
+        float last=top+20+(count-1)*13.5f;
+        stroke(x,last+10,x+width,last+10,faded(line,105));
+        label(config.timeLabel(pt.utc),x,last+21,width,10.5f,mint,false,L"Consolas");
+        for(int i=0;i<3;++i)box(x+width-4-i*6,last+18,4,6,faded(hot,BYTE(255-i*75)));
+        return true;
+    }
     void draw(bool lead){
         if(model.layout.panels.empty()){
             if(l.meter!=Count)forReading(model.sample[l.meter]).meter();
@@ -803,6 +831,7 @@ struct Painter {
         else if(lead && config.on(Adapter) && !model.sample.adapter.available())
             label(config.tr(L"AWAITING DATA"),14,152,292,13,line);
         float x=l.sideLeft(),width=l.sideWidth();
+        if(l.focus==Aprs && l.sideCount() && aprsNote(x,width))return;
         float y=60+21*(4-l.sideCount());
         for(auto id:l.side){
             auto& r=model.sample[id];

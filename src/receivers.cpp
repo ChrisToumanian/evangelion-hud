@@ -75,17 +75,58 @@ void readUps(Instrument& v){
     if(stats.count("battery.charge"))found.add(L"CHARGE",format(L"%.0f",stats["battery.charge"]),L"%");
     if(!found.fields.empty())v=std::move(found);
 }
+wstring aprsText(string_view bytes){
+    // Do not pass packet text through the short-label decoder (320 bytes).
+    // A complete APRS-IS line is at most 512 bytes. Allow longer local notes.
+    if(bytes.empty() || bytes.size()>4096)return {};
+    wstring text(bytes.size(),L' ');
+    int n=MultiByteToWideChar(CP_UTF8,0,bytes.data(),int(bytes.size()),text.data(),int(text.size()));
+    text.resize(n);
+    for(auto& ch:text)if(ch<32 || ch==127)ch=L' ';
+    return text;
+}
+AprsReport::AprsReport(Source origin,wstring body,wstring raw,wstring label)
+    :source(origin),title(std::move(label)),text(std::move(body)),packet(std::move(raw)){
+    // Wrap once per report at the narrowest sidebar width. Break long
+    // unspaced telemetry strings without splitting UTF-16 surrogate pairs.
+    for(size_t start=0;start<text.size();){
+        size_t i=start,space=start;
+        int width=0;
+        while(i<text.size()){
+            wchar_t ch=text[i];
+            int cells=ch>=0x2e80?2:1;
+            if(width+cells>14)break;
+            width+=cells;
+            if(ch==L' ')space=i+1;
+            ++i;
+            if(IS_HIGH_SURROGATE(ch) && i<text.size() && IS_LOW_SURROGATE(text[i]))++i;
+        }
+        if(i<text.size() && text[i]!=L' ' && space>start)i=space;
+        lines.push_back(text.substr(start,i-start));
+        start=text.find_first_not_of(L' ',i);
+    }
+}
 Instrument aprsPositions(string_view data,const Config& c,Tick utc){
     std::map<string,Contact> stations;
+    std::map<string,std::shared_ptr<AprsReport>> messages;
     while(!data.empty()){
         auto end=data.find('\n');auto packet=data.substr(0,end);
         data.remove_prefix(end==string_view::npos?data.size():end+1);
+        if(!packet.empty() && packet.back()=='\r')packet.remove_suffix(1);
         if(packet.empty() || packet.size()>512 || packet[0]=='#')continue;
         auto dest=packet.find('>'),sep=packet.find(':');
         if(dest>9 || sep==string_view::npos || sep<=dest || sep+2>=packet.size())continue;
         string call(packet.substr(0,dest));
         if(!validID(call,9))continue;
         auto pos=packet.substr(sep+1);
+        // Messages and status reports may precede the position in this sample.
+        // Keep the radio addressee, message ID and the complete original line.
+        if((pos[0]==':' && pos.size()>11 && pos[10]==':') || pos[0]=='>'){
+            auto report=std::make_shared<AprsReport>(AprsReport::Stream,aprsText(pos.substr(1)),
+                                                     aprsText(packet),pos[0]==':'?L"MESSAGE":L"STATUS");
+            messages[call]=std::move(report);
+            continue;
+        }
         bool timed=pos[0]=='/'||pos[0]=='@';
         if((!timed && pos[0]!='!' && pos[0]!='=') || pos.size()<size_t(timed?27:20))continue;
         pos.remove_prefix(timed?8:1);
@@ -109,12 +150,14 @@ Instrument aprsPositions(string_view data,const Config& c,Tick utc){
         if(!std::isfinite(pt.lat)||!std::isfinite(pt.lon))continue;
         bool weather=pos[18]=='_';pt.subtitle=weather?L"WX":L"APRS";
         auto tail=pos.substr(19);
+        auto comment=tail;
         if(tail.size()>=7 && tail[3]=='/' && tail.substr(0,7).find_first_not_of("0123456789/")==string_view::npos){
             int az=0,speed=0;
             if(sscanf(string(tail.substr(0,7)).c_str(),"%3d/%3d",&az,&speed)==2 && az<=360){
                 pt.fields.push_back({weather?L"WIND":L"SPEED",std::to_wstring(speed),weather?L"mph":L"kt"});
                 pt.fields.push_back({weather?L"FROM":L"COURSE",std::to_wstring(az),L"°"});
                 if(speed && !weather)pt.subtitle=L"MOBILE";
+                comment.remove_prefix(7);
             }
         }
         if(weather){
@@ -125,10 +168,15 @@ Instrument aprsPositions(string_view data,const Config& c,Tick utc){
                     pt.fields.push_back({L"TEMP",std::to_wstring(c.degrees((temp-32)/1.8)),c.temperatureUnit()});
             }
         }
+        pt.aprs=std::make_shared<AprsReport>(AprsReport::Stream,aprsText(comment),aprsText(packet));
         stations[call]=std::move(pt);
     }
     Instrument card;
-    for(auto& row:stations)card.nearby(c.place,std::move(row.second),10,100);
+    for(auto& [call,pt]:stations){
+        auto message=messages.find(call);
+        if(message!=messages.end())pt.aprs=message->second;
+        card.nearby(c.place,std::move(pt),10,500);
+    }
     return card;
 }
 Instrument readAprs(const Config& c,Tick utc){
@@ -146,7 +194,7 @@ Instrument readAprs(const Config& c,Tick utc){
     Session stream;
     if(!stream.open(region,"14580",3000))return {};
     char request[128];
-    snprintf(request,sizeof(request),"user %s pass -1 vers norad-at-home 1.9 filter r/%.1f/%.1f/150\r\n",
+    snprintf(request,sizeof(request),"user %s pass -1 vers norad-at-home 1.10 filter r/%.1f/%.1f/820\r\n",
             call.c_str(),p.lat,p.lon);
     return aprsPositions(stream.read(request,12000),c,utc);
 }

@@ -100,11 +100,29 @@ const wchar_t* Instrument::airCategory() const{
     if(aqi<=300)return L"VERY UNHEALTHY";
     return L"HAZARDOUS";
 }
-size_t Instrument::pick(Tick utc) const{
+size_t Instrument::pick(Tick utc,int* textPage) const{
+    if(textPage)*textPage=-1;
     const size_t count=links.empty()?points.size():links.size();
     if(!count)return 0;
-    if(deadline && utc<=deadline+30)return 0;
-    return size_t((utc>=stamp?utc-stamp:0)/4)%count;
+    if(kind!=Map && deadline && utc<=deadline+30)return 0;
+    Tick elapsed=utc>=stamp?utc-stamp:0;
+    if(!points.empty() && points.front().aprs){
+        // One timeline drives the marker, caption, packet text and telemetry.
+        auto duration=[](const Contact& p){return 4+(p.aprs?p.aprs->pages()*p.aprs->pageSeconds():0);};
+        Tick cycle=0;
+        for(const auto& p:points)cycle+=duration(p);
+        elapsed%=cycle;
+        for(size_t i=0;i<points.size();++i){
+            const auto& pt=points[i];
+            auto seconds=duration(pt);
+            if(elapsed<seconds){
+                if(textPage && elapsed<seconds-4)*textPage=int(elapsed/pt.aprs->pageSeconds());
+                return i;
+            }
+            elapsed-=seconds;
+        }
+    }
+    return size_t(elapsed/4)%count;
 }
 void sound(int kind){
     // One tiny PCM buffer per tone. Never touch system volume or the microphone.
@@ -198,7 +216,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             }
             if(found==result.end() || found->second.empty()){
                 notices[id]=c.tr(id==Iss?L"No visible pass":id==TrainsSky?L"No group pass":L"No reports");
-                if(!views.count(id) || views[id].offline || id==Alerts || id==Lightning || id==Wildfires || id==Dsn)views.erase(id);
+                if(!views.count(id) || views[id].offline || id==Alerts || id==Lightning || id==Wildfires || id==Dsn || id==FlightRestrictions || id==CruiseShips || id==Aprs)views.erase(id);
                 continue;
             }
             auto& v=found->second;
@@ -310,9 +328,13 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             it=views.erase(it);continue;
         }
         if(v.alertUntil && utc>v.alertUntil)v.warning=false;
-        if(id==Alerts || id==Lightning){
+        if(id==FlightRestrictions && !v.offline && v.deadline && utc>=v.deadline){
+            updateRestrictions(v,utc);
+            if(v.points.empty()){notices[id]=c.tr(L"No reports");it=views.erase(it);continue;}
+        }
+        if(id==Alerts || id==Lightning || id==Aprs){
             v.points.erase(std::remove_if(v.points.begin(),v.points.end(),[&](auto& pt){
-                return (id==Alerts?pt.utc:pt.utc+1800)<=utc;
+                return (id==Alerts?pt.utc:pt.utc+(id==Aprs?900:1800))<=utc;
             }),v.points.end());
             if(v.points.empty()&&!v.offline){it=views.erase(it);continue;}
         }

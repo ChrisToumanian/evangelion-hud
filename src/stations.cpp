@@ -151,7 +151,15 @@ Series parseTelemetry(const wstring& path,Metric feed,const Config& c,Tick utc){
         }
         for(auto key:{"frequency","power","format","carrier","technology","speed","course","temperature","dose","status"})
             if(!get(key).empty() && pt.fields.size()<4)pt.fields.push_back({fromBytes(key),text(key),L""});
-        out[feed].nearby(c.place,pt,10,175);
+        if(feed==Aprs){
+            auto message=aprsText(get("message"));
+            bool comment=message.empty();
+            if(comment){message=aprsText(get("description"));pt.subtitle=L"APRS";}
+            if(pt.subtitle.empty())pt.subtitle=L"APRS";
+            pt.aprs=std::make_shared<AprsReport>(AprsReport::Csv,std::move(message),aprsText(get("packet")),
+                                                 comment?L"COMMENT":L"MESSAGE");
+        }
+        out[feed].nearby(c.place,pt,10,feed==Aprs?500:175);
     }
     return out;
 }

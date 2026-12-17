@@ -30,7 +30,7 @@ template<typename... Args> wstring format(const wchar_t* pattern, Args... args) 
 }
 
 enum Metric { Cpu, Ram, Disk, Rx, Tx, Gpu, Battery, Processes, Audio, Idle, Clock, Uptime, Weather, SystemInfo, Weekly, Aircraft, Satellites, LocalDate, Temperatures, Fans, Adapter, Marine, Count,
-    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, EndMetric };
+    Repeater, Broadcast, RadioWx, HF, Aprs, Airfields, Towers, HamPass, SpaceWx, Quakes, Fires, Wildfires, Lightning, AirQuality, Radar, Volcano, Ocean, Tides, Alerts, Radiation, Iss, Moon, Sun, Planets, Asteroids, Meteors, TrainsSky, Daylight, Reentry, Voyager, Dsn, Juno, CrewStations, StarChart, Vram, GpuWatts, CpuWatts, DiskIO, Health, Latency, Connectivity, TopApps, Spectrum, BatteryLife, LocalAI, Ups, TotalQuakes, TotalPlanes, TotalSats, Outages, Cables, PowerGrid, Renewables, Water, Rail, Road, Peaks, Lookouts, Snow, Pressure, Stations, Metar, Zulu, Julian, GpsWeek, Sidereal, Locator, Declination, Position, Antipode, WorldTime, EventLog, PcPower, EnergyUse, PowerCost, PlugPower, GenerationMix, GridCapacity, GridForecast, Plants, SolarPotential, FlightRestrictions, CruiseShips, EndMetric };
 constexpr unsigned bit(Metric m) { return m<Count?1u << m:0; }
 constexpr bool extra(Metric id){return id>Count && id<EndMetric;}
 // Auto followed by the Readings categories in their display order.
@@ -39,8 +39,8 @@ enum Mode {AllMode,SystemMode,HardwareMode,NetworkMode,TrafficMode,RadioMode,Spa
 inline constexpr const wchar_t* modes[]{L"Auto",L"System",L"Hardware",L"Network",L"Traffic",
     L"Radio",L"Space",L"Environment",L"Global",L"Local",L"Time and place",L"Energy"};
 static_assert(std::size(modes)==ModeCount);
-enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,EnergyGroup,NetworkGroup,GroupCount};
-inline constexpr Mode groupModes[]{RadioMode,SpaceMode,EnvironmentMode,HardwareMode,GlobalMode,LocalMode,TimeMode,EnergyMode,NetworkMode};
+enum Group {RadioGroup,SpaceGroup,EarthGroup,HardwareGroup,GlobalGroup,LocalGroup,TimeGroup,EnergyGroup,NetworkGroup,TrafficGroup,GroupCount};
+inline constexpr Mode groupModes[]{RadioMode,SpaceMode,EnvironmentMode,HardwareMode,GlobalMode,LocalMode,TimeMode,EnergyMode,NetworkMode,TrafficMode};
 static_assert(std::size(groupModes)==GroupCount);
 struct Channel {Metric id;const wchar_t* name; Metric feed; Group group;const wchar_t* source;unsigned seconds;};
 inline constexpr Channel channels[]{
@@ -48,7 +48,7 @@ inline constexpr Channel channels[]{
     {Broadcast,L"AM / FM radio",Broadcast,RadioGroup,L"FCC / HIFLD USA",86400},
     {RadioWx,L"Weather radio",RadioWx,RadioGroup,L"NOAA NWR USA",86400},
     {HF,L"HF propagation",HF,RadioGroup,L"N0NBH • HamQSL",1800},
-    {Aprs,L"APRS traffic",Aprs,RadioGroup,L"APRS-IS / CSV",300},
+    {Aprs,L"APRS traffic",Aprs,RadioGroup,L"APRS World / IS / CSV",300},
     {Airfields,L"Airports",Airfields,RadioGroup,L"OurAirports",86400},
     {Towers,L"Cell towers",Towers,RadioGroup,L"HIFLD USA",86400},
     {HamPass,L"Amateur passes",Iss,RadioGroup,L"CelesTrak / AMSAT",1800},
@@ -125,6 +125,8 @@ inline constexpr Channel channels[]{
     {GridForecast,L"Grid forecast",PowerGrid,EnergyGroup,L"California ISO",900},
     {Plants,L"Power plants",Plants,EnergyGroup,L"WRI 2021",86400},
     {SolarPotential,L"Solar potential",Snow,EnergyGroup,L"Open-Meteo",3600},
+    {FlightRestrictions,L"Flight restrictions",FlightRestrictions,TrafficGroup,L"FAA TFR",300},
+    {CruiseShips,L"Cruise ships",CruiseShips,TrafficGroup,L"Open Waters AIS",300},
 };
 static_assert(std::size(channels)==EndMetric-Count-1);
 constexpr const Channel& channel(Metric id){return channels[int(id)-Count-1];}
@@ -471,12 +473,16 @@ struct DsnLink {
     bool receiving=false,transmitting=false;
     vector<double> history;
 };
+struct FlightArea;
+struct AprsReport;
 struct Contact {
     wstring name,subtitle;
     vector<FieldValue> fields;
     double miles=0,bearing=0,lat=0,lon=0,strength=0;
     Tick utc=0,subtitleAt=0,cautionUntil=0;
     bool withDate=false;
+    std::shared_ptr<const FlightArea> restriction{};
+    std::shared_ptr<const AprsReport> aprs{};
     wstring description(const Config& c) const {return subtitleAt?c.timeLabel(subtitleAt,withDate):c.tr(subtitle);}
 };
 struct JovianView;
@@ -507,7 +513,7 @@ struct Instrument {
     }
     void add(wstring key,wstring value,wstring unit=L"");
     void nearby(const Place& p,Contact entry,size_t limit=10,double range=100);
-    size_t pick(Tick utc) const;
+    size_t pick(Tick utc,int* textPage=nullptr) const;
     bool empty() const {return headline.empty() && points.empty() && links.empty() && fields.empty() && frames.empty();}
 };
 using Series=std::map<Metric,Instrument>;
@@ -624,7 +630,7 @@ struct Panel {
 };
 struct Layout : Panel {
     vector<Metric> queue;
-    bool held=false;
+    bool held=false,manuallyPlaced=false;
     Grid grid;
     vector<Panel> panels, strips; // Empty at 1 × 1.
     // The assigned readings and the positions they occupy have separate clocks.
@@ -676,6 +682,7 @@ struct Model {
     void showAircraft(Tick now);
     void showMarine(Tick now);
     void showSatellites(Tick now);
+    void shuffleOnce(const Config& c);
     void arrange(const Config& c,Tick now=GetTickCount64());
     void details(Panel& panel,const Config& c) const;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
@@ -737,7 +744,7 @@ RECT anchor(RECT work,int width,int height,int corner,int margin);
 inline RECT anchor(RECT work,int size,int corner,int margin){return anchor(work,size,size,corner,margin);}
 vector<Screen> screens();
 
-constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21, previewMsg=WM_APP+24;
+constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21, previewMsg=WM_APP+24, shuffleMsg=WM_APP+25;
 struct PlaceSearch {
     wstring query,notice;
     vector<Place> results;

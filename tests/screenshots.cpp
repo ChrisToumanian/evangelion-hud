@@ -167,6 +167,59 @@ bool captureFlightGrid(Model& m,const Config& config){
     m.arrange(config);
     return captureHud(m,config,L"docs/flight-grid.png");
 }
+// Examples use invented notices, AIS reports and radio messages. Never capture live traffic.
+bool captureTrafficAndRadio(){
+    Config c;c.selectMode(TrafficMode);c.place={L"Murrieta",33.55,-117.21};
+    auto save=[&](Metric id,Instrument& v,const wchar_t* file){
+        Model m;m.viewUtc=v.stamp;m.layout.grid=Grid{400,1,1};m.layout.focus=id;
+        m.sample.extraViews={id};m.instruments[id]=v;m.arrange(c);
+        return captureHud(m,c,file);
+    };
+    const Tick now=unixBase+1797433951;
+    Instrument zones;zones.kind=Instrument::Map;zones.stamp=now;
+    auto zone=[&](const wchar_t* name,double miles,double bearing,double radius,bool active){
+        auto area=std::make_shared<FlightArea>();
+        area->id=L"6/000"+std::to_wstring(zones.points.size()+1);
+        area->altitude=L"SFC–8500";
+        area->windows.push_back({active?now-3600:now+1800,now+6800});
+        auto& ring=area->outlines.emplace_back();
+        for(int i=0;i<=36;i++)ring.push_back({float(miles*sin(bearing*deg)+radius*cos(10*i*deg)),
+                                              float(miles*cos(bearing*deg)+radius*sin(10*i*deg))});
+        Contact p;p.name=name;p.subtitle=L"HAZARDS";p.restriction=area;p.miles=miles;p.bearing=bearing;
+        zones.points.push_back(p);
+    };
+    zone(L"DEMO RIDGE",68,48,24,true);
+    zone(L"SAMPLE BASIN",92,312,17,false);
+    zone(L"DEMO VALLEY",121,115,27,false);
+    zone(L"SAMPLE PEAK",140,14,15,true);
+    zone(L"DEMO RANGE",176,67,14,false);
+    updateRestrictions(zones,now);
+    if(!save(FlightRestrictions,zones,L"docs/flight-restrictions.png"))return false;
+
+    c.place={L"Miami",25.76,-80.19};
+    Instrument ships;ships.kind=Instrument::Map;ships.stamp=now;ships.range=180;
+    auto ship=[&](const wchar_t* name,double miles,double bearing,int course){
+        Contact p;p.name=name;p.miles=miles;p.bearing=bearing;p.strength=course;
+        p.fields={{L"MMSI",format(L"%09u",unsigned(ships.points.size()+1)),L""},{L"SPEED",L"16.5",L"KT"},
+                  {L"COURSE",format(L"%03d",course),L"°"},{L"LENGTH",L"320",L"m"}};
+        ships.points.push_back(p);
+    };
+    ship(L"OCEAN AURORA",43,59,160);ship(L"SEA LIGHT",62,142,190);
+    ship(L"TIDAL",87,24,15);ship(L"ORCHID",93,218,223);
+    ship(L"BLUE STAR",108,104,84);ship(L"VOYAGER",135,170,357);
+    ship(L"HORIZON",142,54,299);ship(L"DAYBREAK",157,16,89);
+    if(!save(CruiseShips,ships,L"docs/cruise-ships.png"))return false;
+
+    c.selectMode(RadioMode);c.place={L"Murrieta",33.55,-117.21};
+    auto v=aprsPositions("TEST-7>APRS:!3342.00N/11705.40W>278/021Field team checking in from the north ridge. Clear skies and light winds. Next report at 21:00.\n"
+                    "TEST-8>APRS:!3320.00N/11721.30W-Remote weather station. Temperature 18 C.\n"
+                    "TEST-9>APRS:!3340.00N/11742.30W>123/018\n"
+                    "TEST-2>APRS:!3331.50N/11710.90W>270/013\n",c,now);
+    auto it=std::find_if(v.points.begin(),v.points.end(),[](auto& pt){return pt.name==L"TEST-7";});
+    if(it==v.points.end())return false;
+    std::iter_swap(v.points.begin(),it);v.stamp=now;
+    return save(Aprs,v,L"docs/aprs-message.png");
+}
 bool captureMarine(){
     // Synthetic reports only. Never save identities from a live harbor feed.
     Config c;
@@ -384,6 +437,7 @@ int render(){
     s.tab=6;s.build();
     ok&=capture(s,L"docs/marine-settings.png");
     ok&=captureMarine();
+    ok&=captureTrafficAndRadio();
     ok&=captureCompactSky();
     ok&=captureTracking();
     ok&=captureEnergy();

@@ -19,6 +19,32 @@ static int testHiddenSettings(){
     for(int cycle=0;cycle<2;++cycle){
         dialog.open(nullptr,config,false);
         CHECK(dialog.window && !IsWindowVisible(dialog.window));
+        auto shuffle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Shuffle sections");
+        auto automatic=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Automatic shuffle");
+        CHECK(shuffle && automatic && config.shuffle);
+        RECT bar{},switchRect{};
+        CHECK(GetWindowRect(shuffle,&bar) && GetWindowRect(automatic,&switchRect));
+        CHECK(bar.right<=switchRect.left && bar.top==switchRect.top && switchRect.right-switchRect.left>=dialog.px(58));
+        // Count the distinct commands without launching a second tray app.
+        struct Commands {int once=0,changed=0;} events;
+        SUBCLASSPROC probe=[](HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR ref)->LRESULT{
+            auto& events=*reinterpret_cast<Commands*>(ref);
+            if(msg==shuffleMsg){++events.once;return 0;}
+            if(msg==changedMsg){++events.changed;return 0;}
+            return DefSubclassProc(w,msg,wp,lp);
+        };
+        CHECK(SetWindowSubclass(dialog.window,probe,1,reinterpret_cast<DWORD_PTR>(&events)));
+        dialog.owner=dialog.window;
+        SendMessageW(shuffle,BM_CLICK,0,0);
+        CHECK(config.shuffle && events.once==1 && events.changed==0);
+        SendMessageW(automatic,BM_CLICK,0,0);
+        CHECK(!config.shuffle && events.once==1 && events.changed==1);
+        SendMessageW(shuffle,BM_CLICK,0,0);
+        CHECK(!config.shuffle && events.once==2 && events.changed==1);
+        SendMessageW(automatic,BM_CLICK,0,0);
+        CHECK(config.shuffle && events.once==2 && events.changed==2);
+        dialog.owner=nullptr;
+        CHECK(RemoveWindowSubclass(dialog.window,probe,1));
         auto utc=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Use UTC (Zulu)");
         CHECK(utc && !config.useUtc);
         SendMessageW(utc,BM_CLICK,0,0);
@@ -1299,6 +1325,39 @@ static int testStacks(){
     data.cooling.temps={{L"GPU",88,Sensor::Celsius,85}};
     data.adapter={L"Wi-Fi",L"192.168.1.42",L"100 Mbps",L"203.0.113.27"};
     data.song={L"A long scrolling title for the movement check",L"Artist",1,200,.4f};
+    for(bool automatic:{false,true})for(int size:{1,2}){
+        Config opts=c;opts.shuffle=automatic;
+        Model m;auto& l=m.layout;l.rng.seed(52);
+        l.grid=Grid{400,size,size};m.strip.key=L"launch";
+        // History-based side columns appear on the second sample. Start
+        // with all sections present so the grid footprint stays constant.
+        m.update(opts,data,1000);m.update(opts,data,2000);
+        l.held=true;
+        for(int pass=0;pass<4;pass++){
+            const auto order=l.order,stripOrder=l.stripOrder;
+            const auto side=l.side,sources=l.sources;
+            const bool flip=l.flip;
+            const auto focus=l.focus;
+            const Tick moveAt=l.moveAt,focusAt=l.focusAt;
+            m.shuffleOnce(opts);
+            CHECK(l.held && opts.shuffle==automatic && l.focus==focus && l.sources==sources);
+            CHECK(l.moveAt==moveAt && l.focusAt==focusAt);
+            if(size==1)CHECK(side!=l.side && l.flip!=flip);
+            else CHECK(l.order!=order && l.stripOrder!=stripOrder);
+            const auto placed=l.order,bars=l.stripOrder;
+            const auto companions=l.side;
+            const auto stacks=l.grid.stacks.before;
+            m.update(opts,data,3000+pass*1000);
+            CHECK(l.order==placed && l.stripOrder==bars && l.side==companions && l.grid.stacks.before==stacks);
+        }
+        if(!automatic){
+            const auto placed=l.order,bars=l.stripOrder;
+            bool flip=l.flip;
+            l.held=false;
+            for(Tick tick=7000;tick<45000;tick+=1000)m.update(opts,data,tick);
+            CHECK(l.order==placed && l.stripOrder==bars && l.flip==flip);
+        }
+    }
     for(int corner=0;corner<4;++corner){
         Model m;auto& l=m.layout;l.rng.seed(57);
         l.grid=Grid{321,2,2,corner};m.strip.key=L"launch";
@@ -1661,6 +1720,13 @@ int main(int argc,char** argv){
         CHECK(restored.mode==SpaceMode && restored.on(Cpu) && restored.on(Dsn));
         restored.selectMode(TrafficMode);
         CHECK(!restored.on(Moon) && restored.on(Aircraft) && restored.on(Marine) && !restored.timeEnabled());
+        CHECK(restored.on(FlightRestrictions) && restored.on(CruiseShips));
+        restored.enabled.reset(CruiseShips);
+        CHECK(saveConfig(path,restored) && loadConfig(path,restored));
+        CHECK(restored.on(FlightRestrictions) && !restored.on(CruiseShips));
+        restored.setAllReadings(false);
+        CHECK(saveConfig(path,restored) && loadConfig(path,restored));
+        CHECK(!restored.on(FlightRestrictions) && !restored.on(CruiseShips));
         restored.selectMode(AllMode);
         CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
         restored.selectMode(SpaceMode);

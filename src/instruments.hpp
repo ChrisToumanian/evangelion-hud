@@ -62,6 +62,17 @@ void projectJuno(Instrument& view,const Place& place,Tick utc);
 Series getViews(Metric feed,const Config& c,Tick utc,Load get=downloadFeed);
 Series parseTelemetry(const wstring& path,Metric feed,const Config& c,Tick utc);
 wstring telemetryPath();
+struct AprsReport {
+    enum Source {World,Stream,Csv} source;
+    static constexpr size_t linesPerPage=9;
+    wstring title,text,packet;
+    vector<wstring> lines;
+    AprsReport(Source source,wstring text,wstring packet={},wstring title=L"COMMENT");
+    size_t pages() const {return (lines.size()+linesPerPage-1)/linesPerPage;}
+    unsigned pageSeconds() const {return lines.size()<=3?5:lines.size()<=6?7:9;}
+};
+wstring aprsText(string_view bytes);
+wstring recentAprsPackets(const wstring& call,Load get=downloadFeed);
 Instrument aprsPositions(string_view packets,const Config& c,Tick utc);
 Instrument readAprs(const Config& c,Tick utc);
 void readUps(Instrument& v);
@@ -82,6 +93,21 @@ struct EnergyMeter {
 };
 double shellyWatts(const string& json);
 Instrument powerPlants(const Place& place);
+struct FlightArea {
+    struct Window { Tick start,end; };
+    struct Point { float east,north; }; // Miles from the configured location.
+    vector<vector<Point>> outlines;
+    vector<Window> windows;
+    wstring id,altitude;
+    const Window* next(Tick utc) const {
+        for(const auto& slot:windows)if(slot.end>utc)return &slot;
+        return nullptr;
+    }
+};
+MarineFeed parseCruiseReports(const string& body,const Place& center,Tick utc,const vector<unsigned>& ids);
+Instrument cruiseShips(const Place& place,Tick utc,Load get);
+Instrument flightRestrictions(const Place& place,Tick utc,Load get);
+void updateRestrictions(Instrument& v,Tick utc);
 struct LocalReader {
     struct Impl;
     std::unique_ptr<Impl> impl;

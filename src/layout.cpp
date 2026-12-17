@@ -66,6 +66,30 @@ void Model::details(Panel& p,const Config& c) const {
     }
 }
 
+void Model::shuffleOnce(const Config& c){
+    // Move the sections already on screen, without advancing the reading
+    // queue, releasing Hold, or restarting any automatic timers.
+    auto rearrange=[&](auto& slots){
+        if(slots.size()<2)return;
+        auto before=slots;
+        std::shuffle(slots.begin(),slots.end(),layout.rng);
+        if(slots==before)std::rotate(slots.begin(),slots.begin()+1,slots.end());
+    };
+    layout.manuallyPlaced=!c.shuffle;
+    if(layout.grid.capacity()==1){
+        rearrange(layout.side);
+        if(layout.sideCount())layout.flip=!layout.flip;
+        layout.bands=!layout.bands;
+    }else{
+        rearrange(layout.order);
+        rearrange(layout.stripOrder);
+        if(layout.panels.size()==1 && layout.panels.front().sideCount())
+            layout.reversed[0]=!layout.reversed[0];
+    }
+    arrange(c);
+    if(layout.grid.capacity()>1)layout.moveStrip();
+}
+
 void Model::arrange(const Config& c,Tick now){
     // Keep the column, highlighted marker and name on a single report.
     auto trafficReadings=[&](Panel& p){
@@ -94,6 +118,17 @@ void Model::arrange(const Config& c,Tick now){
             auto fields=v.fields;
             if(!v.points.empty()){
                 const auto& pt=v.points[v.pick(viewUtc)];
+                if(pt.restriction){
+                    const auto& area=*pt.restriction;
+                    auto window=area.next(viewUtc);
+                    if(!window)return;
+                    p.side.clear();
+                    row(L"NOTAM",area.id,L"");
+                    row(L"START",c.timeLabel(window->start,true),L"");
+                    row(L"EXPIRES",c.timeLabel(window->end,true),L"");
+                    if(!area.altitude.empty())row(L"ALTITUDE",c.tr(area.altitude),L"");
+                    return;
+                }
                 if(!pt.fields.empty())fields=pt.fields;
                 if(v.kind==Instrument::Map && pt.utc && pt.utc<=viewUtc && fields.size()<4)
                     fields.push_back({L"AGE",std::to_wstring((viewUtc-pt.utc)/60),L"min"});
@@ -189,7 +224,8 @@ void Model::arrange(const Config& c,Tick now){
     sources.clear();
     for(const auto& p:cells)sources.push_back(p.focus);
     if(cells.empty())cells.emplace_back();
-    if(layout.order.size()!=cells.size() || !c.shuffle){
+    const bool keepPlacement=c.shuffle || layout.manuallyPlaced;
+    if(layout.order.size()!=cells.size() || !keepPlacement){
         layout.order.resize(cells.size());
         std::iota(layout.order.begin(),layout.order.end(),0);
     }
@@ -247,7 +283,7 @@ void Model::arrange(const Config& c,Tick now){
         bool preferMeter=(bars.size()%2)==0;
         if(!addBar(preferMeter) && !addBar(!preferMeter))break;
     }
-    if(layout.stripOrder.size()!=bars.size() || !c.shuffle){
+    if(layout.stripOrder.size()!=bars.size() || !keepPlacement){
         layout.stripOrder.resize(bars.size());
         std::iota(layout.stripOrder.begin(),layout.stripOrder.end(),0);
     }
@@ -289,7 +325,7 @@ void Model::arrange(const Config& c,Tick now){
         p.compact=true;
         if(grid.capacity()>2 && p.focus!=Aircraft && p.focus!=Marine)details(p,c);
         p.flip=layout.flip!=bool(i%2);
-        if(c.shuffle && layout.reversed[i])p.flip=!p.flip;
+        if(keepPlacement && layout.reversed[i])p.flip=!p.flip;
         int x=int(i)%grid.columns;
         if(grid.corner&1)x=grid.columns-1-x;
         p.innerLeft=x>0;
@@ -311,7 +347,7 @@ void Model::arrange(const Config& c,Tick now){
             offset+=saved;
         }
     }
-    layout.arrangeStacks(c.shuffle);
+    layout.arrangeStacks(keepPlacement);
 }
 void Layout::arrangeStacks(bool shuffle){
     auto& stacks=grid.stacks;
@@ -407,7 +443,8 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     }
     if(!contains(percent,meter))meter=percent.empty()?Count:percent.front();
     if(!contains(live,graph))graph=live.empty()?Count:live.front();
-    if(!c.shuffle) {flip=bands=false;side.clear();reversed.fill(false);}
+    if(c.shuffle)manuallyPlaced=false;
+    else if(!manuallyPlaced){flip=bands=false;side.clear();reversed.fill(false);}
     side.erase(std::remove_if(side.begin(),side.end(),[&](Metric id){return !contains(small,id);}),side.end());
     for(Metric id:{Ram,Disk,Rx,Tx,Cpu,Gpu,Battery,Audio,Processes,Idle})
         if(side.size()<4 && contains(small,id) && !contains(side,id))side.push_back(id);
