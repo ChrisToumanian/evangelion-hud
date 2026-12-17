@@ -12,6 +12,88 @@ using namespace hud;
 
 #include "instruments.inc"
 
+static int testSkins(){
+    Skin custom;
+    CHECK(parseSkin(R"({"version":1,"name":"Vector","colors":{"primary":"#5588ff"},
+        "layouts":{"*":"levels","Flight grid":["vector","plate"]},
+        "fields":{"number":{"font":"serif","ink":"paper","x":17}},
+        "art":{"plot":[{"shape":"line","points":[0,6,30,12],"ink":"guide","motion":"pulse","offset":2}]}})",custom));
+    CHECK(custom.colors[Skin::Primary]==RGB(85,136,255) && custom.number.x==17);
+    CHECK(custom.layouts[Aircraft][0]==Skin::Vector && custom.layouts[Aircraft][1]==Skin::Plate);
+    CHECK(custom.layouts[Moon][0]==Skin::Levels && custom.art[Skin::PlotArt][0].motion==Skin::Mark::Pulse);
+    for(auto bad:{R"({"version":1,"name":"Broken"}suffix)",R"({"version":1,"name":"X","art":2})",
+                  R"({"version":1,"name":"X","fields":{"number":{"font":"body","ink":"guide","size":999}}})",
+                  R"({"version":1,"name":"X","layouts":{"*":["orbit"]}})",
+                  R"({"version":1,"name":"X","colors":{"primary":"#12345X"}})",
+                  R"({"version":1,"name":"X","art":{"side":[{"shape":"line","points":[1,2,3],"ink":"guide"}]}})",
+                  R"({"version":1,"name":"X","art":{"bar":[{"shape":"line","points":[1,2,3,4],"ink":"paper","period":0}]}})"})
+        CHECK(!parseSkin(bad,custom));
+    CHECK(!parseSkin(std::string(65537,' '),custom) && !parseSkin(std::string(1000,'['),custom));
+    CHECK(custom.name==L"Vector");
+    CHECK(skins().size()>=2 && !skins()[Skin::Evangelion].art[Skin::PanelArt].empty());
+    CHECK(skins()[Skin::Evangelion].layouts[Aircraft][0]==Skin::Track);
+    CHECK(skins()[Skin::Evangelion].blocks.at(Aircraft).cells.size()==4);
+    CHECK(!parseSkin(R"({"version":1,"name":"Bad","blocks":{"Moon":{"cells":{"PHASE":null}}}})",custom));
+    Config c;c.setAllReadings(false);c.setReading(Aircraft,true);
+    c.aircraftMap=false;c.animate=false;
+    Model m;m.viewUtc=1739000100;
+    auto& l=m.layout;l.focus=Aircraft;l.grid=Grid{400,1,1};
+    m.air.select(c.place);
+    m.air.accept({{{L"SAMPLE",6.4,51,58,12475,318,1152}},true},c.place,GetTickCount64());
+    Surface s;CHECK(s.resize(l.grid));
+    auto paint=[&](){
+        m.arrange(c);s.render(m,c);
+        return vector<uint32_t>(s.pixels,s.pixels+s.pixelCount());
+    };
+    auto original=paint();
+    CHECK(!l.widePlot && l.sideCount()==4 && !c.theme());
+    c.skin=Skin::Evangelion;
+    auto full=paint();
+    CHECK(full!=original && l.widePlot && l.sideCount()==4 && l.mainLeft()==l.left());
+    CHECK(l.details.front().value==L"12475");
+    ++m.viewUtc;
+    CHECK(full==paint());
+    c.animate=true;
+    auto motion=paint();++m.viewUtc;
+    CHECK(motion!=paint());
+    l.flip=true;
+    CHECK(paint()!=full && l.widePlot && l.mainLeft()==l.left());
+    l.flip=false;
+    c.skin=Skin::Default;
+    CHECK(paint()==original && !l.widePlot);
+    c.skin=Skin::Evangelion;
+    Panel p;p.focus=Quakes;m.instruments[Quakes].kind=Instrument::Map;
+    CHECK(m.spanPlot(p,c));
+    p.details.push_back({L"DEPTH",L"3.0",L"km"});
+    CHECK(m.spanPlot(p,c));p.flip=true;CHECK(!m.spanPlot(p,c));
+    p.flip=false;p.details[0].value=wstring(24,L'X');CHECK(!m.spanPlot(p,c));
+    p.focus=Aprs;p.details.clear();p.details.push_back({L"AGE",L"4",L"min"});
+    CHECK(!m.spanPlot(p,c));
+    l.companions={{Cpu},{},{Tx}};
+    CHECK(l.swapCompanions() && l.companions[0][0]==Tx && l.companions[2][0]==Cpu);
+    CHECK(l.details.front().value==L"12475");
+    l.companions={{Cpu}};CHECK(!l.swapCompanions());
+
+    // On the narrow side of a map the complete frequency must still be visible.
+    // Flipping the grid switches the side containing the frequency field.
+    c.setAllReadings(false);c.setReading(Repeater,true);c.animate=false;
+    c.place={L"Murrieta",33.5539,-117.2139};
+    m.sample.extraViews={Repeater};l.focus=Repeater;
+    auto& v=m.instruments[Repeater];v.kind=Instrument::Map;v.range=20;
+    v.points.emplace_back();
+    auto& pt=v.points.front();pt.name=L"W6GTR";pt.miles=10.5;pt.bearing=103;
+    pt.fields={{L"FREQUENCY",L"146.8050",L"MHz"},{L"OFFSET",L"−0.600",L"MHz"},
+               {L"TONE",L"100.0",L"Hz"},{L"MODE",L"FM",L""}};
+    for(int cell:{320,400,480})for(bool flip:{false,true}){
+        l.grid=Grid{cell,1,1};l.flip=flip;CHECK(s.resize(l.grid));
+        pt.fields.front().value=L"146.8050";auto before=paint();
+        CHECK(l.widePlot && l.sideCount()==4 && before==paint());
+        pt.fields.front().value=L"146.8051";
+        CHECK(before!=paint());
+    }
+    return 0;
+}
+
 static int testSaver(){
     // Use only synthetic local values, even on a machine with no display sensors.
     Config c;c.setAllReadings(false);c.setReading(Weather,true);c.setReading(Moon,true);
@@ -173,6 +255,16 @@ static int testHiddenSettings(){
     for(int cycle=0;cycle<2;++cycle){
         dialog.open(nullptr,config,false);
         CHECK(dialog.window && !IsWindowVisible(dialog.window));
+        HWND selector=nullptr;
+        do{
+            selector=FindWindowExW(dialog.window,selector,L"COMBOBOX",nullptr);
+            CHECK(selector);
+        }while(SendMessageW(selector,CB_FINDSTRINGEXACT,-1,LPARAM(L"Evangelion"))!=1);
+        for(int i:{1,0}){
+            SendMessageW(selector,CB_SETCURSEL,i,0);
+            dialog.action(GetDlgCtrlID(selector),CBN_SELCHANGE);
+            CHECK(config.skin==size_t(i));
+        }
         auto shuffle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Shuffle sections");
         auto automatic=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Automatic shuffle");
         CHECK(shuffle && automatic && config.shuffle);
@@ -1344,7 +1436,36 @@ static int testMaps(){
     return 0;
 }
 
+static int testClockAlignment(){
+    for(bool zulu:{false,true})for(bool combined:{false,true}){
+        Config c;c.setAllReadings(false);c.skin=Skin::Evangelion;c.animate=false;c.useUtc=zulu;
+        c.mask=bit(Clock)|(combined?bit(LocalDate)|bit(Uptime):0);
+        Model m;auto& grid=m.layout.grid;grid=Grid{400};
+        m.update(c,{},1000);m.showTime=true;
+        Surface frame;CHECK(frame.resize(grid));
+        auto capture=[&](int offset){
+            m.viewUtc=parseLaunchTime(L"2026-12-16T18:35:00Z")+offset;
+            frame.render(m,c,nullptr,false);
+            return vector<uint32_t>(frame.pixels,frame.pixels+frame.pixelCount());
+        };
+        auto initial=capture(9);
+        for(int t:{10,11,18,59,60}){
+            auto next=capture(t);
+            CHECK(next!=initial);
+            // The clock is right aligned. None of the left-hand digits may
+            // shift, even if both seconds change width or the minute rolls.
+            int left=frame.grid.px(combined?219:180),end=frame.grid.px(t==60?243:260);
+            for(int y=0;y<frame.grid.visibleHeight();++y){
+                auto i=y*frame.grid.width();
+                CHECK(std::equal(initial.begin()+i+left,initial.begin()+i+end,next.begin()+i+left));
+            }
+        }
+    }
+    return 0;
+}
+
 static int testTimeStrip(){
+    CHECK(testClockAlignment()==0);
     Config c;c.setAllReadings(false);
     Surface frame;
     for(int size:{1,2})for(int corner=0;corner<4;++corner)for(int fields=0;fields<8;fields++){
@@ -1887,6 +2008,8 @@ int main(int argc,char** argv){
     Gdiplus::GdiplusStartupInput in;ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token,&in,nullptr)==Gdiplus::Ok);
     CHECK(testHiddenSettings()==0);
+    CHECK(testSkins()==0);
+    std::cout<<"Skin parsing, map overlays, independent side cells and rendering passed."<<std::endl;
     CHECK(testSaver()==0);
     std::cout<<"Screensaver clock, sparse layouts, aspect ratios and input dismissal passed."<<std::endl;
     std::cout<<"Settings creation and tab rebuilds stayed hidden until requested."<<std::endl;
@@ -2033,7 +2156,7 @@ int main(int argc,char** argv){
         fclose(f);
         CHECK(loadConfig(path,restored) && !restored.wantsWeather());
     }
-    CHECK(c.language==Language::English && c.decorativeJapanese);
+    CHECK(c.skin==Skin::Default && c.language==Language::English && c.decorativeJapanese);
     CHECK(languageFromCode(L"unsupported")==Language::English);
     for(auto& locale:locales){
         Config prefs;
@@ -2041,9 +2164,10 @@ int main(int argc,char** argv){
         CHECK(wstring(prefs.locale().code)==locale.code);
         for(bool show:{false,true}){
             prefs.decorativeJapanese=show;
+            prefs.skin=show?Skin::Default:Skin::Evangelion;
             Config saved;
             CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
-            CHECK(saved.language==prefs.language && saved.decorativeJapanese==show);
+            CHECK(saved.skin==prefs.skin && saved.language==prefs.language && saved.decorativeJapanese==show);
             Sample data{};
             traffic(data[Rx],1234,true);
             data[Weather].title=L"WEATHER";data[Weather].detail=L"CLOUDY";data[Weather].digits=L"10";

@@ -13,7 +13,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Pass, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
@@ -544,7 +544,11 @@ void Settings::build(){
         button(Shuffle,tr(L"Automatic shuffle"),440-switchWidth,300,switchWidth,32);
         button(Animate,tr(L"Fade between readings"),20,338,420,32);
         button(Pass,tr(L"Let clicks pass through the HUD"),20,376,420,32);
-        button(Decorative,tr(L"Decorative Japanese text"),20,414,420,32);
+        button(Decorative,tr(L"Decorative Japanese text"),20,414,207,32);
+        text(tr(L"Skin"),235,422,55);
+        auto skin=combo(SkinPick,290,417,150);
+        for(const auto& option:skins())populate(skin,tr(option.name.c_str()));
+        choose(skin,int(cfg->skin));
         runAtStartup=startup.enabled();
         button(Startup,tr(L"Run at startup"),20,452,204,32);
         button(UseUtc,tr(L"Use UTC (Zulu)"),235,452,205,32);
@@ -793,6 +797,9 @@ void Settings::action(int id,int code){
         if(selected<0)return;
         switch(id){
         case ModePick:lockLimit=false;if(selected<ModeCount)cfg->selectMode(Mode(selected));break;
+        case SkinPick:
+            if(size_t(selected)>=skins().size())return;
+            cfg->skin=size_t(selected);break;
         case LanguagePick:
             if(selected>=int(std::size(locales))||selected==int(cfg->language))return;
             cfg->language=Language(selected);

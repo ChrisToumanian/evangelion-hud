@@ -1,18 +1,14 @@
 # NORAD@home
 
-**Design notes · Windows x64 · 400 × 400 logical pixels at the default 125% size**
+**Design notes · Windows x64**
 
-The portable app uses **Windshield**. Its large instrument remains readable at a glance, while the narrow column and two horizontal strips give the smaller readings room to move. The artwork below explores three layouts with example values. See the [user guide](README.md) for screenshots, supported readings and build instructions.
+The default skin uses a large instrument, smaller side readings and horizontal strips. [Evangelion](Skins/) can expand maps across both tracks, position telemetry around the map and draw a custom layout for each field. Both skins share the same model, timers and reading selection.
 
-| Layout | What gets the most space | What can move |
-| --- | --- | --- |
-| [Windshield](Concepts/Windshield.svg) | One bracketed instrument, four smaller readings and a full-width trace | The two columns exchange sides, small readings swap slots, and the graph and meter exchange rows. |
-| [Chronometer](Concepts/Chronometer.svg) | Seven-segment digits, an independent bar and four quick readings | CPU and network can trade slots. The whole strip can move above the digits, shifting the rest down. |
-| [Signal Scope](Concepts/Signal-scope.svg) | A 30-second trace with blue guides and a labeled scale | The three secondary readings can reorder or move above the graph. The graph keeps its own source. |
+See the [user guide](README.md) for screenshots and build instructions, and the [skin guide](SKINS.md) for the JSON format.
 
 ## Readings and ideas for future versions
 
-**First run** enables every reading except battery status. Weather, aircraft and rocket launches start in Tokyo and save their locations independently. The Readings tab has switches for each feed. Current conditions and the weekly forecast have independent switches and share a single hourly request. The weekly instrument shows the selected city's seven-day outlook. The footer shows the PC's local date and time.
+**First run** uses Tokyo as the shared location for weather, aircraft and rocket launches. The Readings tab has switches for each feed. Current conditions and the weekly forecast have independent switches and share a single hourly request. The date, uptime and clock can share one rotating strip.
 
 The table below is a list of candidates for future versions, including ways to extend existing readings. The suggested refresh intervals still need benchmarking.
 

@@ -76,6 +76,23 @@ void Model::details(Panel& p,const Config& c) const {
     }
 }
 
+bool Layout::swapCompanions(){
+    // Companion slots contain independent metrics only. A contact's fields
+    // are in Panel::details and must follow their parent across the grid.
+    vector<int> occupied;
+    for(int i=0;i<int(companions.size());++i)if(!companions[i].empty())occupied.push_back(i);
+    int n=int(occupied.size());
+    if(!n)return false;
+    int first=random(n);
+    auto& a=companions[occupied[first]];
+    auto& b=companions[occupied[n==1?first:(first+1+random(n-1))%n]];
+    if(n==1 && a.size()<2)return false;
+    int i=random(int(a.size()));
+    int j=n>1?random(int(b.size())):(i+1+random(int(a.size())-1))%int(a.size());
+    std::swap(a[i],b[j]);
+    return true;
+}
+
 void Model::shuffleOnce(const Config& c){
     // Move the sections already on screen, without advancing the reading
     // queue, releasing Hold, or restarting any automatic timers.
@@ -93,6 +110,7 @@ void Model::shuffleOnce(const Config& c){
     }else{
         rearrange(layout.order);
         rearrange(layout.stripOrder);
+        if(c.theme())layout.swapCompanions();
         if(layout.panels.size()==1 && layout.panels.front().sideCount())
             layout.reversed[0]=!layout.reversed[0];
     }
@@ -271,6 +289,29 @@ void Model::readingDetails(Panel& p,const Config& c,Tick now) const {
     if(!p.details.empty())p.side.clear();
 }
 
+bool Model::spanPlot(const Panel& p,const Config& c) const {
+    auto skin=c.theme();
+    if(!skin || p.focus==Count)return false;
+    // Reserve the margins of the projection for short telemetry only. Keep
+    // long names, scrolling comments and detailed NOTAMs in their own bank.
+    if(p.sideCount()){
+        auto arrangement=skin->layouts[p.focus][p.flip];
+        if(!p.side.empty() || (arrangement!=Skin::Track && arrangement!=Skin::Vector) ||
+           p.focus==Aprs || p.focus==FlightRestrictions)return false;
+        for(auto& d:p.details)if(d.title.size()>16 || d.value.size()>10 || d.unit.size()>6)return false;
+    }
+    if(p.focus==Aircraft||p.focus==Marine||p.focus==Satellites)return true;
+    auto it=instruments.find(p.focus);
+    if(it==instruments.end())return false;
+    switch(it->second.kind){
+    case Instrument::Map:case Instrument::Precipitation:case Instrument::StationTrack:return true;
+    case Instrument::World:case Instrument::Lunar:case Instrument::Jovian:
+    case Instrument::Planetary:case Instrument::Chart:case Instrument::Equalizer:
+    case Instrument::Solar:case Instrument::Mix:return !p.sideCount();
+    default:return false;
+    }
+}
+
 void Model::arrange(const Config& c,Tick now){
     auto& cells=layout.panels;
     auto& bars=layout.strips;
@@ -291,6 +332,7 @@ void Model::arrange(const Config& c,Tick now){
             if(layout.bands && bars.size()==2)std::swap(bars[0],bars[1]);
         }else layout.overflow=false;
         readingDetails(layout,c,now);
+        layout.widePlot=spanPlot(layout,c);
         layout.grid.stacks.strips=0;
         layout.order.clear();layout.stripOrder.clear();layout.sources.clear();
         layout.companions.clear();layout.cycleSlot=0;
@@ -396,6 +438,7 @@ void Model::arrange(const Config& c,Tick now){
         if(grid.capacity()>2 && p.focus!=Aircraft && p.focus!=Marine)details(p,c);
         p.flip=layout.flip!=bool(i%2);
         if(keepPlacement && layout.reversed[i])p.flip=!p.flip;
+        p.widePlot=spanPlot(p,c);
         int x=int(i)%grid.columns;
         if(grid.corner&1)x=grid.columns-1-x;
         p.innerLeft=x>0;
@@ -412,7 +455,7 @@ void Model::arrange(const Config& c,Tick now){
         for(int i=first;i<std::min(first+grid.columns,int(cells.size()));++i){
             auto& p=cells[i];
             bool reverse=grid.corner&1;
-            float saved=p.sideCount()?0:p.right()-p.left()-Panel::instrument;
+            float saved=(p.sideCount()||p.widePlot)?0:p.right()-p.left()-Panel::instrument;
             p.shift=reverse?offset+saved:-offset;
             offset+=saved;
         }
@@ -604,6 +647,7 @@ bool Layout::update(const Config& c,const Sample& sample,Tick now,bool next) {
     }
     if(expanded && c.shuffle && now>=sideAt){
         sideAt=now+delay(3+random(2));
+        if(c.theme() && random(2) && swapCompanions())return changed();
         vector<int> pairs;
         for(int i=0;i<int(panels.size());++i)
             if(panels[i].sideCount())pairs.push_back(i);

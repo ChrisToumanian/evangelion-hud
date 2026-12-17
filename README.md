@@ -10,7 +10,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 **[Download norad-at-home.exe for Windows x64](https://www.zipfx.net/downloads/norad-at-home.exe)** · [Preview the HUD and check the SHA-256](https://www.zipfx.net/norad-at-home.html)
 
-[Quick start](#start-here) · [Screensaver](#screensaver) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
+[Quick start](#start-here) · [Skins](#choose-a-skin) · [Screensaver](#screensaver) · [Energy](#energy) · [Stations and stars](#space-stations-and-star-chart) · [Planets](#planets) · [Juno dashboard](#juno-dashboard) · [Deep Space Network](#deep-space-network) · [Run at startup](#run-at-startup) · [Temperatures and fans](#temperatures-and-fans) · [Network adapter](#network-adapter) · [Now playing](#now-playing) · [Flight grid](#flight-grid) · [Marine traffic](#marine-traffic) · [Satellite grid](#satellite-grid) · [Nearby launches](#nearby-launches) · [System info](#system-info) · [Language and units](#language-and-temperature-units) · [Readings](#readings) · [Weather](#weather) · [Build from source](#build-from-source) · [Troubleshooting](#troubleshooting) · [Sources and credits](#sources-and-credits)
 
 | Upcoming rocket launch | Processor and network activity |
 | :---: | :---: |
@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.11.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.11.0)** adds a [full-screen screensaver](#screensaver) with world clocks, a rotating central map or chart and smaller readings on either side. You can also [lock readings](#choose-what-rotates) to keep them visible through shuffles. [Upgrade from an earlier version](#upgrading).
+**[Version 1.12.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.12.0)** adds [skins](#choose-a-skin). Try the new Evangelion layout in **Settings → General → Skin** or [build your own](Skins/). [Upgrade from an earlier version](#upgrading).
 
 ## Choose what rotates
 
@@ -152,6 +152,22 @@ Choose **Hold layout** to keep the summary visible while the list scrolls. Turn 
 
 ## Customize the HUD
 
+### Choose a skin
+
+In **Settings → General → Skin**, choose **Default** or **Evangelion**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks, color selection and feed settings carry over.
+
+Inspired by *Neon Genesis Evangelion*, the **Evangelion** skin uses angular lettering, bright instrument markings and animated vector details. In the flight grid, altitude and heading sit directly over the map. Switch to the planets and the side column becomes a list of orbital measurements.
+
+![Fast desktop preview of twelve Evangelion readings, from flight tracking through the night sky to a launch alert](docs/skins.gif)
+
+This accelerated preview uses sample readings. [See a still image](docs/evangelion.png). Turn off **Fade between readings** to freeze the decorative animations in the widget.
+
+Skins are JSON files. They tell the app where to draw labels, values and vector art for each reading. The same data feeds power every skin. To experiment, copy [Evangelion.json](Skins/Evangelion.json) into a `Skins` folder beside the executable, change its filename and display name, then restart the app. [Read the skin guide](SKINS.md).
+
+![Evangelion in a 2×2 grid with flight and station maps, weather and planetary positions. Sample data.](docs/evangelion.png)
+
+[Preview the screensaver](docs/evangelion-screensaver.png) · [Browse the Skins directory](Skins/)
+
 ### Language and temperature units
 
 Use the **Language** menu at the bottom of any Settings tab. Choose English, 日本語, 한국어, 简体中文, Español, Deutsch or Français. The HUD, tray menu and Settings change immediately. The app remembers your choice.
@@ -166,7 +182,7 @@ Choose **°C** or **°F** beside **Language** to set the units for PC temperatur
 
 Click the color swatch to replace the orange primary color. **Reset** restores `#FF871C`. The clock digits follow the primary color. Blue guides and the green status indicator keep their own colors. Red highlights warnings. Brightness only affects the overlay.
 
-![General settings with separate width and height sliders, 400 px size, the color picker and a 20-second switching pace](docs/appearance.png)
+![General settings with the skin picker, 400 px size, color, width, height and switching pace](docs/evangelion-settings.png)
 
 - Choose a monitor and one of four corners. The margin is measured from the usable desktop, clear of the taskbar.
 - At the default **125%** size, a full 1×1 grid measures **400 × 344** logical pixels. Windows display scaling applies on top of that. If you've saved a different size, choose **125% · 400 px** under **HUD size** to return to the default.

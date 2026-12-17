@@ -357,7 +357,7 @@ bool captureTracking(){
     return true;
 }
 // Entirely synthetic screen. No window capture, network or user settings.
-bool captureSaver(){
+bool captureSaver(bool alternate=false){
     Config c;c.setAllReadings(true);c.fahrenheit=false;c.useUtc=true;
     c.place={L"Tokyo",35.6895,139.6917};
     c.mask&=~(bit(Clock)|bit(LocalDate)|bit(Uptime));
@@ -372,6 +372,7 @@ bool captureSaver(){
     m.instruments[CrewStations]=followStation(m.satellites.sky,m.viewUtc);
     m.instruments[StarChart]=starChart(c.place,m.viewUtc);
     sampleAircraft(m,c);
+    if(alternate){c.skin=Skin::Evangelion;m.air.stamp=m.viewUtc;m.marine.stamp=m.viewUtc;}
     MarineFeed fleet;fleet.ok=true;
     fleet.nearest={{1,L"DAWN",5,177,138,14.2,136,218,70},{2,L"KELP",7,112,23,4.1,32,83,52},
                    {3,L"BLUE HOUR",11,137,44,9,33,65,60},{4,L"ORCHID",13,164,92,6,91,102,70}};
@@ -425,7 +426,12 @@ bool captureSaver(){
     if(!frame.render(m,c,w,h,m.viewUtc))return false;
     Gdiplus::Bitmap image(frame.width,frame.height,frame.width*4,PixelFormat32bppRGB,
                            reinterpret_cast<BYTE*>(frame.pixels.data()));
-    return image.Save(L"docs/screensaver.png",&png,nullptr)==Gdiplus::Ok;
+    if(!alternate)return image.Save(L"docs/screensaver.png",&png,nullptr)==Gdiplus::Ok;
+    if(image.Save(L"docs/evangelion-screensaver.png",&png,nullptr)!=Gdiplus::Ok)return false;
+    c.columns=c.rows=2;c.scale=125;
+    l.grid=Grid{400,2,2};l.sources={Aircraft,Weather,CrewStations,Planets};
+    m.arrange(c);
+    return captureHud(m,c,L"docs/evangelion.png");
 }
 bool captureCompactSky(){
     Config c;
@@ -537,6 +543,7 @@ int render(){
     ok&=captureCompactSky();
     ok&=captureTracking();
     ok&=captureSaver();
+    ok&=captureSaver(true);
     ok&=captureEnergy();
     ok&=captureWideRow();
     ok&=captureEnvironment();

@@ -1,6 +1,7 @@
 /build/
 /dist/
 /References/
+/Concepts/
 norad-at-home*.json
 norad-at-home*.json.*.tmp
 norad-at-home.satellites.csv*

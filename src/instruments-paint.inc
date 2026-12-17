@@ -17,6 +17,8 @@
             }
             if(high-low<.0001){low-=.5;high+=.5;}
         }
+        auto state=g.Save();
+        g.SetClip(RectF(x,y,width,height),CombineModeIntersect);
         auto plot=[&](const vector<double>& values,Color color){
             if(values.empty())return;
             vector<PointF> path;
@@ -25,20 +27,22 @@
                 float a=float(std::clamp((values[i]-low)/(high-low),0.,1.));
                 if(v.kind==Instrument::Equalizer){
                     for(int k=0;k<=int(a*10);k++)box(x+step*i,y+height-(k+1)*height/11,step*.74f,height/14,k==int(a*10)?mint:color);
-                }else path.emplace_back(x+width*i/std::max<size_t>(1,values.size()-1),y+height-(2+a*(height-4)));
+                }else path.emplace_back(x+2+(width-4)*i/std::max<size_t>(1,values.size()-1),y+height-(2+a*(height-4)));
             }
             if(path.empty())return;
+            if(skin)for(auto pt:path)stroke(pt.X,pt.Y,pt.X,y+height,faded(color,90),.85f);
             Pen pen(color,1.3f);
             if(path.size()>1)g.DrawLines(&pen,path.data(),int(path.size()));
             SolidBrush head(color);g.FillEllipse(&head,path.back().X-2,path.back().Y-2,4.f,4.f);
         };
-        plot(v.trace,hot);plot(v.second,ice);
+        plot(v.trace,skin && !v.warning?mint:hot);plot(v.second,skin?hot:ice);
+        g.Restore(state);
     }
     void dataStrip(Metric id){
         if(!extra(id)){
             const auto* message=barGroup(id)==Temperatures?L"No compatible sensors":
                 id==LaunchBar?L"NO UPCOMING MATCHES":id==Adapter?L"AWAITING DATA":L"No reports";
-            for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
+            if(skin)bandArt();else for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
             label(config.tr(readingName(id)),l.left()+3,252,125,13,ice,false,L"Bahnschrift",true);
             label(config.tr(message),145,252,l.right()-148,12,hot,true,L"Bahnschrift",true);
             return;
@@ -47,14 +51,16 @@
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
         auto& v=it->second;
-        for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
-        label(config.tr(channel(id).name),l.left()+3,242,107,12,ice,false,L"Bahnschrift",true);
+        if(skin)bandArt();else for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
+        if(skin)type(config.tr(channel(id).name),l.left()+3,243,107,13,hot,Skin::Title);
+        else label(config.tr(channel(id).name),l.left()+3,242,107,12,ice,false,L"Bahnschrift",true);
         wstring value=v.headline+L" "+v.unit,text=v.caption;
         if(!v.points.empty()){
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
         if(id==Position && !v.offline)value=v.headline;
-        label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
+        if(skin)type(value,l.left()+3,262,108,17,v.warning && id!=AirQuality?red:ink(Skin::Paper),Skin::Body);
+        else label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
         if((id==Antipode || id==Locator) && v.fields.size()>=2){
             for(int i=0;i<2;++i){
                 const auto& f=v.fields[i];
@@ -70,8 +76,8 @@
         }else if(id==PcPower || id==PlugPower){
             label(config.tr(v.caption),131,242,85,12,mint,false,L"Bahnschrift",true);
             label(config.tr(v.legend),131,261,85,12,hot,false,L"Bahnschrift",true);
-            graph(v,219,236,l.right()-221,32);
-        }else if(!v.trace.empty())graph(v,129,236,l.right()-131,32);
+            graph(v,219,237,l.right()-222,32);
+        }else if(!v.trace.empty())graph(v,129,237,l.right()-132,32);
         else{
             label(config.tr(text),131,242,l.right()-134,12,mint,true,L"Bahnschrift",true);
             wstring details=v.legend;
@@ -154,6 +160,7 @@
         float zoom=1+moreY/102;
         constexpr float sizes[]={1.85f,2.3f,2.5f,2.f,3.3f,2.9f,2.4f,2.4f};
         if(v.points.size()!=std::size(sizes))return;
+        if(skin)calibration(cx-40*zoom,cy-40*zoom,80*zoom,80*zoom);
         const Color gold(255,209,100);
         auto disk=[&](float x,float y,float r,Color color){
             SolidBrush fill(color);g.FillEllipse(&fill,x-r,y-r,2*r,2*r);
@@ -227,6 +234,7 @@
         if(!sky){
             auto& map=featureMap?*featureMap:surface.regionalMaps[l.focus];
             auto loaded=backdrop(map,int(round(span)),true);
+            if(skin)calibration(26,46,136+moreX,64+moreY);
             if(rain && !v.frames.empty()){
                 auto& data=v.frames[(model.viewUtc-v.stamp)%v.frames.size()];
                 if(data.size()==256*256){
@@ -543,6 +551,7 @@
         // A separate north-up map follows the station, regardless of the
         // observer's location or the satellite grid's sky/map switch.
         bool mapped=backdrop(layer,orbit.radius,true,&orbit.center);
+        if(skin)calibration(25,46,138+moreX,64+moreY);
         for(int i=-3;i<=3;++i){
             float d=r*i/2;
             auto guide=faded(ice,i?36:86);
@@ -588,7 +597,8 @@
     void skyPanel(const Instrument& v,size_t focus){
         if(!v.sky)return;
         const auto& sky=*v.sky;
-        const float cx=61+moreX*.36f,cy=83+moreY/2,r=46+moreY/2;
+        // Make room for long unbroken constellation names on the small dome.
+        const float cx=moreX?61+moreX*.36f:52,cy=83+moreY/2,r=moreX?46+moreY/2:40;
         const auto* mono=L"Consolas";
         auto elapsed=model.viewUtc>v.stamp?model.viewUtc-v.stamp:0;
         const bool day=sky.sunAltitude>=0;
@@ -627,7 +637,7 @@
             auto p=marker(obj);
             dot(p.X,p.Y,obj.strength<-8?2.7f:1.55f,hot);
         }
-        float list=moreX?cx+r+22:118,span=179+moreX-list;
+        float list=moreX?cx+r+22:103,span=179+moreX-list;
         label(config.tr(v.headline),list,38,span,11.5f,day?ice:mint,true,mono,true);
         stroke(list+3,48,179+moreX,48,faded(ice,130),.75f);
         label(config.tr(L"CONSTELLATIONS"),list-1,58,span+2,8.8f,ice,true,L"Bahnschrift",true);
@@ -639,8 +649,8 @@
             const auto& name=sky.figures[i].name;
             auto split=name.find(L' ');
             if(!moreX && name.size()>12 && split!=wstring::npos){
-                label(name.substr(0,split),122,y-4,57,8.6f,color,true,L"Bahnschrift",true);
-                label(name.substr(split+1),122,y+4,57,8.6f,color,true,L"Bahnschrift",true);
+                label(name.substr(0,split),list+4,y-4,span-4,8.6f,color,true,L"Bahnschrift",true);
+                label(name.substr(split+1),list+4,y+4,span-4,8.6f,color,true,L"Bahnschrift",true);
             }else label(name,list+4,y,span-4,name.size()>11?9.2f:10.6f,color,true,L"Bahnschrift",true);
         }
         stroke(9,139+moreY,179+moreX,139+moreY,faded(ice,138),.8f);
@@ -665,16 +675,25 @@
         float chip=std::clamp(22+title.size()*6.25f,68.f,126.f);
         if(fireAlert){
             box(1,1,186+moreX,163+moreY,faded(Color(200,10,10),28));
-            for(float x=chip+1;x<119;x+=6)
+            if(!skin)for(float x=chip+1;x<119;x+=6)
                 polygon({{x,21},{x+3,21},{x+7,11},{x+4,11}},red);
         }
-        polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
-        bool dark=line.GetR()*3+line.GetG()*6+line.GetB()<850;
-        label(title,11,16,chip-18,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        if(!skin){
+            polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
+            bool dark=line.GetR()*3+line.GetG()*6+line.GetB()<850;
+            label(title,11,16,chip-18,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        }
         bool caution=fireAlert || (v.warning && !local);
         wstring right=caution?config.tr(L"CAUTION"):local?config.place.name:v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
         if(v.kind==Instrument::StationTrack)right=v.headline;
-        label(right,chip,16,180+moreX-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
+        if(skin)masthead(title,right,caution?red:ice,local?L"Segoe UI":mono,11.7f);
+        else label(right,chip,16,180+moreX-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
+        if(skin && !v.offline){
+            if(v.kind==Instrument::Lunar||v.kind==Instrument::Jovian||v.kind==Instrument::Solar)
+                calibration(17,38,154+moreX,80+moreY);
+            if(v.kind==Instrument::StarDome||v.kind==Instrument::World)
+                lattice(8,30,172+moreX,96+moreY,moreY?18:10);
+        }
         auto line1=config.tr(v.caption),line2=config.tr(v.legend);
         if(v.showZone)line2=config.zoneLabel();
         auto row=[&](wstring a,wstring b,float y,bool active){
@@ -766,6 +785,7 @@
             break;
         }
         default:{
+            if(skin){summary(v);break;}
             center(config.tr(v.headline),v.unit.empty()?76:64,v.offline?17:v.headline.size()<=6?39:27,hot);
             if(v.aqi>=0){
                 center(v.unit,92,13,ice);

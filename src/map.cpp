@@ -133,7 +133,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
     // The larger viewport keeps the same geographic range and aspect
     // ratio around the observer, including the extra area at each side.
-    const int extraHalf=extraWidth?88:0;
+    const int extraHalf=extraWidth>=320?88:0;
     const int extent=(satellite?43:48)+extraHalf,halfHeight=(satellite?47:54)+extraHalf;
     const int halfWidth=86+extraWidth/2;
     const int resolution=std::min(cell,960);

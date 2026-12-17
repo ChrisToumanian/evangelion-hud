@@ -32,25 +32,35 @@ bool Surface::resize(Grid next){
 }
 
 namespace {
-const Color ice(143,220,250),mint(159,237,188),red(255,65,39);
+const Color red(255,65,39);
 constexpr int instrumentY=57,rowsY=42,rowHeight=20;
 Color faded(Color c,BYTE opacity){return Color(opacity,c.GetR(),c.GetG(),c.GetB());}
 
 struct Painter {
     Graphics& g;
     Surface& surface;
-    Color hot,line;
+    Color hot,line,ice{143,220,250},mint{159,237,188};
+    const Skin* skin=nullptr;
     const Model& model;
     const Config& config;
     const Panel& l;
     POINT origin;
-    // Normal instruments are 188 × 165. Only the screensaver provides
+    // Normal instruments are 188 × 165. Full-width maps and featured plots provide
     // extra plot area. All labels, legends and strokes remain in HUD units.
     float moreX=0,moreY=0;
     MapLayer* featureMap=nullptr;
     Painter(Graphics& graphics,Surface& target,const Model& m,const Config& c,const Panel& panel,POINT offset={}):g(graphics),surface(target),
         hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)),
-        line(c.color==orange?Color(255,116,26):hot),model(m),config(c),l(panel),origin(offset){}
+        line(c.color==orange?Color(255,116,26):hot),model(m),config(c),l(panel),origin(offset){
+        skin=c.theme();
+        if(skin){
+            if(c.color==orange){
+                auto v=skin->colors[Skin::Primary];
+                hot=Color(GetRValue(v),GetGValue(v),GetBValue(v));
+            }
+            line=hot;ice=ink(Skin::Signal);mint=ink(Skin::Guide);
+        }
+    }
     Painter forReading(const Reading& r) const {
         Painter p=*this;
         if(r.lowSpace())p.hot=p.line=red;
@@ -62,17 +72,33 @@ struct Painter {
     void box(float x,float y,float w,float h,Color color){
         SolidBrush brush(color);g.FillRectangle(&brush,x,y,w,h);
     }
-    void label(const wstring& text,float x,float y,float width,float size,Color color,
-               bool right=false,const wchar_t* family=L"Bahnschrift",bool fitText=false,bool center=false){
-        if(text.empty())return;
-        // Select a native font for CJK glyphs only. Keep the instrument
-        // numerals and Latin technical abbreviations in their original faces.
+    const wchar_t* resolveFace(const wstring& text,const wchar_t* family,int& style) const {
+        if(skin && !wcscmp(family,L"Bahnschrift"))family=skin->fonts[Skin::Body].c_str();
+        if(skin && !wcscmp(family,L"Consolas"))family=skin->fonts[Skin::Digits].c_str();
         if(wcscmp(family,L"Yu Gothic") &&
            std::any_of(text.begin(),text.end(),[](wchar_t ch){return ch>=0x3000 && ch<=0xD7FF;})){
-            if(config.language==Language::Korean||config.language==Language::Chinese)family=config.locale().font;
-            else family=L"Yu Gothic UI";
+            style=FontStyleRegular;
+            return config.language==Language::Korean||config.language==Language::Chinese?config.locale().font:L"Yu Gothic UI";
         }
-        Font face(family,size,FontStyleRegular,UnitPixel);
+        return family;
+    }
+    float textWidth(const wstring& text,float size,const wchar_t* family,int style=FontStyleRegular){
+        if(text.empty())return 0;
+        family=resolveFace(text,family,style);
+        Font face(family,size,style,UnitPixel);
+        Font fallback(L"Segoe UI",size,FontStyleRegular,UnitPixel);
+        StringFormat fmt(StringFormat::GenericTypographic());
+        fmt.SetFormatFlags(StringFormatFlagsNoWrap|StringFormatFlagsNoClip);
+        RectF bounds;
+        g.MeasureString(text.c_str(),int(text.size()),face.GetLastStatus()==Ok?&face:&fallback,
+                        PointF(0,0),&fmt,&bounds);
+        return std::ceil(bounds.Width)+2;
+    }
+    void label(const wstring& text,float x,float y,float width,float size,Color color,
+               bool right=false,const wchar_t* family=L"Bahnschrift",bool fitText=false,bool center=false,int style=FontStyleRegular){
+        if(text.empty()||width<=0)return;
+        family=resolveFace(text,family,style);
+        Font face(family,size,style,UnitPixel);
         Font fallback(L"Segoe UI",size,FontStyleRegular,UnitPixel);
         auto* font=face.GetLastStatus()==Ok?&face:&fallback;
         SolidBrush brush(color);
@@ -85,9 +111,12 @@ struct Painter {
         if(fitText || (config.language!=Language::English && text.size()>=4)){
             RectF bounds;
             g.MeasureString(text.c_str(),int(text.size()),font,PointF(0,0),&fmt,&bounds);
-            if(bounds.Width>width){
-                const float fit=std::max(.78f,width/bounds.Width);
-                Font smaller(family,size*fit,FontStyleRegular,UnitPixel);
+            // Reserve ink overhang and pixel rounding at fractional display scales.
+            const float available=skin?std::max(1.f,width-1.35f):width;
+            if(bounds.Width>available){
+                const float minimum=skin?std::min(1.f,8.5f/size):.78f;
+                const float fit=std::max(minimum,available/bounds.Width);
+                Font smaller(font==&face?family:L"Segoe UI",size*fit,font==&face?style:FontStyleRegular,UnitPixel);
                 if(smaller.GetLastStatus()==Ok){
                     g.DrawString(text.c_str(),int(text.size()),&smaller,rect,&fmt,&brush);
                     return;
@@ -99,6 +128,7 @@ struct Painter {
     void polygon(std::initializer_list<PointF> pts,Color c){
         SolidBrush fill(c);g.FillPolygon(&fill,pts.begin(),int(pts.size()));
     }
+#include "evangelion-paint.inc"
     void digit(wchar_t ch,float x,float y,float scale){
         static constexpr unsigned masks[]{63,6,91,79,102,109,125,7,127,111};
         unsigned on=(ch>=L'0'&&ch<=L'9')?masks[ch-L'0']:ch==L'-'?64:0;
@@ -123,9 +153,11 @@ struct Painter {
             box(10,y,12,2.65f,hot);
             box(24,y,12,2.65f,hot);
         }
-        label(L"hud@windows",44,15,100,14,hot,false,mono);
+        if(skin)type(L"hud@windows",43,14,101,16,ink(Skin::Paper),Skin::Title);
+        else label(L"hud@windows",44,15,100,14,hot,false,mono);
         label(info.architecture,137,15,41,11.5f,ice,true,mono);
-        label(L"------------",44,30,91,11,line,false,mono);
+        if(!skin)label(L"------------",44,30,91,11,line,false,mono);
+        else stroke(44,30,config.decorativeJapanese?119.f:178.f,30,faded(ice,109),.8f);
         if(config.decorativeJapanese)label(L"端末情報",120,30,58,10.4f,line,true,L"Yu Gothic");
         stroke(9,39,179,39,faded(line,175));
         const auto count=info.rows.size();
@@ -190,11 +222,14 @@ struct Painter {
     void weeklyForecast(){
         const auto& sample=model.sample;
         const auto* mono=L"Consolas";
-        polygon({{7,7},{83,7},{76,25},{7,25}},line);
-        bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
         auto title=wstring(config.tr(sample.cachedWeek?L"CACHED":L"7-DAY"))+L" "+config.temperatureUnit();
-        label(title,11,16,64,11.4f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        label(config.place.name,84,16,95,12.6f,ice,true,L"Segoe UI",true);
+        if(skin)masthead(title,config.place.name,ice,L"Segoe UI",12.6f);
+        else{
+            polygon({{7,7},{83,7},{76,25},{7,25}},line);
+            bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
+            label(title,11,16,64,11.4f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        }
+        if(!skin)label(config.place.name,84,16,95,12.6f,ice,true,L"Segoe UI",true);
         for(size_t i=0;i<sample.week.size()&&i<7;++i){
             auto& day=sample.week[i];
             wchar_t weekday[32]{};
@@ -202,6 +237,18 @@ struct Painter {
                 GetDateFormatEx(L"en-US",0,&day.date,L"ddd",weekday,32,nullptr);
             CharUpperBuffW(weekday,DWORD(wcslen(weekday)));
             float y=39+18.f*i;
+            if(skin){
+                type(weekday,9,y,28,12,mint,Skin::Title);
+                weatherIcon(day.code,45,y);
+                type(format(L"%d°",config.degrees(day.high)),55,y,30,13,ink(Skin::Paper),Skin::Body,2);
+                type(format(L"%d°",config.degrees(day.low)),85,y,30,12,ice,Skin::Digits,2);
+                if(day.rain>=0)for(int j=0;j<6;j++){
+                    float x=120+4*j;
+                    box(x,y-4,2.6f,8,day.rain>j*100/6?mint:faded(mint,55));
+                }
+                type(day.rain<0?L"—":format(L"%d%%",day.rain),145,y,34,11,hot,Skin::Digits,2);
+                continue;
+            }
             if(i)stroke(10,y-9,178,y-9,faded(line,60),.65f);
             label(weekday,10,y,32,11.8f,hot,false,mono,true);
             weatherIcon(day.code,52,y);
@@ -224,6 +271,7 @@ struct Painter {
         // put as the highlight rotates. Keep the compass and legends clear.
         const float cx=94+moreX/2,cy=(satellite?78.f:84.f)+moreY/2,half=(satellite?47.f:54.f)+moreY/2;
         vector<RectF> busy={{7,29,13,30},{130+moreX,29,51,18},{133+moreX,cy+half-15,48,16},{cx-8,cy-8,16,16}};
+        if(skin && l.widePlot && l.sideCount())mapLabels([&](int,RectF bounds,bool){busy.push_back(bounds);});
         if(l.focus==FlightRestrictions || l.focus==CruiseShips)busy.emplace_back(19,29,112,15);
         if(satellite && (l.focus==Marine || model.satellites.sky.cached))busy.emplace_back(7,109+moreY,45,16);
         for(size_t i=0;i<count;++i)busy.emplace_back(points[i].X-10,points[i].Y-10,20,20);
@@ -270,10 +318,13 @@ struct Painter {
         constexpr bool marine=std::is_same_v<Target,Vessel>;
         constexpr float chip=marine?109.f:91.f;
         const auto* mono=L"Consolas";
-        polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
-        bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
-        label(config.tr(marine?L"MARINE TRAFFIC":L"AIR TRAFFIC"),11,16,chip-20,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        label(config.place.name,chip,16,180+moreX-chip,12.6f,ice,true,L"Segoe UI",true);
+        if(skin)masthead(config.tr(marine?L"MARINE TRAFFIC":L"AIR TRAFFIC"),config.place.name,ice,L"Segoe UI",12.6f);
+        else{
+            polygon({{7,7},{chip,7},{chip-8,25},{7,25}},line);
+            bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
+            label(config.tr(marine?L"MARINE TRAFFIC":L"AIR TRAFFIC"),11,16,chip-20,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        }
+        if(!skin)label(config.place.name,chip,16,180+moreX-chip,12.6f,ice,true,L"Segoe UI",true);
         const float cx=94+moreX/2,cy=moreY/2+(marine?78.f:84.f),extent=moreY/2+(marine?43.f:48.f);
         auto status=grid.status(GetTickCount64());
         int range=GridType::radius;
@@ -283,16 +334,19 @@ struct Painter {
         }
         auto& map=featureMap?*featureMap:marine?surface.seaMap:surface.airMap;
         bool mapped=(marine?config.marineMap:config.aircraftMap) && backdrop(map,range,marine);
-        for(int i=-4;i<=4;i++){
-            Color guide=faded(ice,mapped?(i?38:89):(i?55:129));
-            float offset=i*extent*.4f;
-            stroke(cx+offset,30,cx+offset,moreY+(marine?125.f:137.f),guide,.7f);
-            if(std::abs(i)<=2)stroke(8,cy+offset,180+moreX,cy+offset,guide,.7f);
-        }
-        Pen ring(faded(ice,100),.7f);
-        for(float r:{extent*.4f,extent*.8f}){
-            g.DrawEllipse(&ring,cx-r,cy-r,2*r,2*r);
-            ring.SetDashStyle(DashStyleDash);
+        if(skin)scope(cx,cy,extent);
+        else{
+            for(int i=-4;i<=4;i++){
+                Color guide=faded(ice,mapped?(i?38:89):(i?55:129));
+                float offset=i*extent*.4f;
+                stroke(cx+offset,30,cx+offset,moreY+(marine?125.f:137.f),guide,.7f);
+                if(std::abs(i)<=2)stroke(8,cy+offset,180+moreX,cy+offset,guide,.7f);
+            }
+            Pen ring(faded(ice,100),.7f);
+            for(float r:{extent*.4f,extent*.8f}){
+                g.DrawEllipse(&ring,cx-r,cy-r,2*r,2*r);
+                ring.SetDashStyle(DashStyleDash);
+            }
         }
         label(config.tr(L"N"),9,36,15,10,ice,false,mono);
         stroke(12,43,12,55,ice);stroke(9,46,12,42,ice);stroke(12,42,15,46,ice);
@@ -365,7 +419,7 @@ struct Painter {
             g.Restore(saved);
         };
         auto clip=g.Save();
-        g.SetClip(RectF(6,27,176+moreX,divider-28),CombineModeIntersect);
+        g.SetClip(RectF(8,skin?30.f:27.f,172+moreX,divider-(skin?31.f:28.f)),CombineModeIntersect);
         for(size_t i=0;i<contacts.size();i++)if(i!=selected)marker(i,false);
         const auto& current=contacts[selected];
         marker(selected,true);
@@ -385,10 +439,13 @@ struct Painter {
         const auto& grid=model.satellites;
         const auto& objects=grid.sky.objects;
         const auto* mono=L"Consolas";
-        polygon({{7,7},{91,7},{83,25},{7,25}},line);
-        bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
-        label(config.tr(L"SATELLITES"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
-        label(config.place.name,91,16,89+moreX,12.6f,ice,true,L"Segoe UI",true);
+        if(skin)masthead(config.tr(L"SATELLITES"),config.place.name,ice,L"Segoe UI",12.6f);
+        else{
+            polygon({{7,7},{91,7},{83,25},{7,25}},line);
+            bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
+            label(config.tr(L"SATELLITES"),11,16,71,11.5f,dark?Color(245,245,245):Color(23,9,2),false,L"Bahnschrift",true);
+        }
+        if(!skin)label(config.place.name,91,16,89+moreX,12.6f,ice,true,L"Segoe UI",true);
 
         // The map shows ground positions. The optional sky view uses
         // angular distance from the point directly overhead instead.
@@ -410,16 +467,19 @@ struct Painter {
             for(const auto& sat:objects)farthest=std::max(farthest,90-sat.elevation);
             for(int angle:{15,30,45,60,90})if(farthest<=angle){span=angle;break;}
         }
-        for(int i=-4;i<=4;++i){
-            Color guide=faded(ice,mapped?(i?34:80):(i?46:110));
-            float d=extent*i/2;
-            stroke(cx+d,31,cx+d,125+moreY,guide,.7f);
-            if(std::abs(i)<=2)stroke(8,cy+d,180+moreX,cy+d,guide,.7f);
-        }
-        Pen ring(faded(ice,139),.8f);
-        for(float r:{extent,extent/2}){
-            g.DrawEllipse(&ring,cx-r,cy-r,2*r,2*r);
-            ring.SetDashStyle(DashStyleDash);
+        if(skin)scope(cx,cy,extent);
+        else{
+            for(int i=-4;i<=4;++i){
+                Color guide=faded(ice,mapped?(i?34:80):(i?46:110));
+                float d=extent*i/2;
+                stroke(cx+d,31,cx+d,125+moreY,guide,.7f);
+                if(std::abs(i)<=2)stroke(8,cy+d,180+moreX,cy+d,guide,.7f);
+            }
+            Pen ring(faded(ice,139),.8f);
+            for(float r:{extent,extent/2}){
+                g.DrawEllipse(&ring,cx-r,cy-r,2*r,2*r);
+                ring.SetDashStyle(DashStyleDash);
+            }
         }
         label(config.tr(L"N"),10,39,18,10,ice,false,mono);
         stroke(13,45,13,56,ice);stroke(10,48,13,44,ice);stroke(13,44,16,48,ice);
@@ -472,8 +532,11 @@ struct Painter {
             }
             g.Restore(saved);
         };
+        auto clip=g.Save();
+        g.SetClip(RectF(8,30,172+moreX,98+moreY),CombineModeIntersect);
         for(size_t i=0;i<objects.size();++i)if(i!=active)marker(i);
         marker(active);
+        g.Restore(clip);
         const auto& current=objects[active];
         polygon({{9,134+moreY},{14,138+moreY},{9,142+moreY}},ice);
         label(current.name.substr(0,current.name.find(L" [DTC]")),17,138+moreY,105+moreX,12.4f,ice,false,mono,true);
@@ -490,6 +553,19 @@ struct Painter {
             auto it=model.instruments.find(Wildfires);
             if(it!=model.instruments.end() && it->second.caution(model.viewUtc))edge=red;
         }
+        if(skin){
+            auto rail=g.Save();
+            // The terminal uses its own two-row header, including its logo,
+            // translation and separator. Keep the skin corner marks only.
+            if(l.focus==SystemInfo)g.ExcludeClip(RectF(0,21,width,17));
+            art(Skin::PanelArt,0,0,width,height);
+            g.Restore(rail);
+            if(edge.GetValue()==red.GetValue()){
+                stroke(1,1,width-1,1,red,2);
+                for(float x=width-35;x<width-6;x+=6)stroke(x,5,x+3,1,red,2);
+            }
+            return;
+        }
         Pen outline(edge,1);
         g.DrawRectangle(&outline,.5f,.5f,width-1,height-1);
         for(float x:{0.f,width})for(float y:{0.f,height}){
@@ -501,7 +577,9 @@ struct Painter {
     }
     void mainReading(const Reading& r,bool weather){
         auto saved=g.Save();
+        if(skin && l.widePlot)moreX=l.right()-l.left()-Panel::instrument;
         g.TranslateTransform(float(l.mainLeft()),float(instrumentY));
+        if(skin)g.SetClip(RectF(0,0,188+moreX,165+moreY),CombineModeIntersect);
         frame();
         if(extra(l.focus)){instrument();g.Restore(saved);return;}
         if(l.focus==SystemInfo){
@@ -518,6 +596,7 @@ struct Painter {
             else trafficGrid(model.air,model.air.feed.planes);
             g.Restore(saved);return;
         }
+        if(skin){readout(r,weather);g.Restore(saved);return;}
         polygon({{7,7},{98,7},{90,25},{7,25}},line);
         bool dark=GetRValue(config.color)*3+GetGValue(config.color)*6+GetBValue(config.color)<850;
         label(r.title,12,16,79,11.7f,dark?Color(245,245,245):Color(23,9,2));
@@ -553,6 +632,7 @@ struct Painter {
         float left=l.left(),right=l.right();
         float span=right-left;
         const bool secondary=!model.layout.strips.empty() && l.meter!=model.layout.meter;
+        if(skin){capacity(r,secondary);g.Restore(saved);return;}
         label(secondary?r.title:config.tr(L"SYSTEM STATUS"),left,19,110,13,line,false,L"Bahnschrift",true);
         if(!r.volumeName.empty())label(r.volumeName,left+112,18,span-214,11,r.lowSpace()?red:ice,false,L"Segoe UI");
         else if(config.decorativeJapanese)label(secondary?r.decoration:L"システム監視",left+112,18,82,11,line,false,L"Yu Gothic");
@@ -568,6 +648,7 @@ struct Painter {
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
         auto& r=model.sample[source];
+        if(skin){telemetry(source);g.Restore(saved);return;}
         auto& series=model.history[source];
         float left=l.left(),right=l.right();
         for(float y:{234.f,252.f,270.f})stroke(left,y,right,y,faded(ice,60),.7f);
@@ -594,9 +675,12 @@ struct Painter {
     void historyPlot(Metric id){
         const auto& r=model.sample[id];
         float right=179+moreX;
-        polygon({{7,7},{124,7},{116,25},{7,25}},line);
-        label(r.title.empty()?r.shortName:r.title,11,16,103,11.5f,Color(23,9,2),false,L"Bahnschrift",true);
-        label(r.shortName+config.tr(L" / 30s"),right-126,16,126,11,ice,true,L"Consolas");
+        if(skin)masthead(r.title.empty()?r.shortName:r.title,r.shortName+config.tr(L" / 30s"),ice,L"Consolas",11);
+        else{
+            polygon({{7,7},{124,7},{116,25},{7,25}},line);
+            label(r.title.empty()?r.shortName:r.title,11,16,103,11.5f,Color(23,9,2),false,L"Bahnschrift",true);
+        }
+        if(!skin)label(r.shortName+config.tr(L" / 30s"),right-126,16,126,11,ice,true,L"Consolas");
         Instrument series;
         const auto& values=model.history[id];
         series.trace.assign(values.begin(),values.end());
@@ -649,7 +733,8 @@ struct Painter {
         const auto& song=model.sample.song;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
-        for(float y:{231.f,273.f})stroke(l.left(),y,l.right(),y,faded(ice,100),.7f);
+        if(skin)bandArt();
+        else for(float y:{231.f,273.f})stroke(l.left(),y,l.right(),y,faded(ice,100),.7f);
         stroke(69,235,69,269,faded(ice,105),.8f);
         // Twelve recent output peaks, oldest at left. No synthesized spectrum.
         if(song.peak>=0){
@@ -672,7 +757,8 @@ struct Painter {
         if(!song.artist.empty())trackText(song.artist,249,right,11.3f,ice);
         if(timed){
             auto elapsed=playbackTime(song.position);
-            if(elapsed.size()==5){
+            if(skin)type(elapsed,239,246,65,18,ink(Skin::Paper),Skin::Display,2);
+            else if(elapsed.size()==5){
                 float x=248;
                 for(auto ch:elapsed){
                     if(ch==L':'){box(x,241,2.2f,2.2f,hot);box(x,248,2.2f,2.2f,hot);x+=6;}
@@ -691,6 +777,7 @@ struct Painter {
         const auto& adapter=model.sample.adapter;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
+        if(skin){networkBank();g.Restore(saved);return;}
         float left=l.left(),right=l.right(),mid=(left+right)/2;
         for(float y:{231.f,273.f})stroke(left,y,right,y,faded(ice,105),.7f);
         polygon({{left,233},{left+74,233},{left+69,245},{left,245}},line);
@@ -724,6 +811,7 @@ struct Painter {
         if(visible.empty())return;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
+        if(skin){coolingBank(visible);g.Restore(saved);return;}
         float left=l.left(),right=l.right(),width=(right-left)/visible.size();
         for(float y:{231.f,273.f})stroke(left,y,right,y,faded(ice,105),.7f);
         for(size_t i=0;i<visible.size();++i){
@@ -775,6 +863,7 @@ struct Painter {
         const auto& launch=model.strip;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
+        if(skin){launchPanel();g.Restore(saved);return;}
         const auto accent=launch.urgent?red:hot;
         const auto secondary=launch.urgent?red:ice;
         if(launch.urgent){
@@ -877,6 +966,18 @@ struct Painter {
     void sidebar(){
         float x=l.sideLeft(),width=l.sideWidth();
         if(l.focus==Aprs && l.sideCount() && aprsNote(x,width))return;
+        if(skin){
+            if(l.widePlot){
+                auto saved=g.Save();
+                if(!moreY){
+                    moreX=l.right()-l.left()-Panel::instrument;
+                    g.TranslateTransform(l.mainLeft(),float(instrumentY));
+                }
+                mapTelemetry();
+                g.Restore(saved);
+            }else bank(x,width);
+            return;
+        }
         float y=60+21*(4-l.sideCount());
         for(auto id:l.side){
             auto& r=model.sample[id];
@@ -905,13 +1006,14 @@ struct Painter {
         const int n=int(date)+int(clock)+int(up);
         const float left=l.left(),right=l.right(),width=(right-left)/std::max(1,n);
         const auto local=config.displayTime(model.viewUtc?model.viewUtc:utcSeconds());
-        for(float y:{232.f,272.f})stroke(left,y,right,y,faded(ice,105),.8f);
+        if(!skin)for(float y:{232.f,272.f})stroke(left,y,right,y,faded(ice,105),.8f);
         int slot=0;
         auto field=[&](wstring title,const wstring& value,Color color,float size){
             float x=left+width*slot;
-            if(slot)stroke(x,238,x,266,faded(ice,110),.75f);
+            if(slot&&!skin)stroke(x,238,x,266,faded(ice,110),.75f);
             if(!slot && model.layout.held)title=L"Ⅱ "+title;
             for(auto& ch:title)ch=towupper(ch);
+            if(skin){clockCell(title,value,x,width,slot++,size>=18);return;}
             label(title,x+3,241,width-6,10.2f,ice,false,L"Bahnschrift",true,true);
             label(value,x+3,259,width-6,size,color,false,L"Consolas",true,true);
             ++slot;
@@ -932,12 +1034,13 @@ struct Painter {
 
 void drawFeature(Graphics& g,Surface& atlas,MapLayer& map,const Model& model,const Config& config,const Panel& panel){
     Painter p(g,atlas,model,config,panel);
-    p.moreX=panel.sideCount()?320:424;
+    bool separate=panel.sideCount()&&!panel.widePlot;
+    p.moreX=separate?320:424;
     p.moreY=176;
     p.featureMap=&map;
     if(extra(panel.focus) && model.instruments.at(panel.focus).warning)p.hot=p.line=red;
     auto saved=g.Save();
-    g.TranslateTransform(panel.sideCount()?118.f:14.f,4);
+    g.TranslateTransform(separate?118.f:14.f,4);
     p.frame();
     g.SetClip(RectF(2,2,184+p.moreX,161+p.moreY),CombineModeIntersect);
     switch(panel.focus){
@@ -951,7 +1054,8 @@ void drawFeature(Graphics& g,Surface& atlas,MapLayer& map,const Model& model,con
     g.Restore(saved);
     if(panel.sideCount()){
         saved=g.Save();
-        g.TranslateTransform(0,35);
+        if(separate)g.TranslateTransform(0,35);
+        else g.TranslateTransform(14,4);
         p.sidebar();
         g.Restore(saved);
     }
@@ -968,7 +1072,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output,bool deskto
         g.SetPageUnit(UnitPixel);
         g.Clear(Color(0,0,0,0));
         g.SetSmoothingMode(SmoothingModeAntiAlias);
-        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        g.SetTextRenderingHint(c.theme()?TextRenderingHintAntiAlias:TextRenderingHintAntiAliasGridFit);
         g.ScaleTransform(size/320.f,size/320.f);
         titles.clear();scrollStart=m.songSince;
         const auto& panels=m.layout.panels;
@@ -1133,7 +1237,7 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
             auto origin=grid.origin(index);
             const Panel& p=layout.panels.empty()?static_cast<const Panel&>(layout):layout.panels[index];
             int right=col+1==count?grid.width():origin.x+px(p.shift+
-                (p.sideCount()?p.right():p.left()+Panel::instrument)+Panel::gap/2);
+                (p.sideCount()||p.widePlot?p.right():p.left()+Panel::instrument)+Panel::gap/2);
             if(grid.stacks.strips)right=(col+1)*size;
             if(index<int(instruments.size()) && instruments[index].moving){
                 add(0,{left,y(53),right,y(229)},true);
@@ -1145,7 +1249,7 @@ vector<Surface::Part> Surface::changes(const Layout& layout,const vector<uint32_
                 add(delay,{a,y(start),b,y(end)});
             };
             // Reveal the contact and its readings together.
-            if(extra(p.focus) || p.focus==Aircraft || p.focus==Marine){
+            if(p.widePlot || extra(p.focus) || p.focus==Aircraft || p.focus==Marine){
                 part(115,left,53,right,229);
                 left=right;
                 continue;

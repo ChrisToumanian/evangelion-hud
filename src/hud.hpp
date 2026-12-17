@@ -182,7 +182,54 @@ struct Place {
     }
 };
 bool validPlug(const wstring& ip);
+// Skin indices are local to this run. Only the stable filename is persisted.
+struct Skin {
+    static constexpr size_t Default=0,Evangelion=1;
+    enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
+    enum Face {Title,Display,Body,Digits,Serif,FaceCount};
+    enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
+    // Each orientation may use a different arrangement without a new timer.
+    std::array<std::array<Arrangement,2>,EndMetric> layouts{};
+    enum Layer {PanelArt,SideArt,BarArt,ReadoutArt,PlotArt,LayerCount};
+    struct Mark {
+        enum Shape {Line,Polygon,Ellipse,Rectangle} shape=Line;
+        vector<float> points;
+        Ink ink=Primary;
+        float stroke=1,opacity=1;
+        enum Motion {Still,Sweep,Pulse,Blink} motion=Still;
+        int period=6,offset=0;
+    };
+    struct Field {
+        float x,y,width,size;
+        Face font;
+        Ink ink;
+        int align;
+    };
+    struct Cell {
+        Field caption{},value{},suffix{};
+        vector<Mark> art;
+        float dialX=0,dialY=0,radius=0;
+    };
+    struct Block {
+        vector<Mark> art;
+        // Match by the English field key, even when the visible label is localized.
+        vector<std::pair<wstring,Cell>> cells;
+    };
+    std::map<Metric,Block> blocks;
+    wstring key=L"default",name=L"Default";
+    COLORREF colors[InkCount]={orange,RGB(255,231,164),RGB(110,242,186),RGB(181,220,255),RGB(23,9,2)};
+    wstring fonts[FaceCount]={L"Arial Narrow",L"Impact",L"Bahnschrift",L"Consolas",L"Times New Roman"};
+    vector<Mark> art[LayerCount];
+    Field title{8,14,100,16,Title,Primary,0},number{8,83,120,82,Display,Paper,1},
+          unit{132,103,47,22,Title,Primary,2},caption{3,6,85,11,Title,Primary,0},
+          value{2,24,63,22,Digits,Paper,0},suffix{65,26,26,11,Digits,Guide,2};
+};
+const vector<Skin>& skins();
+bool parseSkin(const std::string& json,Skin& skin);
+
 struct Config {
+    size_t skin=Skin::Default;
+    const Skin* theme() const {return skin && skin<skins().size()?&skins()[skin]:nullptr;}
     double energyRate=0;
     wstring plugIp;
     unsigned mask=defaults;
@@ -642,8 +689,8 @@ struct Panel {
     float left() const {return innerLeft?gap/2:margin;}
     float right() const {return 320-(innerRight?gap/2:margin);}
     float shift=0;
-    bool compact=false;
-    float mainLeft() const {return shift+(!sideCount()?(compact?left():66):flip?left():right()-instrument);}
+    bool compact=false,widePlot=false;
+    float mainLeft() const {return shift+(widePlot?left():!sideCount()?(compact?left():66):flip?left():right()-instrument);}
     float sideLeft() const {return shift+(flip?left()+instrument+gap:left());}
     float sideWidth() const {return right()-left()-instrument-gap;}
     float split() const {return flip?sideLeft()-gap/2:mainLeft()-gap/2;}
@@ -669,6 +716,7 @@ struct Layout : Panel {
     Tick stripAt=0,stackAt=0,sideAt=0,quietUntil=0;
     void arrangeStacks(bool shuffle);
     bool moveStrip();
+    bool swapCompanions();
     bool shows(Metric id) const;
     Tick moveAt=0, focusAt=0, graphAt=0, meterAt=0;
     int intervalSeconds=0;
@@ -711,6 +759,7 @@ struct Model {
     void shuffleOnce(const Config& c);
     void arrange(const Config& c,Tick now=GetTickCount64());
     void details(Panel& panel,const Config& c) const;
+    bool spanPlot(const Panel& panel,const Config& c) const;
     void readingDetails(Panel& panel,const Config& c,Tick now) const;
     bool update(const Config& c,Sample input,Tick now,bool record=true,bool next=false);
 };

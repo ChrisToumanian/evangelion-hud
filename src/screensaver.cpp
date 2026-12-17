@@ -76,7 +76,7 @@ Wall fit(const Layout& layout,const Grid& grid,int w,int h,const SaverFrame& fra
     auto add=[&](size_t i){
         const auto& p=layout.panels[i];
         if(p.focus==Count || p.focus==feature)return;
-        int inset=p.sideCount()?0:55;
+        int inset=(p.sideCount()||p.widePlot)?0:55;
         int top=grid.bodyTop(int(i)/grid.columns);
         panels.push_back({int(i%grid.columns)*grid.cell+grid.px(inset),grid.px(top),
                           grid.cell-2*grid.px(inset),grid.px(top+176)-grid.px(top)});
@@ -191,7 +191,7 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
     Graphics g(&wall);
     g.SetPageUnit(UnitPixel);g.Clear(Color(0,0,0));
     g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    g.SetTextRenderingHint(config.theme()?TextRenderingHintAntiAlias:TextRenderingHintAntiAliasGridFit);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     auto packed=fit(m.layout,source.grid,w,h,f);
@@ -419,6 +419,7 @@ Panel SaverFrame::chooseFeature(const Model& m,const Config& c,Tick utc){
     }
     panel.flip=panel.compact=panel.innerLeft=panel.innerRight=false;
     panel.shift=0;
+    panel.widePlot=m.spanPlot(panel,c);
     return panel;
 }
 
@@ -484,6 +485,9 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc){
     for(auto& p:layout.panels){
         p.shift=0;p.compact=p.innerLeft=p.innerRight=false;
     }
+    // Strips are re-ordered into new rows independently of their desktop
+    // columns. Give every extracted strip equal gutters at both ends.
+    if(config.theme())for(auto& bar:layout.strips)bar.innerLeft=bar.innerRight=false;
     if(!atlas.resize(layout.grid))return false;
     auto feature=chooseFeature(model,config,utc);
     chooseSides(layout,config);

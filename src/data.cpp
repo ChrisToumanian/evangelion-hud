@@ -39,6 +39,8 @@ static wstring str(const Json& obj,const char* key){
     const auto& v=obj.get(key);
     return v.is<string>()?wide(v.get<string>()).substr(0,120):wstring();
 }
+#include "skins.inc"
+
 static Place location(const Json& obj){
     return {str(obj,"name"), num(obj,"latitude",999),num(obj,"longitude",999),str(obj,"region")};
 }
@@ -138,6 +140,12 @@ bool loadConfig(const wstring& path, Config& c){
         return val>=lo&&val<=hi?int(val):def;
     };
     auto flag=[&](const char* key,bool& v){if(obj.get(key).is<bool>())v=obj.get(key).get<bool>();};
+    c.skin=Skin::Default;
+    const auto key=str(obj,"skin");
+    if(!key.empty()){
+        const auto& list=skins();
+        for(size_t i=0;i<list.size();++i)if(list[i].key==key){c.skin=i;break;}
+    }
     c.language=languageFromCode(str(obj,"language"));
     c.decorativeJapanese=true;
     flag("decorativeJapanese",c.decorativeJapanese);
@@ -247,6 +255,7 @@ bool loadConfig(const wstring& path, Config& c){
 bool saveConfig(const wstring& path,const Config& c){
     if(path.empty())return false;
     picojson::object obj;
+    obj["skin"]=Json(utf8(c.theme()?c.theme()->key:L"default"));
     obj["language"]=Json(utf8(c.locale().code));
     obj["decorativeJapanese"]=Json(c.decorativeJapanese);
     obj["readings"]=Json(double(c.mask));obj["readingCount"]=Json(double(Count));

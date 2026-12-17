@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "name": "Evangelion",
+  "layouts": {
+    "*": [
+      "stack",
+      "plate"
+    ],
+    "Flight grid": "track",
+    "Marine traffic": "vector",
+    "Satellite grid": [
+      "vector",
+      "orbit"
+    ],
+    "Space stations": "vector",
+    "Planets": "orbit",
+    "Moon": "plate",
+    "Sun": "forecast",
+    "Deep Space Network": "levels",
+    "Juno dashboard": "orbit",
+    "Star chart": "orbit",
+    "Weather": "forecast",
+    "Weekly forecast": "forecast",
+    "Air quality": "plate",
+    "Earthquakes": [
+      "track",
+      "levels"
+    ],
+    "HAM repeaters": "vector",
+    "AM / FM radio": "levels",
+    "Airports": "track",
+    "Cell towers": "vector",
+    "Weather stations": "vector",
+    "Highway traffic": "track",
+    "Fire hotspots": "track",
+    "Active fires": [
+      "vector",
+      "plate"
+    ],
+    "Volcanoes": "vector",
+    "Lightning": "track",
+    "Ocean buoys": "vector",
+    "Cruise ships": "vector",
+    "Passenger trains": "track",
+    "Flight restrictions": "plate",
+    "System info": "levels",
+    "Memory": "levels",
+    "CPU load": "levels",
+    "GPU load": "levels",
+    "Upload": "levels",
+    "Download": "levels",
+    "Local drives": "plate"
+  },
+  "colors": {
+    "primary": "#ff801b",
+    "paper": "#ffebb6",
+    "guide": "#64ffb4",
+    "signal": "#a1dfff",
+    "dark": "#180d07"
+  },
+  "fonts": {
+    "title": "Arial Narrow",
+    "display": "Impact",
+    "body": "Bahnschrift",
+    "digits": "Consolas",
+    "serif": "Times New Roman"
+  },
+  "fields": {
+    "title": {
+      "font": "title",
+      "ink": "primary",
+      "x": 8,
+      "y": 14,
+      "width": 116,
+      "size": 17
+    },
+    "number": {
+      "font": "display",
+      "ink": "paper",
+      "x": 8,
+      "y": 83,
+      "width": 121,
+      "size": 84,
+      "align": 1
+    },
+    "unit": {
+      "font": "serif",
+      "ink": "primary",
+      "x": 144,
+      "y": 101,
+      "width": 35,
+      "size": 21,
+      "align": 2
+    },
+    "caption": {
+      "font": "title",
+      "ink": "primary",
+      "x": 5,
+      "y": 7,
+      "width": 86,
+      "size": 12.5
+    },
+    "value": {
+      "font": "body",
+      "ink": "paper",
+      "x": 4,
+      "y": 25,
+      "width": 61,
+      "size": 22
+    },
+    "suffix": {
+      "font": "digits",
+      "ink": "guide",
+      "x": 65,
+      "y": 26,
+      "width": 26,
+      "size": 11,
+      "align": 2
+    }
+  },
+  "art": {
+    "panel": [
+      {"shape": "line", "ink": "primary", "points": [2,27,132,27,137,22,185,22], "stroke": 0.85},
+      {"shape": "line", "ink": "primary", "points": [2,24,2,3,4,3], "stroke": 2.4},
+      {"shape": "polygon", "ink": "primary", "points": [2,164,2,157,9,164], "stroke": 0},
+      {"shape": "line", "ink": "primary", "points": [12,164,187,164,187,155], "opacity": 0.74},
+      {"shape": "line", "ink": "guide", "points": [145,25,185,25], "opacity": 0.4},
+      {"shape": "line", "ink": "guide", "points": [0,25,7,25], "motion": "sweep", "stroke": 1.4},
+      {"shape": "line", "ink": "guide", "points": [171,25,185,25], "motion": "blink", "period": 5, "opacity": 0.95, "stroke": 1.15}
+    ],
+    "side": [
+      {"shape": "line", "ink": "primary", "points": [1,4,1,11], "stroke": 2},
+      {"shape": "line", "ink": "primary", "points": [5,39,91,39], "opacity": 0.44, "stroke": 0.7},
+      {"shape": "rect", "ink": "guide", "points": [88,37.5,3,2.5], "stroke": 0}
+    ],
+    "bar": [
+      {"shape": "line", "ink": "primary", "points": [0,1,60,1,65,5,292,5], "opacity": 0.65, "stroke": 0.7},
+      {"shape": "line", "ink": "primary", "points": [0,44,292,44], "stroke": 0.8, "opacity": 0.52},
+      {"shape": "line", "ink": "guide", "points": [0,44,12,44], "motion": "sweep", "stroke": 1.4},
+      {"shape": "line", "ink": "primary", "points": [251,2,289,2], "motion": "pulse", "stroke": 0.75, "opacity": 0.76}
+    ],
+    "readout": [
+      {"shape": "line", "ink": "primary", "points": [9,135,130,135,136,129,179,129], "stroke": 1.1},
+      {"shape": "line", "ink": "guide", "points": [138,132,179,132], "opacity": 0.62, "stroke": 0.7},
+      {"shape": "line", "ink": "primary", "points": [134,49,180,49,180,58], "stroke": 0.75},
+      {"shape": "polygon", "ink": "primary", "points": [10,43,14,34,19,34,15,43], "stroke": 0, "motion": "pulse", "period": 5, "offset": 0},
+      {"shape": "polygon", "ink": "guide", "points": [17,43,21,34,26,34,22,43], "stroke": 0, "motion": "pulse", "period": 5, "offset": 2},
+      {"shape": "polygon", "ink": "primary", "points": [24,43,28,34,33,34,29,43], "stroke": 0, "motion": "pulse", "period": 5, "offset": 4}
+    ],
+    "plot": [
+      {"shape": "polygon", "ink": "primary", "points": [29,1,33,1,30,6,26,6], "stroke": 0, "opacity": 0.82, "motion": "pulse", "period": 5, "offset": 1},
+      {"shape": "polygon", "ink": "guide", "points": [34,1,38,1,35,6,31,6], "stroke": 0, "opacity": 0.82, "motion": "pulse", "period": 5, "offset": 2},
+      {"shape": "polygon", "ink": "primary", "points": [39,1,43,1,40,6,36,6], "stroke": 0, "opacity": 0.82, "motion": "pulse", "period": 5, "offset": 3},
+      {"shape": "line", "ink": "signal", "points": [99,90,102,93,122,93], "stroke": 0.85, "opacity": 0.72, "motion": "blink", "period": 4}
+    ]
+  },
+  "blocks": {
+    "Flight grid": {
+      "cells": {
+        "ALTITUDE": {
+          "caption": {"x": 10, "y": 5, "width": 62, "size": 10.5, "font": "title", "ink": "primary", "align": 0},
+          "value": {"x": 9, "y": 21, "width": 49, "size": 18, "font": "display", "ink": "paper", "align": 0},
+          "suffix": {"x": 58, "y": 21, "width": 15, "size": 10, "font": "digits", "ink": "guide", "align": 2},
+          "art": [
+            {"shape": "rect", "ink": "primary", "points": [0,2,6,1], "stroke": 0},
+            {"shape": "rect", "ink": "primary", "points": [0,6.5,3,1], "stroke": 0, "opacity": 0.52},
+            {"shape": "rect", "ink": "primary", "points": [0,11,3,1], "stroke": 0, "opacity": 0.52},
+            {"shape": "rect", "ink": "guide", "points": [0,15.5,6,1], "stroke": 0},
+            {"shape": "rect", "ink": "primary", "points": [0,20,3,1], "stroke": 0, "opacity": 0.52},
+            {"shape": "rect", "ink": "primary", "points": [0,24.5,3,1], "stroke": 0, "opacity": 0.52},
+            {"shape": "rect", "ink": "primary", "points": [0,29,6,1], "stroke": 0}
+          ]
+        },
+        "GND SPEED": {
+          "caption": {"x": 2, "y": 6, "width": 46, "size": 10.5, "font": "title", "ink": "guide", "align": 0},
+          "value": {"x": 3, "y": 21, "width": 46, "size": 21, "font": "serif", "ink": "paper", "align": 0},
+          "suffix": {"x": 52, "y": 21, "width": 18, "size": 11, "font": "digits", "ink": "primary", "align": 2},
+          "art": [
+            {"shape": "polygon", "ink": "guide", "points": [50,9,54,1,59,1,55,9], "stroke": 0},
+            {"shape": "polygon", "ink": "primary", "points": [57,9,61,1,66,1,62,9], "stroke": 0, "opacity": 0.74},
+            {"shape": "polygon", "ink": "primary", "points": [64,9,68,1,73,1,69,9], "stroke": 0, "opacity": 0.48}
+          ]
+        },
+        "VERT SPEED": {
+          "caption": {"x": 3, "y": 5, "width": 68, "size": 10, "font": "title", "ink": "dark", "align": 0},
+          "value": {"x": 1, "y": 21, "width": 51, "size": 16, "font": "body", "ink": "paper", "align": 0},
+          "suffix": {"x": 51, "y": 22, "width": 22, "size": 10, "font": "digits", "ink": "guide", "align": 2},
+          "art": [
+            {"shape": "polygon", "ink": "primary", "points": [0,0,68,0,63,11,0,11], "stroke": 0}
+          ]
+        },
+        "TRACK": {
+          "caption": {"x": 28, "y": 6, "width": 44, "size": 10.5, "font": "digits", "ink": "guide", "align": 2},
+          "value": {"x": 25, "y": 21, "width": 40, "size": 18, "font": "body", "ink": "paper", "align": 2},
+          "suffix": {"x": 66, "y": 19, "width": 7, "size": 13, "font": "body", "ink": "primary", "align": 0},
+          "art": [
+            {"shape": "line", "ink": "guide", "points": [26,12,73,12], "stroke": 0.85, "opacity": 0.47}
+          ],
+          "bearing": {"x": 12, "y": 16, "radius": 10}
+        }
+      }
+    },
+    "Marine traffic": {
+      "cells": {
+        "COURSE": {
+          "caption": {"x": 0, "y": 6, "width": 44, "size": 10, "font": "title", "ink": "signal", "align": 0},
+          "value": {"x": 0, "y": 21, "width": 36, "size": 17, "font": "digits", "ink": "paper", "align": 0},
+          "suffix": {"x": 35, "y": 19, "width": 9, "size": 12, "font": "body", "ink": "guide", "align": 0},
+          "art": [
+            {"shape": "line", "ink": "guide", "points": [2,30,39,30,44,25], "stroke": 0.85, "opacity": 0.65}
+          ],
+          "bearing": {"x": 60, "y": 16, "radius": 10}
+        },
+        "HEADING": {
+          "caption": {"x": 0, "y": 6, "width": 44, "size": 10, "font": "title", "ink": "signal", "align": 0},
+          "value": {"x": 0, "y": 21, "width": 36, "size": 17, "font": "digits", "ink": "paper", "align": 0},
+          "suffix": {"x": 35, "y": 19, "width": 9, "size": 12, "font": "body", "ink": "guide", "align": 0},
+          "art": [
+            {"shape": "line", "ink": "guide", "points": [2,30,39,30,44,25], "stroke": 0.85, "opacity": 0.65}
+          ],
+          "bearing": {"x": 60, "y": 16, "radius": 10}
+        },
+        "LENGTH": {
+          "caption": {"x": 0, "y": 5, "width": 60, "size": 10, "font": "digits", "ink": "signal", "align": 0},
+          "value": {"x": 2, "y": 18, "width": 46, "size": 16, "font": "body", "ink": "paper", "align": 0},
+          "suffix": {"x": 51, "y": 18, "width": 20, "size": 12, "font": "digits", "ink": "guide", "align": 2},
+          "art": [
+            {"shape": "line", "ink": "primary", "points": [1,31,72,31], "stroke": 0.85, "opacity": 0.85},
+            {"shape": "rect", "ink": "primary", "points": [1,26,1,5], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [8,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [15,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [22,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [29,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [36,26,1,5], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [43,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [50,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [57,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [64,29,1,2], "stroke": 0, "opacity": 0.91},
+            {"shape": "rect", "ink": "primary", "points": [71,26,1,5], "stroke": 0, "opacity": 0.91}
+          ]
+        },
+        "VESSEL TYPE": {
+          "caption": {"x": 4, "y": 5, "width": 66, "size": 10, "font": "title", "ink": "dark", "align": 0},
+          "value": {"x": 2, "y": 21, "width": 70, "size": 17, "font": "body", "ink": "paper", "align": 1},
+          "suffix": {"x": 54, "y": 21, "width": 18, "size": 10, "font": "title", "ink": "primary", "align": 0},
+          "art": [
+            {"shape": "polygon", "ink": "guide", "points": [0,0,74,0,70,10,4,10], "stroke": 0}
+          ]
+        }
+      }
+    },
+    "Space stations": {
+      "cells": {
+        "TRACK": {
+          "caption": {"x": 2, "y": 6, "width": 42, "size": 10.5, "font": "title", "ink": "primary", "align": 0},
+          "value": {"x": 1, "y": 21, "width": 35, "size": 18, "font": "display", "ink": "paper", "align": 0},
+          "suffix": {"x": 37, "y": 20, "width": 9, "size": 15, "font": "serif", "ink": "guide", "align": 0},
+          "art": [],
+          "bearing": {"x": 59, "y": 16, "radius": 11}
+        },
+        "PERIOD": {
+          "caption": {"x": 4, "y": 6, "width": 64, "size": 10.5, "font": "digits", "ink": "signal", "align": 2},
+          "value": {"x": 1, "y": 20, "width": 46, "size": 18, "font": "serif", "ink": "paper", "align": 2},
+          "suffix": {"x": 48, "y": 21, "width": 23, "size": 11, "font": "digits", "ink": "guide", "align": 2},
+          "art": [
+            {"shape": "line", "ink": "primary", "points": [2,10,2,2,19,2], "stroke": 0.85, "opacity": 0.85},
+            {"shape": "line", "ink": "primary", "points": [16,30,71,30,71,25], "stroke": 0.85, "opacity": 0.85}
+          ]
+        },
+        "SPEED": {
+          "caption": {"x": 2, "y": 6, "width": 69, "size": 11, "font": "title", "ink": "guide", "align": 2},
+          "value": {"x": 3, "y": 21, "width": 38, "size": 17, "font": "display", "ink": "paper", "align": 0},
+          "suffix": {"x": 43, "y": 22, "width": 29, "size": 10.5, "font": "digits", "ink": "primary", "align": 2},
+          "art": [
+            {"shape": "polygon", "ink": "primary", "points": [2,10,7,2,13,2,8,10], "stroke": 0},
+            {"shape": "polygon", "ink": "primary", "points": [10,10,15,2,21,2,16,10], "stroke": 0, "opacity": 0.6}
+          ]
+        }
+      }
+    },
+    "Planets": {
+      "cells": {
+        "ORBIT SPEED": {
+          "caption": {"x": 3, "y": 6, "width": 86, "size": 11, "font": "title", "ink": "dark", "align": 0},
+          "value": {"x": 5, "y": 27, "width": 52, "size": 22, "font": "serif", "ink": "paper", "align": 0},
+          "suffix": {"x": 57, "y": 28, "width": 34, "size": 12, "font": "digits", "ink": "guide", "align": 2},
+          "art": [
+            {"shape": "polygon", "ink": "primary", "points": [0,0,90,0,84,13,0,13], "stroke": 0}
+          ]
+        },
+        "LIGHT TIME": {
+          "caption": {"x": 6, "y": 7, "width": 85, "size": 11.5, "font": "title", "ink": "signal", "align": 2},
+          "value": {"x": 13, "y": 26, "width": 50, "size": 19, "font": "body", "ink": "paper", "align": 2},
+          "suffix": {"x": 65, "y": 27, "width": 25, "size": 11, "font": "digits", "ink": "guide", "align": 2},
+          "art": [
+            {"shape": "ellipse", "ink": "guide", "points": [1,18,12,12], "stroke": 1, "opacity": 0.82, "motion": "pulse"},
+            {"shape": "line", "ink": "guide", "points": [7,19,7,24,11,26], "stroke": 0.85, "opacity": 0.85},
+            {"shape": "line", "ink": "signal", "points": [17,38,90,38], "stroke": 0.85, "opacity": 0.6}
+          ]
+        }
+      }
+    },
+    "Deep Space Network": {
+      "cells": {
+        "AZIMUTH": {
+          "caption": {"x": 36, "y": 7, "width": 54, "size": 11, "font": "title", "ink": "guide", "align": 0},
+          "value": {"x": 35, "y": 26, "width": 43, "size": 20, "font": "display", "ink": "paper", "align": 0},
+          "suffix": {"x": 79, "y": 24, "width": 10, "size": 14, "font": "title", "ink": "primary", "align": 0},
+          "art": [
+            {"shape": "line", "ink": "primary", "points": [33,37,90,37], "stroke": 0.85, "opacity": 0.85}
+          ],
+          "bearing": {"x": 16, "y": 20, "radius": 14}
+        }
+      }
+    },
+    "Moon": {
+      "art": [
+        {"shape": "line", "ink": "guide", "points": [115,25,125,25,130,20], "stroke": 1, "opacity": 0.9, "motion": "pulse"}
+      ],
+      "cells": {
+        "MOONRISE": {
+          "caption": {"x": 14, "y": 7, "width": 74, "size": 11, "font": "digits", "ink": "guide", "align": 0},
+          "value": {"x": 13, "y": 26, "width": 77, "size": 19, "font": "body", "ink": "paper", "align": 0},
+          "suffix": {"x": 86, "y": 26, "width": 4, "size": 9, "font": "title", "ink": "primary", "align": 0},
+          "art": [
+            {"shape": "polygon", "ink": "guide", "points": [1,20,6,12,11,20], "stroke": 0},
+            {"shape": "line", "ink": "guide", "points": [6,16,6,32], "stroke": 0.85, "opacity": 0.85}
+          ]
+        },
+        "MOONSET": {
+          "caption": {"x": 14, "y": 7, "width": 74, "size": 11, "font": "digits", "ink": "primary", "align": 0},
+          "value": {"x": 13, "y": 26, "width": 77, "size": 19, "font": "body", "ink": "paper", "align": 0},
+          "suffix": {"x": 86, "y": 26, "width": 4, "size": 9, "font": "title", "ink": "primary", "align": 0},
+          "art": [
+            {"shape": "polygon", "ink": "primary", "points": [1,25,6,33,11,25], "stroke": 0},
+            {"shape": "line", "ink": "primary", "points": [6,13,6,29], "stroke": 0.85, "opacity": 0.85}
+          ]
+        }
+      }
+    }
+  }
+}
