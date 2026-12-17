@@ -119,7 +119,13 @@ Quit the previous version from its tray icon, then save [`norad-at-home.exe`](ht
 
 ## Start here
 
-The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. The executable is unsigned, so [managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may block it.
+The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
+
+**Verify your download.** The official [v1.13.0 release](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.13.0) and [ZIPFX download](https://www.zipfx.net/downloads/norad-at-home.exe) are digitally signed and timestamped. Right-click the EXE, choose **Properties → Digital Signatures**, select **Christopher Toumanian** and open **Details** to check the signature. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about a new download.
+
+If you downloaded v1.13.0 before it was signed, [replace the EXE](#upgrading) to get the signature. The app version and features are unchanged. The signed v1.13.0 file has this SHA-256 checksum.
+
+`784af0ba7d91ea2429ea873ce74650b4e541aa90115604b3a95edc523964c4b2`
 
 1. Put `norad-at-home.exe` in a folder you can write to. If you downloaded the source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
