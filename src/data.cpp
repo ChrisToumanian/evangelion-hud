@@ -142,9 +142,10 @@ bool loadConfig(const wstring& path, Config& c){
     };
     auto flag=[&](const char* key,bool& v){if(obj.get(key).is<bool>())v=obj.get(key).get<bool>();};
     c.skin=Skin::Default;
-    const auto key=str(obj,"skin");
+    auto key=str(obj,"skin");
     if(!key.empty()){
         const auto& list=skins();
+        if(!_wcsicmp(key.c_str(),legacyTerminalFile))key=list[Skin::Techtronic].key;
         for(size_t i=0;i<list.size();++i)if(list[i].key==key){c.skin=i;break;}
     }
     c.language=languageFromCode(str(obj,"language"));
@@ -466,7 +467,10 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     DWORD n=0;
     while(data.size()<limit){
         if(!WinHttpReadData(req.get(),block,sizeof(block),&n))return {};
-        if(!n)return data;
+        if(!n){
+            recordReceipt(host,path,data.size());
+            return data;
+        }
         data.append(block,n);
     }
     return {};

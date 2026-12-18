@@ -144,7 +144,7 @@
 | Coordinates | WGS84 latitude and longitude of the selected city or postal code. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) |
 | Antipode | Coordinates of the point directly opposite the selected location on Earth. | [City search](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) · [HUD calculations](src/ephemeris.cpp) |
 | World clocks | Local times and dates for ten cities using Windows time-zone rules. | [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) · [Windows time zones](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex) |
-| Event history | The most recent 36 events from the current HUD session, in local time or UTC. | [HUD event log](src/instruments.cpp) · [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
+| Event history | The last 36 session events and live feed receipts, with provider, topic and decoded size in a full-width log. Times follow the local or UTC setting. | [HUD event log](src/instruments.cpp) · [Windows UTC](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime) |
 
 ## Energy
 

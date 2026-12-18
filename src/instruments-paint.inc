@@ -770,6 +770,37 @@
             }
         }
     }
+    void eventTerminal(const SessionLog& log){
+        constexpr auto mono=L"Consolas";
+        constexpr float font=10.6f;
+        const float end=179+moreX;
+        auto amount=[](uint64_t bytes){
+            if(bytes<1024)return format(L"%llu B",bytes);
+            if(bytes<1048576)return format(L"%.1f KiB",bytes/1024.);
+            if(bytes<1073741824)return format(L"%.1f MiB",bytes/1048576.);
+            return format(L"%.1f GiB",bytes/1073741824.);
+        };
+        auto first=log.first(model.viewUtc);
+        auto stop=std::min(first+SessionLog::visible,log.entries.size());
+        for(auto i=first;i<stop;++i){
+            const auto& e=log.entries[i];
+            auto t=config.displayTime(e.utc);
+            float y=34.4f+(i-first)*11.75f;
+            label(format(L"%02d:%02d:%02d",t.wHour,t.wMinute,t.wSecond),9,y,49,font,mint,false,mono);
+            if(e.bytes){
+                label(e.source,61,y,66,font,ice,false,mono,true);
+                label(config.tr(e.detail),130,y,end-187,font,hot,false,mono,true);
+                label(amount(e.bytes),end-55,y,55,font,ice,true,mono,true);
+            }else{
+                auto detail=e.eventAt?config.timeLabel(e.eventAt,true):config.tr(e.detail);
+                label(config.tr(e.source)+L": "+detail,61,y,end-61,font,hot,false,mono,true);
+            }
+        }
+        stroke(9,136,end,136,faded(line,165));
+        label(format(L"RX %llu  /  ",log.responses)+amount(log.bytes),9,147,end-91,11,ice,false,mono,true);
+        label(format(L"%02u-%02u / %02u",unsigned(first+1),unsigned(stop),unsigned(log.entries.size())),
+              end-78,147,78,11,mint,true,mono,true);
+    }
     void instrument(){
         auto found=model.instruments.find(l.focus);if(found==model.instruments.end())return;
         auto& v=found->second;
@@ -796,9 +827,11 @@
         bool caution=fireAlert || (v.warning && !local);
         wstring right=caution?config.tr(L"CAUTION"):local?config.place.name:v.offline?L"—":config.timeLabel(v.stamp==1?model.viewUtc:v.stamp);
         if(v.kind==Instrument::StationTrack)right=v.headline;
+        if(v.session)right=config.zoneLabel();
         if(v.airField)right=format(L"%ls  %d",config.tr(L"PEAK AQI"),v.airField->values[v.airField->peak]);
         if(skin)masthead(title,right,caution?red:ice,local?L"Segoe UI":mono,11.7f);
         else label(right,chip,16,180+moreX-chip,11.7f,caution?red:ice,true,local?L"Segoe UI":mono,true);
+        if(v.session){eventTerminal(*v.session);return;}
         if(v.airField){pollutionPanel(v);return;}
         if(skin && !v.offline){
             if(v.kind==Instrument::Lunar||v.kind==Instrument::Jovian||v.kind==Instrument::Solar)
@@ -836,30 +869,20 @@
         case Instrument::Solar:case Instrument::Map:region(v,focus);break;
         case Instrument::Table:{
             auto n=v.points.size();
-            if(l.focus==EventLog){
-                for(size_t i=0;i<std::min<size_t>(n,5);++i){
-                    auto& p=v.points[(focus+i)%n];
-                    float y=38+i*19;
-                    label(config.timeLabel(p.utc),9,y,44,10.4f,mint,false,mono);
-                    label(config.tr(p.name)+L" / "+p.description(config),54,y,124,11.1f,i?hot:ice,false,mono,true);
-                }
-                line2=format(L"%02u",unsigned(n));
-            }else{
-                bool count=v.deadline>model.viewUtc;
-                if(count)center(L"T−"+remaining(v.deadline,model.viewUtc),48,22,hot);
-                for(size_t i=0;i<std::min<size_t>(n,count?3:5);++i){
-                    auto index=(i+(n>5?focus:0))%n;auto& pt=v.points[index];
-                    row(config.tr(pt.name),pt.description(config),(count?74:39)+i*(count?19:18),index==focus);
-                }
-                if(!count && n<4 && !v.headline.empty())center(v.headline,109,14,hot);
-                if(!count && n<4 && v.headline.empty() && n){
-                    auto& f=v.points[focus].fields;
-                    if(!f.empty())row(config.tr(f.front().title),f.front().text(config)+L" "+f.front().unit,104,false);
-                }
-                if(l.focus==HF)line2=L"D / N";
-                else if(n && line1.empty())line1=channel(l.focus).source;
-                if(n && line2.empty())line2=format(L"%02u/%02u",unsigned(focus+1),unsigned(n));
+            bool count=v.deadline>model.viewUtc;
+            if(count)center(L"T−"+remaining(v.deadline,model.viewUtc),48,22,hot);
+            for(size_t i=0;i<std::min<size_t>(n,count?3:5);++i){
+                auto index=(i+(n>5?focus:0))%n;auto& pt=v.points[index];
+                row(config.tr(pt.name),pt.description(config),(count?74:39)+i*(count?19:18),index==focus);
             }
+            if(!count && n<4 && !v.headline.empty())center(v.headline,109,14,hot);
+            if(!count && n<4 && v.headline.empty() && n){
+                auto& f=v.points[focus].fields;
+                if(!f.empty())row(config.tr(f.front().title),f.front().text(config)+L" "+f.front().unit,104,false);
+            }
+            if(l.focus==HF)line2=L"D / N";
+            else if(n && line1.empty())line1=channel(l.focus).source;
+            if(n && line2.empty())line2=format(L"%02u/%02u",unsigned(focus+1),unsigned(n));
             break;
         }
         case Instrument::Mix:{

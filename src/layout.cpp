@@ -212,9 +212,11 @@ void Model::chooseBars(const Config& c,Channels& used){
     for(auto& bar:bars)for(auto id:{bar.auxiliary,bar.meter,bar.graph})if(id!=Count)used.set(id);
 }
 
+static bool fullPanel(Metric id){return id==PollutionMap || id==EventLog;}
+
 // Keep the column, highlighted marker and name on a single report.
 void Model::readingDetails(Panel& p,const Config& c,Tick now) const {
-    if(p.focus==PollutionMap){p.side.clear();p.details.clear();return;}
+    if(fullPanel(p.focus)){p.side.clear();p.details.clear();return;}
     auto row=[&](const wchar_t* title,wstring value,const wchar_t* unit){
         p.details.push_back({c.tr(title),std::move(value),unit});
     };
@@ -295,7 +297,7 @@ void Model::readingDetails(Panel& p,const Config& c,Tick now) const {
 }
 
 bool Model::spanPlot(const Panel& p,const Config& c) const {
-    if(p.focus==PollutionMap)return true;
+    if(fullPanel(p.focus))return true;
     auto skin=c.theme();
     if(!skin || p.focus==Count)return false;
     // Reserve the margins of the projection for short telemetry only. Keep
@@ -420,18 +422,18 @@ void Model::arrange(const Config& c,Tick now){
     auto& companions=layout.companions;
     companions.resize(cells.size());
     for(size_t i=0;i<cells.size();++i)for(auto id:companions[i]){
-        if(cells[i].focus==PollutionMap || !cells[i].details.empty() || !available(id))continue;
+        if(fullPanel(cells[i].focus) || !cells[i].details.empty() || !available(id))continue;
         cells[i].side.push_back(id);
         used.set(id);
     }
     auto add=[&](Metric id){
         if(!available(id))return;
         auto slot=std::min_element(cells.begin(),cells.end(),[](const Panel& a,const Panel& b){
-            if((a.focus==PollutionMap)!=(b.focus==PollutionMap))return b.focus==PollutionMap;
+            if(fullPanel(a.focus)!=fullPanel(b.focus))return fullPanel(b.focus);
             if(a.details.empty()!=b.details.empty())return a.details.empty();
             return a.side.size()<b.side.size();
         });
-        if(slot->focus==PollutionMap || !slot->details.empty() || slot->side.size()>=4)return;
+        if(fullPanel(slot->focus) || !slot->details.empty() || slot->side.size()>=4)return;
         slot->side.push_back(id);
         used.set(id);
     };

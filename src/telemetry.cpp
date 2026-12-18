@@ -299,11 +299,15 @@ string localRequest(int port,const wchar_t* path,const wchar_t* host=L"127.0.0.1
     DWORD status=0,size=sizeof(status);
     if(!WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr) || status!=200)return {};
     string result;char buffer[4096];DWORD n=0;
-    while(WinHttpReadData(req.h,buffer,sizeof(buffer),&n)&&n){
+    while(WinHttpReadData(req.h,buffer,sizeof(buffer),&n)){
+        if(!n){
+            recordReceipt(L"local",path,result.size());
+            return result;
+        }
         if(result.size()+n>131072)return {};
         result.append(buffer,n);
     }
-    return result;
+    return {};
 }
 void inference(Instrument& v,Tick utc){
     using J=picojson::value;

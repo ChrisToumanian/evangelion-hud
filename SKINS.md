@@ -11,7 +11,7 @@ Choose **Settings → General → Skin**. All six designs are built into the exe
 3. Change `layouts` → `Flight grid` from `"track"` to `"stack"`. Remove the `Flight grid` entry under `blocks` to use the standard stacked fields. Or keep the wide map and edit just the `TRACK` dial.
 4. Quit the tray app, start it again and choose **My Console**. The app remembers the filename. If that file disappears or does not load, it falls back to **Default**.
 
-The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json), [Tektronix.json](Skins/Tektronix.json), [Frutiger Aero.json](Skins/Frutiger%20Aero.json) and [Amp.json](Skins/Amp.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
+The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json), [Techtronic.json](Skins/Techtronic.json), [Frutiger Aero.json](Skins/Frutiger%20Aero.json) and [Amp.json](Skins/Amp.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
 
 ## Amp
 
@@ -25,7 +25,7 @@ Copy [Frutiger Aero.json](Skins/Frutiger%20Aero.json) and keep `"style": "aero"`
 
 ## Vector terminal
 
-Copy [Tektronix.json](Skins/Tektronix.json) to use `"style": "terminal"` in a new skin. This enables the wireframe weather landscape, numbered telemetry channels, fine plot grids and transparent map outlines. The widget uses the primary color for its phosphor tint and a faded red accent for selections and warnings. The screen saver background and clocks are independent. The air pollution map uses plotted dots whose size and intensity increase with AQI.
+Copy [Techtronic.json](Skins/Techtronic.json) to use `"style": "terminal"` in a new skin. This enables the wireframe weather landscape, numbered telemetry channels, fine plot grids and transparent map outlines. The widget uses the primary color for its phosphor tint and a faded red accent for selections and warnings. The screen saver background and clocks are independent. The air pollution map uses plotted dots whose size and intensity increase with AQI.
 
 ## Screen saver clocks and background
 

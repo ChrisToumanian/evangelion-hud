@@ -852,8 +852,54 @@ $$EOE)";
     filtered.enabled.reset();filtered.enabled.set(EventLog);filtered.enabled.set(Zulu);
     for(int i=0;i<50;i++)board.note(L"TITLE",std::to_wstring(i),time);
     board.update(model,filtered,settings,111,L"");
-    CHECK(board.events.size()==36 && views.count(EventLog));
-    CHECK(views.at(EventLog).points.size()==36);
+    CHECK(board.events.entries.size()==36 && views.count(EventLog));
+    const auto before=views.at(EventLog).session;
+    CHECK(before && before->entries.size()==36 && !views.at(EventLog).empty());
+    board.update(model,filtered,settings,112,L"");
+    CHECK(views.at(EventLog).session==before);
+    recordReceipt(L"unrecognized",L"/private",42);
+    recordReceipt(L"api.adsb.lol",L"/empty",0);
+    recordReceipt(L"api.rainviewer.com",L"/public/weather-maps.json",130);
+    recordReceipt(L"geocoding-api.open-meteo.com",L"/?name=secret",75);
+    recordReceipt(L"tilecache.rainviewer.com",L"/tile",1100);
+    board.update(model,filtered,settings,113,L"");
+    auto log=views.at(EventLog).session;
+    CHECK(log && log!=before && before->responses==0 && log->entries.size()==36);
+    CHECK(log->responses==3 && log->bytes==1305 && log->entries[0].bytes==1230);
+    CHECK(log->entries[0].source==L"RainViewer" && log->entries[0].detail==L"Weather radar");
+    CHECK(log->entries[1].source==L"Open-Meteo" && log->entries[1].detail==L"Location");
+    auto arrived=log->entries.front().utc;
+    CHECK(log->first(arrived+11)==0 && log->first(arrived+12)==1);
+    CHECK(log->first(arrived+116)==27 && log->first(arrived+120)==0);
+    board.note(L"ISS",L"",arrived,arrived+120);
+    board.update(model,filtered,settings,114,L"");
+    CHECK(views.at(EventLog).session->entries.front().eventAt==arrived+120);
+    for(int i=0;i<50;++i)recordReceipt(L"earthquake.usgs.gov",L"/earthquakes",12);
+    board.update(model,filtered,settings,115,L"");
+    CHECK(board.events.responses==53 && board.events.bytes==1905);
+    CHECK(board.events.entries.front().source==L"USGS" && board.events.entries.size()<=36);
+    CHECK(!board.tasks[0].work.valid() && !board.tasks[1].work.valid());
+    filtered.locks.set(EventLog);
+    filtered.setReading(Cpu,true);
+    for(size_t theme=0;theme<=Skin::Amp;++theme)for(int width:{1,2}){
+        filtered.skin=theme;
+        model.layout.grid=Grid{400,width,1,0};
+        model.layout.side={Cpu};
+        model.layout.companions={{Cpu}};
+        model.layout.reveal(EventLog,2000);
+        Sample sample;sample[Cpu].digits=L"7";
+        model.update(filtered,std::move(sample),2001,false,false);
+        const auto& panels=model.layout.panels;
+        const Panel* panel=&model.layout;
+        if(width>1){
+            auto found=std::find_if(panels.begin(),panels.end(),[](auto& p){return p.focus==EventLog;});
+            CHECK(found!=panels.end());
+            panel=&*found;
+        }
+        CHECK(panel->focus==EventLog && panel->widePlot && !panel->sideCount());
+        CHECK(surface.resize(model.layout.grid));
+        surface.render(model,filtered);
+    }
     Config empty;
     empty.setAllReadings(false);
     for(int size:{1,2}){

@@ -1,5 +1,6 @@
 #include "instruments.hpp"
 #include <mmsystem.h>
+#include <mutex>
 
 namespace hud {
 Channels defaultChannels(){
@@ -213,12 +214,7 @@ void sound(int kind){
     }();
     PlaySoundW(reinterpret_cast<LPCWSTR>(&tones[kind]),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT|SND_NOSTOP);
 }
-void Instruments::note(wstring title,wstring text,Tick utc,Tick eventAt){
-    Contact v;v.name=std::move(title);v.subtitle=std::move(text);v.utc=utc;
-    v.subtitleAt=eventAt;v.withDate=eventAt!=0;
-    events.insert(events.begin(),std::move(v));
-    if(events.size()>36)events.pop_back();
-}
+#include "receipts.inc"
 void Instruments::show(Model& m,Metric id,Tick tick){
     requested=id;requestedUntil=tick+30000;
     m.layout.reveal(id,tick);
@@ -328,6 +324,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     bool changed=false;
     if(!now)note(L"HUD",L"ONLINE",utc);
     now=utc;
+    collectReceipts();
     if(useUtc!=c.useUtc){
         useUtc=c.useUtc;clockAt=0;
         for(auto& [id,v]:views)if(!v.offline && v.stamp)
@@ -474,8 +471,12 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
     }
     if(c.on(EventLog)){
         auto& log=views[EventLog];
-        log.kind=Instrument::Table;log.points=events;log.caption=c.zoneLabel();log.legend=L"SESSION";
-        log.stamp=events.front().utc;
+        if(logChanged || !log.session){
+            log.kind=Instrument::Table;
+            log.session=std::make_shared<const SessionLog>(events);
+            log.stamp=events.entries.front().utc;
+            logChanged=false;
+        }
     }
     for(auto it=views.begin();it!=views.end();){
         auto id=it->first;auto& v=it->second;

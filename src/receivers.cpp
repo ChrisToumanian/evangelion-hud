@@ -61,7 +61,9 @@ void readUps(Instrument& v){
         name.clear();
     }
     if(name.empty())return;
-    std::istringstream vars(client.read("LIST VAR "+name+"\n",500,"END LIST VAR"));
+    auto response=client.read("LIST VAR "+name+"\n",500,"END LIST VAR");
+    recordReceipt(L"NUT",{},response.size());
+    std::istringstream vars(response);
     std::map<string,double> stats;
     while(std::getline(vars,line)){
         std::istringstream row(line);string type,ups,key;char quote;double number;
@@ -200,6 +202,8 @@ Instrument readAprs(const Config& c,Tick utc){
     char request[128];
     snprintf(request,sizeof(request),"user %s pass -1 vers norad-at-home 1.11 filter r/%.1f/%.1f/820\r\n",
             call.c_str(),p.lat,p.lon);
-    return aprsPositions(stream.read(request,12000),c,utc);
+    auto response=stream.read(request,12000);
+    recordReceipt(L"APRS-IS",{},response.size());
+    return aprsPositions(response,c,utc);
 }
 } // namespace hud

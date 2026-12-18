@@ -192,7 +192,7 @@ struct SaverStyle {
 
 // Skin indices are local to this run. Only the stable filename is persisted.
 struct Skin {
-    static constexpr size_t Default=0,Evangelion=1,Polar=2,Tektronix=3,FrutigerAero=4,Amp=5;
+    static constexpr size_t Default=0,Evangelion=1,Polar=2,Techtronic=3,FrutigerAero=4,Amp=5;
     enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
     enum Face {Title,Display,Body,Digits,Serif,FaceCount};
     enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
@@ -628,6 +628,26 @@ struct RegionalLayers {
     std::shared_ptr<const AirField> clouds;
     Tick firesAt=0,cloudsAt=0;
 };
+// Only small summaries cross the renderer boundary. An unchanged log can
+// be shared by the tray window, the widget and the screen saver.
+struct SessionLog {
+    struct Entry {
+        wstring source,detail;
+        Tick utc=0,eventAt=0;
+        uint64_t bytes=0;
+    };
+    static constexpr size_t limit=36,visible=9;
+    vector<Entry> entries;
+    uint64_t bytes=0,responses=0;
+    size_t first(Tick utc) const {
+        if(entries.size()<=visible || utc<=entries.front().utc)return 0;
+        // Stay on the latest entries for twelve seconds after any arrival.
+        // During quiet periods advance through older rows without wrapping
+        // from the oldest to the newest in the middle of the display.
+        const auto step=((utc-entries.front().utc)/4)%(entries.size()-visible+3);
+        return step>2?size_t(step-2):0;
+    }
+};
 struct Instrument {
     enum Kind {Numeric,Chart,Map,Planetary,Lunar,Solar,World,Table,Equalizer,Precipitation,Dish,Jovian,StationTrack,StarDome,Mix,AirMap} kind=Numeric;
     wstring headline,unit,caption,legend;
@@ -638,6 +658,7 @@ struct Instrument {
     std::shared_ptr<JovianView> jovian;
     std::shared_ptr<StationView> station;
     std::shared_ptr<StarView> sky;
+    std::shared_ptr<const SessionLog> session;
     bool showZone=false;
     vector<double> trace,second;
     vector<vector<uint32_t>> frames;
@@ -658,7 +679,7 @@ struct Instrument {
         return kind==Map || kind==World?std::min(points.size(),mapHighlightLimit):points.size();
     }
     size_t pick(Tick utc,int* firstLine=nullptr) const;
-    bool empty() const {return headline.empty() && points.empty() && links.empty() && fields.empty() && frames.empty();}
+    bool empty() const {return !session && headline.empty() && points.empty() && links.empty() && fields.empty() && frames.empty();}
 };
 using Series=std::map<Metric,Instrument>;
 struct Sample : std::array<Reading,Count> {

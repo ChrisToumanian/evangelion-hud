@@ -195,6 +195,8 @@ bool parseSkin(const string& json,Skin& result){
     return true;
 }
 
+// Read pre-1.20 settings and extracted ZIPs without creating a duplicate skin.
+static constexpr auto legacyTerminalFile=L"Tektronix.json";
 const vector<Skin>& skins(){
     static const auto list=[](){
         vector<Skin> items(1);
@@ -210,7 +212,7 @@ const vector<Skin>& skins(){
         builtin(8,L"Evangelion",L"evangelion");
         // Keep the filenames as keys so existing portable settings still match.
         builtin(10,L"Polar",L"Polar.json");
-        builtin(11,L"Tektronix",L"Tektronix.json");
+        builtin(11,L"Techtronic",L"Techtronic.json");
         builtin(12,L"Frutiger Aero",L"Frutiger Aero.json");
         builtin(13,L"Amp",L"Amp.json");
         const size_t included=items.size();
@@ -222,6 +224,7 @@ const vector<Skin>& skins(){
         HANDLE search=FindFirstFileW((folder+L"\\*.json").c_str(),&file);
         if(search==INVALID_HANDLE_VALUE)return items;
         int inspected=0;
+        bool hasTechtronic=false;
         do{
             if(++inspected>128)break;
             wstring name=file.cFileName;
@@ -233,12 +236,20 @@ const vector<Skin>& skins(){
             size_t n=fread(bytes.data(),1,bytes.size(),f);fclose(f);
             Skin custom;
             if(n!=bytes.size() || !parseSkin(bytes,custom))continue;
+            if(!_wcsicmp(name.c_str(),legacyTerminalFile) &&
+               !_wcsicmp((custom.name+L".json").c_str(),legacyTerminalFile)){
+                // Prefer a valid current file regardless of enumeration order.
+                if(hasTechtronic)continue;
+                custom.name=items[Skin::Techtronic].name;
+                name=items[Skin::Techtronic].key;
+            }
             // A matching filename and display name override an embedded skin.
             auto original=std::find_if(items.begin(),items.begin()+included,[&](const Skin& s){
                 return !_wcsicmp(s.name.c_str(),custom.name.c_str()) &&
                        !_wcsicmp((s.name+L".json").c_str(),name.c_str());
             });
             if(original!=items.begin()+included){
+                if(original==items.begin()+Skin::Techtronic)hasTechtronic=true;
                 if(original==items.begin()){
                     // Default retains the native desktop renderer.
                     original->colors[Skin::Primary]=custom.colors[Skin::Primary];

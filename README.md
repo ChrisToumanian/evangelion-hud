@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.19.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.19.0)** adds [Amp](#choose-a-skin), a classic Winamp-inspired skin for the widget and screen saver. [Watch the extended skin preview on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+**[Version 1.20.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.20.0)** adds live feed updates to a full-width Event History and renames the green terminal skin [Techtronic](Skins/Techtronic.json). [Preview the five alternate skins](https://www.zipfx.net/norad-at-home.html#skins).
 
 ## Choose what rotates
 
@@ -113,6 +113,7 @@ The next two examples use **2×2** in **Settings → General**. This Traffic exa
 
 Quit the previous version from its tray icon. Back up your edited files in the `Skins` folder. Extract the new ZIP into the same folder or replace just the EXE if you only use the widget. Keep the previous files until you’ve confirmed your settings.
 
+- Your green terminal skin selection carries over to **Techtronic**. If you edited that skin, transfer your changes to [Techtronic.json](Skins/Techtronic.json) after extracting the ZIP.
 - When no new profile exists, the widget imports the former `EvangelionHUD.json` settings. It also copies existing weather, satellite and energy files to their new names without replacing newer files.
 - If you used **Run at startup**, the app updates its own shortcut when it points to the previous executable in the same folder. Check **Settings → General** if you moved the app or changed the shortcut.
 - For an existing Git checkout, run `git remote set-url origin https://github.com/ChrisToumanian/norad-at-home.git` to update the remote.
@@ -121,12 +122,12 @@ Quit the previous version from its tray icon. Back up your edited files in the `
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.19.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.19.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.20.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.20.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `ac09225f8359c70475f596759bd4c59cc1d250696882f9c07fe3579705dc6395` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `440cdd1fde8b2d872ef1b037f21991a6d6657971a05e5f32c500cd32bb3a1a9d` |
+| `norad-at-home.zip` | `47dc86fae10787ae6141c431699c968ed494012c0b744d794aeb16ccee41fcb7` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `3b4466ece185c10119e0c90528f3d0983b4d31f7fe4d71ecf48c2ae5f79e0ef1` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -161,7 +162,7 @@ Choose **Hold layout** to keep the summary visible while the list scrolls. Turn 
 
 ### Choose a skin
 
-In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Tektronix**, **Frutiger Aero** or **Amp**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
+In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Techtronic**, **Frutiger Aero** or **Amp**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
 
 **[Amp](Skins/Amp.json)** borrows the look of classic Winamp. The equalizer shows recent usage from left to right, the seven-day forecast looks like a playlist, and Now Playing displays the track and recent output levels when available. The silver buttons are decorative. The widget stays click-through.
 
@@ -173,7 +174,7 @@ In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Pola
 
 **Polar** pairs a mint desktop with a navy screen saver, mint world clocks and an ivory UTC readout.
 
-**Tektronix** draws fine green lines directly over your wallpaper. Look for the wireframe landscape under the temperature, the numbered instrument channels and the faded red tracking marker. The screen saver adds red seven-segment clocks on deep green.
+**Techtronic** draws fine green lines directly over your wallpaper. Look for the wireframe landscape under the temperature, the numbered instrument channels and the faded red tracking marker. The screen saver adds red seven-segment clocks on deep green.
 
 Inspired by *Neon Genesis Evangelion*, the **Evangelion** skin uses angular lettering, bright instrument markings and animated vector details. In the flight grid, altitude and heading sit directly over the map. Switch to the planets and the side column becomes a list of orbital measurements.
 
@@ -196,6 +197,10 @@ Choose **°C** or **°F** beside **Language** to set the units for PC temperatur
 **General → Decorative Japanese text** controls the extra Japanese captions on the main instrument and meter. It starts on. Switching it off leaves the selected language, city names and drive labels intact. Launch names stay in English as supplied by the feed. The system color picker follows Windows.
 
 ### General
+
+**Event history** under **Readings → Time and place** shows nine lines across the full panel in every skin. See alerts alongside incoming data, with the source, time and response size. The RX counter totals responses and decoded bytes for this session. The log holds the last 36 entries in memory, adds no polling and clears when you quit.
+
+![Sample Event History showing incoming data, a launch alert, and the session totals](docs/event-history.png)
 
 **Use UTC (Zulu)** starts off. Times use your PC’s local time zone and a 24-hour clock. Turn the switch on for UTC timestamps marked **Z**. The setting changes how times appear on the HUD, including the time bar, event history and precise launch times. It leaves countdowns, world city clocks and forecast dates unchanged.
 

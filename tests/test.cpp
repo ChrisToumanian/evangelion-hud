@@ -68,10 +68,10 @@ static int testSkins(){
     CHECK(glass.screensaver.background==0x022b5e);
     CHECK(parseSkin(R"({"version":1,"name":"My skin","style":"aero"})",custom) && custom.aero);
     auto& polar=skins()[Skin::Polar];
-    auto& tek=skins()[Skin::Tektronix];
+    auto& tek=skins()[Skin::Techtronic];
     CHECK(polar.key==L"Polar.json" && polar.colors[Skin::Primary]==RGB(91,231,208));
     CHECK(polar.screensaver.background==0x091629 && polar.screensaver.clock.font==L"Bahnschrift");
-    CHECK(tek.key==L"Tektronix.json" && tek.terminal && !polar.terminal);
+    CHECK(tek.name==L"Techtronic" && tek.key==L"Techtronic.json" && tek.terminal && !polar.terminal);
     CHECK(tek.colors[Skin::Primary]==RGB(88,198,147) && tek.screensaver.background==0x020e09);
     CHECK(tek.screensaver.clock.font==L"seven-segment" && tek.screensaver.clock.color==0xc77769);
     CHECK(skins()[Skin::Evangelion].screensaver.background==0 && !skins()[Skin::Evangelion].terminal);
@@ -92,7 +92,7 @@ static int testSkins(){
     };
     auto original=paint();
     CHECK(!l.widePlot && l.sideCount()==4 && !c.theme());
-    c.skin=Skin::Tektronix;c.color=c.skinPrimary();
+    c.skin=Skin::Techtronic;c.color=c.skinPrimary();
     auto tube=paint();
     CHECK(tube!=original && !l.widePlot && l.sideCount()==4);
     bool green=false,mutedRed=false;
@@ -669,7 +669,7 @@ static int testFullMap(){
             demo.arrange(desk);
             auto w=grid.width(),h=grid.height();
             vector<uint32_t> plain;
-            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero,Skin::Amp}){
+            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp}){
                 desk.skin=style;desk.color=desk.skinPrimary();
                 SaverFrame widget;widget.widget=true;
                 CHECK(widget.render(demo,desk,w,h,utc,1000));
@@ -689,7 +689,7 @@ static int testFullMap(){
                 if(!style)plain=widget.pixels;
                 else CHECK(widget.pixels!=plain);
                 if(style==Skin::Evangelion)CHECK(desk.theme()->tacticalMap);
-                if(style==Skin::Tektronix){
+                if(style==Skin::Techtronic){
                     auto begin=widget.pixels.begin()+v.header.size();
                     CHECK(std::count(begin,widget.pixels.end(),0u)>(widget.pixels.end()-begin)/3);
                     for(auto it=begin;it!=widget.pixels.end();++it){
@@ -2452,7 +2452,7 @@ static int testMaps(){
 static int testClockAlignment(){
     // The world clocks show minutes. Only the rightmost UTC seconds
     // may change in this pair of renders, before bloom or projection.
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero,Skin::Amp}){
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
         c.setReading(Weather,true);
         Model m;m.layout.grid=SaverFrame::gridFor(1280,720);
@@ -2475,7 +2475,7 @@ static int testClockAlignment(){
         }
         CHECK(changed>0);
     }
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero,Skin::Amp})
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp})
     for(bool zulu:{false,true})for(bool combined:{false,true}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;c.useUtc=zulu;
         c.mask=bit(Clock)|(combined?bit(LocalDate)|bit(Uptime):0);
@@ -2505,7 +2505,7 @@ static int testClockAlignment(){
     }
     // Compare unchanged pixels of a proportional countdown and player.
     // The 1 and 8 have particularly different widths in Impact.
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero,Skin::Amp})
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp})
     for(bool music:{false,true}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
         Model m;m.layout.grid=Grid{400};
@@ -3240,7 +3240,12 @@ int main(int argc,char** argv){
     CHECK(c.skin==Skin::Default && c.language==Language::English && c.decorativeJapanese);
     {
         Config prefs,saved;
-        for(auto idx:{Skin::Polar,Skin::Tektronix,Skin::FrutigerAero,Skin::Amp}){
+        auto oldTerminal=_wfopen(path.c_str(),L"wb");CHECK(oldTerminal);
+        fputs(R"({"skin":"Tektronix.json","primaryBGR":123456,"useSkinPrimary":false})",oldTerminal);
+        fclose(oldTerminal);
+        CHECK(loadConfig(path,saved) && saved.skin==Skin::Techtronic && saved.color==123456);
+        CHECK(saved.selectedSkin().key==L"Techtronic.json");
+        for(auto idx:{Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp}){
             prefs.skin=idx;prefs.color=prefs.skinPrimary();
             CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
             CHECK(saved.skin==idx && saved.color==prefs.color);

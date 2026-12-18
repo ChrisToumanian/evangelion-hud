@@ -16,7 +16,7 @@ Locked readings keep updating and stay visible while the other slots rotate. Eac
 
 ![The additional instrument switches in Settings](docs/instrument-settings.png)
 
-**Event priority** can bring a significant nearby earthquake, a nearby wildfire, nearby lightning, a severe weather alert, solar activity, an approaching visible ISS pass or a very close aircraft into view. Confirmed launch countdowns take precedence on the launch strip. With priority on, music and thermal readings can also move forward. **Hold layout** and a manual selection take precedence over automatic focus changes. Optional **Sound effects** start off. **Time and place → Event history** shows the last 36 session events in UTC. The log stays in memory.
+**Event priority** can bring a significant nearby earthquake, a nearby wildfire, nearby lightning, a severe weather alert, solar activity, an approaching visible ISS pass or a very close aircraft into view. Confirmed launch countdowns take precedence on the launch strip. With priority on, music and thermal readings can also move forward. **Hold layout** and a manual selection take precedence over automatic focus changes. Optional **Sound effects** start off. **Time and place → Event history** mixes these events with incoming feed updates in a full-width terminal. The last 36 entries stay in memory until you quit.
 
 These are informational displays. Network delays, outages, model errors and incomplete regional coverage can leave gaps. Use official alerts for emergencies and approved navigation information for flight and marine operations.
 
@@ -187,7 +187,7 @@ The HUD integrates successive valid power samples while energy readings run. Gap
 
 ### Time and place
 
-The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead grid, WGS84 coordinates, antipode and world clocks run locally. Windows supplies time-zone rules. GPS time uses a built-in leap-second table through 2017. Magnetic declination uses [WMM 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) at sea level through 2029. Event history lasts for this session only.
+The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead grid, WGS84 coordinates, antipode and world clocks run locally. Windows supplies time-zone rules. GPS time uses a built-in leap-second table through 2017. Magnetic declination uses [WMM 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) at sea level through 2029. Event history shows nine lines at a time in local time or UTC. Each successful, nonempty feed response shows its arrival time, provider, topic and decoded size. Related transfers within five seconds share a row. RX counts individual responses and their total decoded size since launch. Compression and protocol overhead make network usage different. A response can contain no usable readings. Local calculations and cache hits do not count. The log adds no requests and keeps no response bodies or request URLs. New arrivals return you to the top. After twelve quiet seconds, older entries scroll into view.
 
 ### Hardware
 

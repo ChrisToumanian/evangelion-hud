@@ -10,7 +10,7 @@ Choose **Settings → General → Skin** to switch between six built-in designs.
 
 [**Polar**](Polar.json) pairs mint readings with a navy screen saver and a larger ivory UTC clock.
 
-[**Tektronix**](Tektronix.json) uses transparent vector plots, green phosphor lettering and faded red LEDs inspired by vintage graphics terminals.
+[**Techtronic**](Techtronic.json) uses transparent vector plots, green phosphor lettering and faded red LEDs inspired by vintage graphics terminals.
 
 [**Frutiger Aero**](Frutiger%20Aero.json) brings sky blue glass, rolling hills, rounded counters and lime meters to the widget and screen saver.
 
@@ -18,7 +18,7 @@ Choose **Settings → General → Skin** to switch between six built-in designs.
 
 ![Sample usage meter, forecast and music in Amp](../docs/amp.png)
 
-[Preview Evangelion, Polar, Tektronix, Frutiger Aero and Amp on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+[Preview Evangelion, Polar, Techtronic, Frutiger Aero and Amp on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
 
 In the ZIP, edit the matching file in the Skins folder beside the app. Restart both to reload changes. Remove the file to restore the built-in design.
 
