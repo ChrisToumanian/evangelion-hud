@@ -192,7 +192,7 @@ struct SaverStyle {
 
 // Skin indices are local to this run. Only the stable filename is persisted.
 struct Skin {
-    static constexpr size_t Default=0,Evangelion=1,Polar=2,Techtronic=3,FrutigerAero=4,Amp=5,Scope=6;
+    static constexpr size_t Default=0,Evangelion=1,Polar=2,Techtronic=3,FrutigerAero=4,Amp=5,Jet=6;
     enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
     enum Face {Title,Display,Body,Digits,Serif,FaceCount};
     enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
@@ -869,7 +869,7 @@ struct Model {
 struct MapLayer {
     struct City {float x,y;unsigned rank;wstring name;};
     struct Landmark {float x,y;int priority;wstring name;};
-    vector<City> cities;
+    vector<City> cities,regions;
     vector<Landmark> summits,lookouts,airports;
     vector<uint32_t> pixels;
     int width=0,height=0,range=0;

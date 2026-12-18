@@ -18,11 +18,11 @@ Choose **Settings → General → Skin** to switch between seven built-in design
 
 ![Sample usage meter, forecast and music in Amp](../docs/amp.png)
 
-[**Scope**](Scope.json) uses white outlined readouts, blue cartography and turquoise highlights. Short brackets connect callsigns with available flight data.
+[**Jet**](Jet.json) uses white outlined readouts, blue cartography and turquoise highlights. Short brackets connect callsigns with available flight data.
 
-![Scope with simulated traffic](../docs/scope.png)
+![Jet with simulated traffic](../docs/jet.png)
 
-[Preview Evangelion, Polar, Techtronic, Frutiger Aero, Amp and Scope on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+[Preview Evangelion, Polar, Techtronic, Frutiger Aero, Amp and Jet on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
 
 In the ZIP, edit the matching file in the Skins folder beside the app. Restart both to reload changes. Remove the file to restore the built-in design.
 

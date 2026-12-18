@@ -195,6 +195,8 @@
                 reserved.emplace_back(x-2*u,y-2*u,4*u,4*u);--limit;
             }
         }
+        geography::regions(g,camera.atlas,cx,cy,1,u,r,std::clamp(int(r/u/38),1,10),
+                           reserved,[&](const RectF& rect){return room(rect);},true);
         orbits();
         reserved.resize(anchors);
         for(int pass:{0,1})for(size_t i=0;i<view.orbitals.size();++i){

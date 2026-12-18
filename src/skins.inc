@@ -27,7 +27,7 @@ bool parseSkin(const string& json,Skin& result){
     s.terminal=str(root,"style")==L"terminal";
     s.aero=str(root,"style")==L"aero";
     s.amp=str(root,"style")==L"amp";
-    s.scope=str(root,"style")==L"scope";
+    s.scope=str(root,"style")==L"jet" || str(root,"style")==L"scope";
     s.tacticalMap=str(root,"mapStyle")==L"tactical" ||
         (!root.contains("mapStyle") && s.name==L"Evangelion");
     if(s.name.empty() || s.name.size()>32 || s.name.find_first_of(L"\r\n\t&")!=wstring::npos)return false;
@@ -196,8 +196,12 @@ bool parseSkin(const string& json,Skin& result){
     return true;
 }
 
-// Read pre-1.20 settings and extracted ZIPs without creating a duplicate skin.
-static constexpr auto legacyTerminalFile=L"Tektronix.json";
+// Map previous filenames in settings and extracted ZIPs to one picker entry.
+static size_t legacySkin(const wstring& key){
+    if(!_wcsicmp(key.c_str(),L"Tektronix.json"))return Skin::Techtronic;
+    if(!_wcsicmp(key.c_str(),L"Scope.json"))return Skin::Jet;
+    return Skin::Default;
+}
 const vector<Skin>& skins(){
     static const auto list=[](){
         vector<Skin> items(1);
@@ -216,7 +220,7 @@ const vector<Skin>& skins(){
         builtin(11,L"Techtronic",L"Techtronic.json");
         builtin(12,L"Frutiger Aero",L"Frutiger Aero.json");
         builtin(13,L"Amp",L"Amp.json");
-        builtin(14,L"Scope",L"Scope.json");
+        builtin(14,L"Jet",L"Jet.json");
         const size_t included=items.size();
         const auto path=settingsPath(false);
         const auto folder=path.substr(0,path.find_last_of(L"\\/")+1)+L"Skins";
@@ -226,7 +230,7 @@ const vector<Skin>& skins(){
         HANDLE search=FindFirstFileW((folder+L"\\*.json").c_str(),&file);
         if(search==INVALID_HANDLE_VALUE)return items;
         int inspected=0;
-        bool hasTechtronic=false;
+        vector<bool> overridden(included);
         do{
             if(++inspected>128)break;
             wstring name=file.cFileName;
@@ -238,12 +242,12 @@ const vector<Skin>& skins(){
             size_t n=fread(bytes.data(),1,bytes.size(),f);fclose(f);
             Skin custom;
             if(n!=bytes.size() || !parseSkin(bytes,custom))continue;
-            if(!_wcsicmp(name.c_str(),legacyTerminalFile) &&
-               !_wcsicmp((custom.name+L".json").c_str(),legacyTerminalFile)){
+            size_t legacy=legacySkin(name);
+            if(legacy && legacySkin(custom.name+L".json")==legacy){
                 // Prefer a valid current file regardless of enumeration order.
-                if(hasTechtronic)continue;
-                custom.name=items[Skin::Techtronic].name;
-                name=items[Skin::Techtronic].key;
+                if(overridden[legacy])continue;
+                custom.name=items[legacy].name;
+                name=items[legacy].key;
             }
             // A matching filename and display name override an embedded skin.
             auto original=std::find_if(items.begin(),items.begin()+included,[&](const Skin& s){
@@ -251,7 +255,7 @@ const vector<Skin>& skins(){
                        !_wcsicmp((s.name+L".json").c_str(),name.c_str());
             });
             if(original!=items.begin()+included){
-                if(original==items.begin()+Skin::Techtronic)hasTechtronic=true;
+                overridden[original-items.begin()]=true;
                 if(original==items.begin()){
                     // Default retains the native desktop renderer.
                     original->colors[Skin::Primary]=custom.colors[Skin::Primary];

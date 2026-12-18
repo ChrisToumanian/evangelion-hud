@@ -389,7 +389,14 @@ void FullMapView::resize(int w,int h,int stripCount,int cell,bool multipleRows){
 // Distance to the smallest centered viewport containing the point, with
 // enough space for the highlighted symbol. This includes ultrawide wings.
 double FullMapView::extent(const Target& t)const{
-    return std::max(std::abs(t.north),std::abs(t.east)*mapHeight/mapWidth)*1.1;
+    auto span=[&](double east,double north){
+        return std::max(std::abs(north),std::abs(east)*mapHeight/mapWidth);
+    };
+    // A low orbit can cross the margin during the zoom itself. Include
+    // the short, already computed ground track for this target only.
+    if(t.ahead)return 1.1*std::max(span(t.plotted.east,t.plotted.north),
+                                   span(t.ahead->east,t.ahead->north));
+    return 1.1*span(t.east,t.north);
 }
 
 // Use the same frame as the symbols, including the wings of an ultrawide
@@ -416,10 +423,9 @@ bool FullMapView::singleCategory()const{
         [&](const auto& t){return t.type==targets.front().type;});
 }
 
-// The first stop favors density in a tight neighborhood. Then move to
-// the next wider view. Frame the nearest group with some breathing
-// room and show more markers when that won't pull the camera
-// far away from the main cluster.
+// Start with the densest neighborhood, then visit the smallest remaining
+// footprints first. A late local feed may need a tighter view than the last
+// stop. Neither the previous radius nor background markers set the scale.
 Metric FullMapView::nextType(double& goal,const ReadingSet& done,double atRadius)const{
     constexpr double airRadius=AirField::spacing*(AirField::rows/2);
     auto nextScene=[&]{
@@ -431,56 +437,33 @@ Metric FullMapView::nextType(double& goal,const ReadingSet& done,double atRadius
     // A report arriving during a space view belongs to the next local tour.
     if(done[Orbitals] || done[Juno] || done[Planets]){goal=atRadius;return nextScene();}
     const size_t stopLimit=config.mapStopLimit();
-    if(targets.empty() && pollution && !done[PollutionMap]){goal=airRadius;return PollutionMap;}
-    // A lone category gets one view wide enough for every available fix.
-    if(!targets.empty() && singleCategory()){
-        goal=2;
-        for(auto& t:targets)goal=std::max(goal,extent(t)*1.06);
-        return targets.front().type;
-    }
-    struct Group {unsigned count=0,nearby=0;double core=0,span=0;};
+    struct Group {unsigned count=0,nearby=0;double span=1;};
     std::array<Group,ReadingEnd> groups{};
-    const bool local=done.none();
     double neighborhood=nearRadius;
     if(targets.size()>=stopLimit)neighborhood=std::clamp(targets[stopLimit-1].item.miles*1.1,2.,nearRadius);
+    // collect() orders reports by distance. Fit only the first N per type,
+    // even on solo tours. Leave room for the symbol and label at the edge.
     for(const auto& t:targets){
         if(done[t.type])continue;
         auto& group=groups[t.type];
-        if(++group.count<=2*stopLimit){
-            group.span=std::max(group.span,extent(t)*1.06);
-            if(group.count<=stopLimit)group.core=group.span;
-        }
+        if(group.count++<stopLimit)group.span=std::max(group.span,extent(t)*1.06);
         if(t.item.miles<=neighborhood)++group.nearby;
     }
-    for(auto& group:groups)if(group.count){
-        double core=std::max(2.,group.core);
-        group.span=std::clamp(group.span,core*1.28,core*1.75);
-        // Give distant objects some room without zooming past the globe.
-        group.span=std::min(group.span,std::max(14600.,core));
-        if(pollution && !done[PollutionMap] && core<airRadius)
-            group.span=std::min(group.span,airRadius);
-    }
     Metric best=Count;
-    if(local){
+    if(done.none()){
         for(const auto& t:targets)
-            if(best==Count || groups[t.type].nearby>groups[best].nearby)best=t.type;
-        if(best!=Count && groups[best].nearby){
-            // Frame the nearest contacts even when the last of them falls just
-            // outside the initial neighborhood. Limit extra context here.
-            goal=std::max(groups[best].core,std::min(groups[best].span,nearRadius*1.75));
-            if(best==Aircraft || groups[Aircraft].count>=stopLimit)
-                goal=std::max(goal,groups[Aircraft].span);
+            if(groups[t.type].nearby && (best==Count || groups[t.type].nearby>groups[best].nearby))best=t.type;
+        if(best!=Count){
+            goal=groups[best].span;
             return best;
         }
     }
-    best=Count;
-    double minimum=local?home:std::min(14600.,atRadius*1.16);
     goal=1e9;
-    for(auto& g:groups)if(g.count)goal=std::min(goal,std::max(minimum,g.span));
     for(const auto& t:targets){
-        auto& g=groups[t.type];
-        if(!done[t.type] && g.span<=goal &&
-           (best==Count || g.nearby>groups[best].nearby))best=t.type;
+        const auto& g=groups[t.type];
+        if(!done[t.type] && (g.span<goal || (g.span==goal && g.nearby>groups[best].nearby))){
+            goal=g.span;best=t.type;
+        }
     }
     // The AQI grid has a true geographic footprint, not a set of contacts.
     // Visit it once before the tour moves beyond the regional scale.
@@ -521,7 +504,7 @@ void FullMapView::previewQueue(){
         }
         if(listed[id])break;
         listed.set(id);done.set(id);
-        upcoming[n++]=id;at=std::max(at,goal);
+        upcoming[n++]=id;at=goal;
     }
 }
 
@@ -614,16 +597,10 @@ void FullMapView::advance(Tick now){
         focus=SIZE_MAX;focusAt=0;position=0;fade=1;
         home=nearRadius;
         double initial=home;
-        if(nextType(initial)!=Count){
+        auto first=nextType(initial);
+        if(first!=Count && !isScene(first)){
             bool local=!targets.empty() && targets.front().item.miles<=nearRadius;
             home=singleCategory() || local?initial:std::min(initial,nearRadius);
-        }
-        // The opening frame must already include the nearest aircraft.
-        // A later arrival still waits for the next stop to change the zoom.
-        size_t planes=0;double flightSpan=0;
-        for(auto& t:targets)if(t.type==Aircraft){
-            flightSpan=std::max(flightSpan,extent(t)*1.06);
-            if(++planes==config.mapStopLimit()){home=std::max(home,flightSpan);break;}
         }
         phaseStart=now;radius=from=to=home;moving=false;
     }
@@ -683,15 +660,14 @@ void FullMapView::advance(Tick now){
                 // through the scales that were just visited.
                 completed.reset();
                 restarted=!singleCategory();
-                radius=from=to=home;phaseStart=now;
                 next=nextType(goal);
-                if(!isScene(next) && next!=Count)radius=from=to=home=goal;
-            }else if(singleCategory()){
-                completed.reset();
-                home=std::max(radius,goal);
+                if(!isScene(next) && next!=Count){
+                    home=goal;
+                    if(restarted)radius=home;
+                }
             }
             if(next!=Count){
-                if(!isScene(next))zoomTo(std::max(radius,goal),now);
+                if(!isScene(next))zoomTo(goal,now);
                 if(moving){
                     incoming=next;
                     if(focus>=targets.size() && featured!=PollutionMap && !isScene(featured)){
@@ -1279,6 +1255,8 @@ struct Plot {
                         reserved.emplace_back(x-2*u,y-2*u,4*u,4*u);
                     }
                 }
+                geography::regions(g,view.base,cx,cy,zoom,u,float(scale*earthRadius),std::clamp(cap/9,2,16),
+                                   reserved,[&](const RectF& r){return room(r);});
             }
             for(auto& mark:marks){
                 auto& t=points[mark.i];
@@ -1859,19 +1837,24 @@ void FullMapView::prepareTerrain(bool aheadOnly){
     }
 
     double target=to;
-    bool toAir=incoming==PollutionMap;
+    bool toAir=incoming==PollutionMap,restart=false;
     if(!moving){
         if(singleCategory() || featured==Count || upcoming[0]==Count)return;
         auto done=completed;done.set(featured);
         auto id=nextType(target,done,radius);
-        if(id==Count)target=home;
-        else target=std::max(target,radius);
+        if(id==Count){
+            restart=true;
+            id=nextType(target,ReadingSet{},home);
+        }
         toAir=id==PollutionMap;
     }
     int end=level(target);
-    // A restart cuts straight to the local atlas. Do not build an
-    // intermediate scale that the tour will never use.
-    int ahead=end<step?scale(end):air?scale(step):step==end?0:scale(step+1);
+    // A restart cuts straight home. Regular transitions can travel in
+    // either direction, so prefetch the next scale along the actual path.
+    int ahead=0;
+    if(restart && !toAir)ahead=scale(end);
+    else if(!restart && air)ahead=scale(step);
+    else if(!restart && step!=end)ahead=scale(step+(end>step?1:-1));
     std::shared_ptr<const AirField> overlay;
     if(!ahead && toAir && pollution){ahead=int(std::ceil(target));overlay=pollution;}
     if(!ahead || (ahead==range && overlay==air))return;

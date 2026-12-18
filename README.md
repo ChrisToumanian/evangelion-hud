@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.21.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.0)** adds [Scope](Skins/Scope.json), a new skin with white outlines, stepped graphs and turquoise flight highlights. [Preview all six alternate skins](https://www.zipfx.net/norad-at-home.html#skins).
+**[Version 1.21.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.1)** fits the full-size map to your nearest highlights and adds subtle state and country boundaries. The white and turquoise flight display is now called [Jet](Skins/Jet.json). [Preview all six alternate skins](https://www.zipfx.net/norad-at-home.html#skins).
 
 ## Choose what rotates
 
@@ -122,12 +122,12 @@ Quit the previous version from its tray icon. Back up your edited files in the `
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.21.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.21.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.1) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `088b2284ea71c3c632dc49fc5a206b30a6e939e4a17d0e072574130a2c546f5a` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `967ab00f7969af11291445bbe55a4f9db590a5ae3b23d3304a700530ba3b533a` |
+| `norad-at-home.zip` | `8fcc8a39f6a01efbf39558ee89ea66bc9bef9d6597435ad91ff89a4e0884ba4e` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `952cf2d90b1c90a7d653a63fa8eff3e1975a6ffdb4fae8e0eee98569d228a64d` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -162,11 +162,11 @@ Choose **Hold layout** to keep the summary visible while the list scrolls. Turn 
 
 ### Choose a skin
 
-In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Techtronic**, **Frutiger Aero**, **Amp** or **Scope**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
+In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Techtronic**, **Frutiger Aero**, **Amp** or **Jet**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
 
-**[Scope](Skins/Scope.json)** takes its cues from compact air traffic and radio displays. White outlines group the readings, blue lines trace the coast and turquoise marks the selected contact. Aircraft labels show altitude and ground speed when the feed provides them and space allows.
+**[Jet](Skins/Jet.json)** takes its cues from compact air traffic and radio displays. White outlines group the readings, blue lines trace the coast and turquoise marks the selected contact. Aircraft labels show altitude and ground speed when the feed provides them and space allows.
 
-![Scope with sample Tokyo air traffic and system readings](docs/scope.png)
+![Jet with sample Tokyo air traffic and system readings](docs/jet.png)
 
 **[Amp](Skins/Amp.json)** borrows the look of classic Winamp. The equalizer shows recent usage from left to right, the seven-day forecast looks like a playlist, and Now Playing displays the track and recent output levels when available. The silver buttons are decorative. The widget stays click-through.
 
@@ -361,7 +361,7 @@ North is up. The green diamond marks the selected location. The HUD plots the **
 
 **City and coastline map** starts on. A thin blue line traces the coast and a pale tint marks the water. The HUD chooses up to four nearby city labels that fit around the aircraft, compass and scale. Turn off the switch in **Settings → Aircraft** for the plain grid.
 
-The [offline atlas](third_party/maps/README.md) adds 34,294 city names, coastlines, faint terrain and major roads to the maps. Its two files total about 2.70 MB inside the EXE. The HUD caches the area around your location and makes no requests for map tiles.
+The [offline atlas](third_party/maps/README.md) adds 34,294 city names, coastlines, terrain, main roads and faint country, state and province lines. Regional names appear where space allows. Its three files total about 3.60 MB inside the EXE. The HUD caches the area around your location and makes no requests for map tiles.
 
 Look for a ring with a runway at airports, a triangle at summits and a small tower at US fire lookout sites. Labels appear where space allows, with priority for traffic and cities. The largest maps show elevations in meters when they fit. Some lookout sites are historical. Roads and coastlines are approximate.
 
@@ -489,7 +489,7 @@ A 16:9 screen fits two smaller panels per side. Ultrawide screens (2:1 or wider)
 
 Full size map starts off. Turn on **Settings → General → Full size map** to use the same animated map in both places. Both the desktop widget and the screen saver stay on the map until you turn it off. Only the long bars above the map rotate. Use **Hold layout** to pause bar rotation. The top row keeps the normal desktop bar sizes and columns. Without any bars the map fills the widget. Choose **Evangelion** for a sector reticle and a striped telemetry panel.
 
-The regular map stays centered on your city. The map starts with the densest nearby group and zooms out between categories. Enter **1–64** in **Per reading** next to **Full size map** to choose how many contacts to highlight at each stop. The default is **8**. The widget and screen saver share this setting. Each reading shows up to the chosen number of available contacts. The air pollution map gets one view. Highlights start closest to your city and work outward. Extra markers stay visible. This also applies to aircraft on the full size map. The separate [Air Traffic panel](#flight-grid) keeps its flight priority rules. One contact gets ten seconds, two get five seconds each, and larger groups get four seconds per contact. Long APRS comments get extra time. The sidebar shows the next three categories when space allows. After the geographic stops, the map visits **Orbitals → Juno dashboard → Planets** in that order. It skips disabled or unavailable views, then starts a fresh local view without zooming back through the earlier stops.
+The regular map stays centered on your city. It starts with the densest nearby group, then adjusts the zoom to fit the nearest highlights in each category. The camera holds steady as those highlights cycle. Enter **1–64** in **Per reading** next to **Full size map** to choose how many contacts to highlight at each stop. The default is **8**. The widget and screen saver share this setting. Each reading shows up to the chosen number of available contacts. The air pollution map gets one view. Highlights start closest to your city and work outward. Extra markers appear when they fit the view, including aircraft. They do not affect the zoom. The separate [Air Traffic panel](#flight-grid) keeps its flight priority rules. One contact gets ten seconds, two get five seconds each, and larger groups get four seconds per contact. Long APRS comments get extra time. The sidebar shows the next three categories when space allows. After the geographic stops, the map visits **Orbitals → Juno dashboard → Planets** in that order. It skips disabled or unavailable views, then starts a fresh local view without zooming back through the earlier stops.
 
 At a radius of **3,600 miles** from the center to the top of the map, ordinary satellites begin to fade. By **5,400 miles** they disappear. A thin blue rim marks the edge of the world wherever the map extends beyond it. The map keeps its distance and bearing scale, so land near the outer edge can look stretched.
 
@@ -617,7 +617,7 @@ See the [instrument source directory](INSTRUMENTS.md#where-the-readings-come-fro
 | --- | --- | --- |
 | Current weather and seven-day forecast | [Open-Meteo](https://open-meteo.com/) · [Forecast API](https://open-meteo.com/en/docs) | The HUD rounds temperatures, converts units, draws symbols from weather codes and shows the highest hourly precipitation chance for each day. |
 | City and postal code search | [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) · [GeoNames](https://www.geonames.org/) | Place names, regions and coordinates for the shared weather, aircraft, vessel, satellite and launch location. |
-| Offline maps | [Natural Earth](https://www.naturalearthdata.com/) · [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) · [OurAirports](https://ourairports.com/data/) | The [atlas](third_party/maps/README.md) contains city names, coastlines, terrain, major roads and summits. The [station catalog](third_party/stations/README.md) adds airports, US peaks and lookout sites. |
+| Offline maps | [Natural Earth](https://www.naturalearthdata.com/) · [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) · [OurAirports](https://ourairports.com/data/) | The [atlas](third_party/maps/README.md) contains city names, coastlines, country and state borders, region labels, terrain, major roads and summits. The [station catalog](third_party/stations/README.md) adds airports, US peaks and lookout sites. |
 | Aircraft positions, flight IDs and telemetry | [adsb.lol](https://www.adsb.lol/) · [ADS-B API](https://www.adsb.lol/docs/open-data/api) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The HUD filters airborne reports, converts nautical miles to miles and reads the selected aircraft’s altitude, ground speed, vertical speed and track from the same snapshot. |
 | Vessel positions and details | Data: [AISHub contributors](https://www.aishub.net/) · [Terms](https://www.aishub.net/terms) · [Open Waters AIS](https://openwaters.io/api/ais/) | Anonymous snapshots for personal, noncommercial use. Distance, bearing and type labels are calculated locally. |
 | Star chart | [D3-Celestial](https://github.com/ofrohn/d3-celestial) © 2015 Olaf Frohn · [BSD-3-Clause license](third_party/sky/LICENSE) · [Astronomy Engine](https://github.com/cosinekitty/astronomy) | The [catalog tool](tools/sky-catalog.mjs) packs bright stars and constellation outlines into a [small table](third_party/sky/catalog.inc). The HUD calculates local positions and planetary brightness offline. |

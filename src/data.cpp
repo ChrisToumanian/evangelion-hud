@@ -145,7 +145,7 @@ bool loadConfig(const wstring& path, Config& c){
     auto key=str(obj,"skin");
     if(!key.empty()){
         const auto& list=skins();
-        if(!_wcsicmp(key.c_str(),legacyTerminalFile))key=list[Skin::Techtronic].key;
+        if(auto old=legacySkin(key))key=list[old].key;
         for(size_t i=0;i<list.size();++i)if(list[i].key==key){c.skin=i;break;}
     }
     c.language=languageFromCode(str(obj,"language"));

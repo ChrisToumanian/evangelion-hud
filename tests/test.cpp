@@ -55,8 +55,8 @@ static int testSkins(){
     CHECK(!parseSkin(std::string(65537,' '),custom) && !parseSkin(std::string(1000,'['),custom));
     CHECK(custom.name==L"Vector");
     CHECK(skins().size()>=7);
-    const auto& scope=skins()[Skin::Scope];
-    CHECK(scope.name==L"Scope" && scope.key==L"Scope.json" && scope.scope);
+    const auto& scope=skins()[Skin::Jet];
+    CHECK(scope.name==L"Jet" && scope.key==L"Jet.json" && scope.scope);
     CHECK(scope.colors[Skin::Primary]==RGB(255,255,255));
     CHECK(scope.colors[Skin::Guide]==RGB(35,255,209));
     CHECK(scope.screensaver.clock.font==L"Consolas" && scope.screensaver.utc.color==0x23ffd1);
@@ -382,7 +382,7 @@ static int testFullMap(){
     CHECK(std::none_of(map.targets.begin(),map.targets.end(),[](auto& t){return t.type==Quakes;}));
     float muted=map.opacity(Aircraft);
     CHECK(muted>0 && muted<.5f && map.opacity(Repeater)==1 && !map.animating());
-    // Keep all eligible objects visible, and only visit the nearest eight at each stop.
+    // Fit each stop to the nearest eight. Extra objects can share the view.
     auto visibleNames=[&](Metric type){
         std::set<wstring> result;
         for(auto& t:map.targets)if(t.type==type && map.inFrame(t))result.insert(t.item.name);
@@ -398,7 +398,8 @@ static int testFullMap(){
         for(auto& t:map.targets)if(t.type==type && map.inFrame(t))distances.push_back(t.item.miles);
         std::sort(distances.begin(),distances.end());
         CHECK(!waiting.empty());
-        if(type==Repeater || type==Satellites)CHECK(waiting.size()>=10);
+        if(type==Repeater || type==Satellites)CHECK(waiting.size()>=8);
+        if(type==Repeater)CHECK(waiting.size()<10);
         if(type==Aircraft){
             CHECK(map.animating() && map.opacity(Aircraft)==muted && map.opacity(Repeater)==1);
             map.advance(time+180);
@@ -439,7 +440,8 @@ static int testFullMap(){
         for(int i=0;i<150 && map.moving;++i){
             auto previous=map.radius;
             time+=100;map.advance(time);
-            CHECK(map.radius>=previous);
+            if(type==Repeater)CHECK(map.radius<=previous && map.radius>=map.to);
+            else CHECK(map.radius>=previous && map.radius<=map.to);
             if(map.moving)CHECK(map.focus==finalFocus && map.featured==type);
         }
         CHECK(!map.moving);
@@ -448,16 +450,18 @@ static int testFullMap(){
             double local=0;
             CHECK(map.nextType(local,ReadingSet{},firstRadius)==Repeater);
             CHECK(map.restarted && map.radius==local && map.radius<=firstRadius);
-        }else CHECK(map.radius>radius);
+        }else if(type==Repeater)CHECK(map.radius<radius);
+        else CHECK(map.radius>radius);
     }
     CHECK(map.featured==Repeater && map.position==1);
     CHECK(map.targets[map.focus].item.name==L"LATE");
-    // With only one available category, keep all 41 markers and visit the nearest eight.
+    // Even a lone category keeps all 41 reports but frames the nearest eight.
     {
         Config solo=c;solo.setAllReadings(false);solo.setReading(Repeater,true);
         FullMapView one;one.resize(1280,720,0);
         one.collect(model,solo,utc,1000);one.advance(1000);
-        CHECK(one.visible==41 && one.targets.size()==41);
+        CHECK(one.visible>=8 && one.visible<10 && one.targets.size()==41);
+        CHECK(one.radius>one.targets[7].north && one.radius<one.targets[7].north*1.2);
         double fixed=one.radius;
         std::set<wstring> shown;
         for(unsigned n=0;n<8;n++){
@@ -482,7 +486,8 @@ static int testFullMap(){
             solo.mapHighlights=limit;
             v.collect(model,solo,utc+now/1000,now);v.advance(now);
             unsigned count=std::min(41,limit);
-            CHECK(v.position==1 && v.visible==41 && v.targets.size()==41);
+            CHECK(v.position==1 && v.visible>=count && v.targets.size()==41);
+            CHECK(v.radius>=v.targets[count-1].north && v.radius<=std::max(1.,v.targets[count-1].north*1.2));
             CHECK(1+std::count_if(v.targets.begin(),v.targets.end(),[](auto& t){return t.queued;})==count);
             for(unsigned n=0;n<count;++n){
                 CHECK(v.position==n+1 && v.focus==n);
@@ -491,6 +496,59 @@ static int testFullMap(){
             CHECK(v.position==1 && v.focus==0);
             ++now;
         }
+    }
+    // A distant report can be the only feed ready when a tour opens.
+    // Then the camera must come back in for late traffic, just as tightly
+    // as if that traffic had been the only feed available from the start.
+    for(bool widget:{false,true})for(auto id:{Aircraft,Marine,Ocean}){
+        Config options;options.fullMap=true;options.mapHighlights=4;options.setAllReadings(false);
+        options.setReading(id,true);options.setReading(Quakes,true);
+        Model sample;
+        auto& remote=sample.instruments[Quakes];remote.kind=Instrument::Map;
+        Contact event;event.name=L"REMOTE";event.miles=3000;event.bearing=0;
+        remote.points.push_back(event);
+        FullMapView v;v.widget=widget;
+        if(widget)v.resize(1600,400,4,400);
+        else v.resize(3440,1440,6);
+        v.collect(sample,options,utc,1000);v.advance(1000);
+        CHECK(v.featured==Quakes && v.radius>3000);
+        sample.air.select(options.place);sample.air.feed.ok=true;
+        sample.marine.select(options.place,false);sample.marine.feed.ok=true;
+        auto& buoys=sample.instruments[Ocean];buoys.kind=Instrument::Map;
+        const double step=id==Aircraft?2.:id==Marine?8.:16.;
+        const double bearing=widget?90.:0.;
+        for(unsigned i:{40u,4u,3u,2u,1u}){
+            auto name=format(L"TARGET %u",i);
+            if(id==Aircraft)sample.air.feed.mapPlanes.push_back({name,i*step,bearing,90});
+            else if(id==Marine)sample.marine.feed.mapShips.push_back({1000+i,name,i*step,bearing,90,12});
+            else{
+                Contact pt;pt.name=name;pt.miles=i*step;pt.bearing=bearing;
+                buoys.points.push_back(pt);
+            }
+        }
+        v.collect(sample,options,utc+1,2000);v.advance(2000);
+        CHECK(v.upcoming[0]==id && v.radius>3000);
+        v.advance(v.focusAt);
+        CHECK(v.moving && v.incoming==id && v.to<v.from);
+        v.advance(v.phaseStart+v.duration/2);
+        CHECK(v.radius<v.from && v.radius>v.to);
+        v.advance(v.phaseStart+v.duration);
+        CHECK(!v.moving && v.featured==id && v.visible==4 && v.targets.size()==6);
+        double fit=v.radius;
+        double edge=4*step*(widget?double(v.mapHeight)/v.mapWidth:1.);
+        CHECK(edge/fit>.8 && edge/fit<.95);
+        for(int n=1;n<=4;++n){
+            CHECK(v.position==unsigned(n) && v.current() && v.current()->item.miles==n*step);
+            CHECK(v.radius==fit && v.inFrame(*v.current()));
+            v.advance(v.focusAt);
+        }
+        CHECK(v.restarted && v.featured==id && v.radius==fit);
+        options.setReading(Quakes,false);
+        FullMapView solo;solo.widget=widget;
+        solo.resize(v.width,v.height,v.bars,widget?400:0);
+        solo.collect(sample,options,utc,1000);solo.advance(1000);
+        CHECK(solo.singleCategory() && solo.featured==id && solo.radius==fit);
+        CHECK(solo.visible==4 && solo.targets.size()==5);
     }
     // The same per-reading value applies again after a zoom.
     {
@@ -508,8 +566,8 @@ static int testFullMap(){
         }
         CHECK(v.featured==Repeater && v.position==1);
     }
-    // Eight nearby contacts get highlighted, while the outer cluster stays
-    // visible for context. The same framing applies to ground sites and planes.
+    // Keep nearby extra markers in view without fitting the entire outer
+    // cluster. The same framing applies to ground sites and planes.
     for(auto id:{Aircraft,Repeater}){
         Config options;options.setAllReadings(false);options.fullMap=true;
         options.setReading(id,true);options.setReading(Quakes,true);
@@ -534,7 +592,8 @@ static int testFullMap(){
         v.collect(traffic,options,utc,1000);v.paint(pixels,1000);
         int localScale=v.base.range;
         CHECK(localScale>=v.radius);
-        CHECK(!v.moving && v.featured==id && v.visible>=16);
+        CHECK(!v.moving && v.featured==id && v.visible==9 && v.targets.size()==26);
+        CHECK(v.radius>8 && v.radius<9.6);
         double localRadius=v.radius;
         std::set<wstring> seen;
         for(unsigned i=0;i<8;++i){
@@ -675,7 +734,7 @@ static int testFullMap(){
             demo.arrange(desk);
             auto w=grid.width(),h=grid.height();
             vector<uint32_t> plain;
-            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope}){
+            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Jet}){
                 desk.skin=style;desk.color=desk.skinPrimary();
                 SaverFrame widget;widget.widget=true;
                 CHECK(widget.render(demo,desk,w,h,utc,1000));
@@ -2431,6 +2490,29 @@ static int testMaps(){
     CHECK(map.prepare({L"Fiji",-16.65,-180},400,400,true));
     CHECK(map.cities.size()==east.size() && map.cities.front().name==east.front().name);
     CHECK(std::abs(map.cities.front().x-east.front().x)<.01f);
+    // Geographic labels keep the city list separate. The upper bit
+    // distinguishes a country from a similarly named region.
+    MapLayer atlas;
+    CHECK(atlas.prepare({L"Southwest",33.55,-117.21},1250,400,false,0,{},1280,720));
+    auto includesArea=[&](const wchar_t* text,bool country){
+        return std::any_of(atlas.regions.begin(),atlas.regions.end(),[&](const auto& p){
+            return p.name==text && (p.rank>=128)==country;
+        });
+    };
+    CHECK(includesArea(L"CALIFORNIA",false) && includesArea(L"MEXICO",true));
+    // The 37th parallel marks Colorado's edge and the 49th marks Canada.
+    // Look for faint lines near each known crossing on a transparent map.
+    auto lineAlpha=[&](double lat,double lon){
+        if(!atlas.prepare({L"Border",lat,lon},50,400,false,0,{},960,480,false,true))return 0u;
+        unsigned peak=0;
+        for(int y=236;y<=244;++y)peak=std::max(peak,atlas.pixels[y*960+480]>>24);
+        return peak;
+    };
+    auto state=lineAlpha(37.,-106.);
+    auto nation=lineAlpha(49.,-109.045);
+    CHECK(state>0 && state<=54 && nation>state && nation<=83);
+    CHECK(lineAlpha(37.,-102.5)>0); // Admin-1 statistical boundary
+    CHECK(atlas.prepare(ocean,25,400,false) && atlas.regions.empty());
     CHECK(map.prepare({L"Polar",89.99,-167},300,640,true));
     CHECK(map.width==344 && map.height==188);
     Satellite sat{L"Demo",1,500,90,90};
@@ -2461,7 +2543,7 @@ static int testMaps(){
 static int testClockAlignment(){
     // The world clocks show minutes. Only the rightmost UTC seconds
     // may change in this pair of renders, before bloom or projection.
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope}){
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Jet}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
         c.setReading(Weather,true);
         Model m;m.layout.grid=SaverFrame::gridFor(1280,720);
@@ -2484,7 +2566,7 @@ static int testClockAlignment(){
         }
         CHECK(changed>0);
     }
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope})
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Jet})
     for(bool zulu:{false,true})for(bool combined:{false,true}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;c.useUtc=zulu;
         c.mask=bit(Clock)|(combined?bit(LocalDate)|bit(Uptime):0);
@@ -2502,7 +2584,7 @@ static int testClockAlignment(){
             CHECK(next!=initial);
             // Some skins center the clock, others set it flush right.
             // Keep the hours steady, even on a minute rollover.
-            bool centered=style==Skin::Default || style==Skin::FrutigerAero || style==Skin::Amp || style==Skin::Scope;
+            bool centered=style==Skin::Default || style==Skin::FrutigerAero || style==Skin::Amp || style==Skin::Jet;
             int mid=centered?(combined?257:160):255;
             int left=frame.grid.px(combined?219:centered?94:180);
             int end=frame.grid.px(mid-(t==60?8:0));
@@ -2514,7 +2596,7 @@ static int testClockAlignment(){
     }
     // Compare unchanged pixels of a proportional countdown and player.
     // The 1 and 8 have particularly different widths in Impact.
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope})
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Jet})
     for(bool music:{false,true}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
         Model m;m.layout.grid=Grid{400};
@@ -3254,7 +3336,14 @@ int main(int argc,char** argv){
         fclose(oldTerminal);
         CHECK(loadConfig(path,saved) && saved.skin==Skin::Techtronic && saved.color==123456);
         CHECK(saved.selectedSkin().key==L"Techtronic.json");
-        for(auto idx:{Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope}){
+        auto oldJet=_wfopen(path.c_str(),L"wb");CHECK(oldJet);
+        fputs(R"({"skin":"Scope.json","primaryBGR":238941,"useSkinPrimary":false})",oldJet);
+        fclose(oldJet);
+        CHECK(loadConfig(path,saved) && saved.skin==Skin::Jet && saved.color==238941);
+        CHECK(saved.selectedSkin().key==L"Jet.json");
+        Skin legacy;
+        CHECK(parseSkin(R"({"version":1,"name":"Retro","style":"scope"})",legacy) && legacy.scope);
+        for(auto idx:{Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Jet}){
             prefs.skin=idx;prefs.color=prefs.skinPrimary();
             CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
             CHECK(saved.skin==idx && saved.color==prefs.color);

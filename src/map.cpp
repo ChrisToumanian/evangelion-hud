@@ -130,6 +130,63 @@ void collect(Reader r,const Projection& project,int south,int west,int halfWidth
     }
 }
 
+// Each tile carries separate streams for country, major state and local
+// boundaries. Decode only the levels useful at this atlas scale.
+struct Borders {
+    GraphicsPath countries,states;
+    vector<PointF> points;
+    bool add(Reader r,const Projection& project,int south,int west,MapLayer& map,int w,int h){
+        if(!r.left())return true;
+        if(r.left()<6)return false;
+        unsigned lengths[]={r.word(),r.word(),r.word()};
+        for(int layer=0;layer<3;++layer){
+            if(lengths[layer]>r.left())return false;
+            Reader lines{r.p,r.p+lengths[layer]};r.p=lines.end;
+            if(layer && (project.globe || project.scale<(layer==1?200:950)))continue;
+            auto& path=layer?states:countries;
+            auto flush=[&](){
+                if(points.size()>1){
+                    path.StartFigure();
+                    path.AddLines(points.data(),INT(points.size()));
+                }
+                points.clear();
+            };
+            while(lines.left()){
+                if(lines.left()<2)return false;
+                unsigned count=lines.word();
+                if(count<2 || count>lines.left()/2)return false;
+                int x=0,y=0;
+                for(unsigned i=0;i<count;++i){
+                    if(!lines.delta(x) || !lines.delta(y))return false;
+                    auto p=project(south+double(y)/unit,west+double(x)/unit);
+                    if(!points.empty()){
+                        float dx=p.X-points.back().X,dy=p.Y-points.back().Y;
+                        // Never draw a chord across the seam opposite home.
+                        if(dx*dx+dy*dy>project.scale*project.scale*.25)flush();
+                        else if(i+1<count && dx*dx+dy*dy<1.f)continue;
+                    }
+                    points.push_back(p);
+                }
+                flush();
+            }
+        }
+        collect(r,project,south,west,w,h,map.regions,w>=250?128:32);
+        return true;
+    }
+    void draw(Graphics& canvas,bool wall,bool wire,bool pixelMap){
+        canvas.SetSmoothingMode(pixelMap?SmoothingModeNone:SmoothingModeAntiAlias);
+        Color ink=pixelMap?Color(128,125,215):wire?Color(92,189,143):Color(122,183,207);
+        auto stroke=[&](GraphicsPath& path,BYTE opacity,float width){
+            if(!path.GetPointCount())return;
+            Pen pen(Color(opacity,ink.GetR(),ink.GetG(),ink.GetB()),width);
+            pen.SetLineJoin(LineJoinRound);
+            canvas.DrawPath(&pen,&path);
+        };
+        stroke(states,54,wall?.86f:.72f);
+        stroke(countries,83,wall?1.05f:.88f);
+    }
+};
+
 #include "map-context.inc"
 }
 
@@ -222,7 +279,7 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
 bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth,
                        std::shared_ptr<const AirField> air,int viewW,int viewH,bool globe,bool wire,bool pixelMap){
     using namespace Gdiplus;
-    static const Atlas atlas,context(9,"GEO1");
+    static const Atlas atlas,context(9,"GEO1"),admin(15,"ADM1");
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
     // The larger viewport keeps the same geographic range and aspect
     // ratio around the observer, including the extra area at each side.
@@ -236,7 +293,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     if(!globe && width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField && outlines==wire && scope==pixelMap)return true;
     scope=pixelMap;
     outlines=wire;
-    range=0;cities.clear();summits.clear();lookouts.clear();airports.clear();
+    range=0;cities.clear();regions.clear();summits.clear();lookouts.clear();airports.clear();
     double phi=place.lat*rad;
     Projection project{std::sin(phi),std::cos(phi),place.lon,globe?double(extent):earth*extent/miles,globe};
     Context detail(project,halfWidth,halfHeight,miles,wall,*this);
@@ -248,6 +305,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     double dx[cols];
     for(int col=0;col<cols;++col)dx[col]=std::cos(((col+.5)*step-180-place.lon)*rad);
     Coast coast;
+    Borders borders;
     for(int row=0;row<rows;++row){
         int south=row*step-90;
         double latCenter=(south+step*.5)*rad;
@@ -256,12 +314,14 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
         for(int col=0;col<cols;++col){
             if(a+b*dx[col]<bound)continue;
             if(miles<=1500 && (!air || wall) && context.data)detail.add(context.tile(row*cols+col),row,col);
+            int west=col*step-180;
+            if(admin.data && (!air || wall) &&
+               !borders.add(admin.tile(row*cols+col),project,south,west,*this,halfWidth,halfHeight))return false;
             auto r=atlas.tile(row*cols+col);
             if(r.left()<4)continue;
             unsigned fine=r.word(),coarse=r.word();
             if(fine+coarse>r.left())return false;
             auto mid=r.p+fine,end=mid+coarse;
-            int west=col*step-180;
             if(!coast.add(miles<240?Reader{r.p,mid}:Reader{mid,end},project,south,west))return false;
             collect({end,r.end},project,south,west,halfWidth,halfHeight,cities,wall?192:48);
         }
@@ -303,6 +363,8 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
         }else if(b>35)p=0x88373182;
         else p=p?0x23040410:0;
     }
+    borders.draw(canvas,wall,wire,pixelMap);
+    canvas.Flush(FlushIntentionSync);
     airField=std::move(air);
     if(airField)pollutionRaster(*this,*airField,w,h,halfWidth,halfHeight,wall?miles:0);
     else if(!wall)for(int y=0;y<h;++y)for(int x=0;x<w;++x){

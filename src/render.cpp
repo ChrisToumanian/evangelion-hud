@@ -483,6 +483,8 @@ struct Painter {
             }
             if(placed==(featureMap?14u:4u))break;
         }
+        geography::regions(g,map,cx,cy,1,.93f,(satellite?half-4:half-6)*3958.76f/map.range,
+                           featureMap?4:1,busy,clear);
         Font small(L"Bahnschrift",8.f,FontStyleRegular,UnitPixel);
         auto siteLabel=[&](float x,float y,const wstring& name,Color color){
             RectF bounds;

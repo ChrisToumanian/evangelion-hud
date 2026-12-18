@@ -4,6 +4,36 @@
 namespace hud {
 namespace geography {
 using namespace Gdiplus;
+// Labels use the same geographic anchor at every scale. Leave existing
+// city and contact labels alone, and never turn a region into a point marker.
+template<class Clear>
+void regions(Graphics& g,const MapLayer& map,float cx,float cy,float zoom,float unit,
+             float pixelsPerRadian,int limit,vector<RectF>& busy,Clear clear,bool globe=false){
+    if(map.regions.empty() || limit<=0 || pixelsPerRadian<=0)return;
+    float level=std::log2(pixelsPerRadian*(6.2831853f/256)/unit);
+    Font face(L"Bahnschrift",9.2f*unit,FontStyleRegular,UnitPixel);
+    StringFormat fmt(StringFormat::GenericTypographic());
+    fmt.SetAlignment(StringAlignmentCenter);
+    fmt.SetLineAlignment(StringAlignmentCenter);
+    fmt.SetFormatFlags(StringFormatFlagsNoWrap);
+    Color ink=map.scope?Color(147,144,222):map.outlines?Color(126,202,152):Color(143,192,207);
+    for(const auto& area:map.regions){
+        bool nation=area.rank>=128;
+        if(!nation && (globe || pixelsPerRadian/unit<200))continue;
+        if(level<(127-int(area.rank&127))*.125f-.4f)continue;
+        float x=cx+area.x*zoom,y=cy+area.y*zoom;
+        if(!clear({x-unit,y-unit,2*unit,2*unit}))continue;
+        RectF bounds;
+        g.MeasureString(area.name.c_str(),-1,&face,PointF(),&fmt,&bounds);
+        float half=bounds.Width*.5f+4*unit;
+        RectF box(x-half,y-7*unit,2*half,14*unit);
+        if(!clear(box) || (globe && std::hypot(std::abs(x-cx)+half,std::abs(y-cy)+7*unit)>pixelsPerRadian))continue;
+        SolidBrush brush(Color(nation?143:111,ink.GetR(),ink.GetG(),ink.GetB()));
+        g.DrawString(area.name.c_str(),-1,&face,box,&fmt,&brush);
+        busy.push_back(box);
+        if(!--limit)break;
+    }
+}
 enum Kind {Airport,Lookout,Summit};
 inline void drawMark(Graphics& g,Kind kind,float x,float y,float u,Color color){
     auto state=g.Save();

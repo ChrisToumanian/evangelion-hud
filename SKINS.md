@@ -11,11 +11,11 @@ Choose **Settings → General → Skin**. All seven designs are built into the e
 3. Change `layouts` → `Flight grid` from `"track"` to `"stack"`. Remove the `Flight grid` entry under `blocks` to use the standard stacked fields. Or keep the wide map and edit just the `TRACK` dial.
 4. Quit the tray app, start it again and choose **My Console**. The app remembers the filename. If that file disappears or does not load, it falls back to **Default**.
 
-The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json), [Techtronic.json](Skins/Techtronic.json), [Frutiger Aero.json](Skins/Frutiger%20Aero.json), [Amp.json](Skins/Amp.json) and [Scope.json](Skins/Scope.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
+The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json), [Techtronic.json](Skins/Techtronic.json), [Frutiger Aero.json](Skins/Frutiger%20Aero.json), [Amp.json](Skins/Amp.json) and [Jet.json](Skins/Jet.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
 
-## Scope
+## Jet
 
-[Scope.json](Skins/Scope.json) selects `"style": "scope"` for the widget and screen saver. The native renderer draws white outlines, stepped traces and hatched usage meters. Its compact radio labels take inspiration from [displays by Nathan Matsuda](https://www.instagram.com/nathanmatsuda/). The skin uses Windows fonts and the existing map and flight feeds.
+[Jet.json](Skins/Jet.json) selects `"style": "jet"` for the widget and screen saver. The native renderer draws white outlines, stepped traces and hatched usage meters. Its compact radio labels take inspiration from [displays by Nathan Matsuda](https://www.instagram.com/nathanmatsuda/). The skin uses Windows fonts and the existing map and flight feeds.
 
 Set `colors.primary` for the outlines and headings, `colors.guide` for the selected contact and `colors.dark` for the backing under small labels. The screen saver clock and UTC colors are separate settings. A crowded map drops secondary details first, keeping the aircraft at their reported positions.
 
