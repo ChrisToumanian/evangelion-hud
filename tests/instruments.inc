@@ -1,4 +1,153 @@
 #include "crew-orbits.hpp"
+// Check positions, caching and frame timing against the real SGP4 and
+// star-chart transforms. No network or wall clock enters this fixture.
+static int testOrbitMap(){
+    Tick t=parseLaunchTime(L"2026-12-16T02:52:00Z");
+    OrbitCatalog catalog;
+    CHECK(catalog.load(stationElements)==2);
+    Config c;c.fullMap=true;c.setAllReadings(false);
+    c.place={L"Tokyo",35.6895,139.6917};
+    c.setReading(Satellites,true);c.setReading(StarChart,true);
+    Model m;
+    auto& sky=m.satellites.sky;
+    sky=catalog.predict(c.place,t,c.hideStarlink,c.hideNorad);
+    CHECK(!sky.mapObjects.empty() && sky.mapObjects[0].id==25544 && sky.mapObjects[0].ahead);
+    FullMapView map;
+    map.resize(1720,720,0);
+    map.collect(m,c,t,1000);map.advance(1000);map.prepareSpace();
+    CHECK(map.featured==Satellites && map.stations.empty() && !map.chartAt && map.orbitInterval>0);
+    CHECK(map.targets.front().item.trackId==25544 && map.targets.front().trail.empty());
+    auto first=map.targets.front().plotted;
+    map.advance(1250);
+    auto second=map.targets.front().plotted;
+    CHECK(second.east>first.east && second.north<first.north);
+    CHECK(std::hypot(second.east-first.east,second.north-first.north)<2.);
+    map.collect(m,c,t+1,2000);map.advance(2000);
+    CHECK(map.targets.front().moveStart==1000);
+    CHECK(std::abs(map.targets.front().plotted.east-first.east-4*(second.east-first.east))<1e-6);
+    map.advance(6000);
+    auto last=map.targets.front().plotted;
+    sky=catalog.predict(c.place,t+5,c.hideStarlink,c.hideNorad);
+    map.collect(m,c,t+5,6000);map.advance(6000);
+    CHECK(std::abs(map.targets.front().plotted.east-last.east)<1.e-6);
+    map.advance(12000);
+    auto end=map.targets.front().plotted;
+    map.collect(m,c,t+12,13000);map.advance(13000);
+    CHECK(!map.orbitInterval && end.east==map.targets.front().plotted.east);
+    c.setReading(CrewStations,true);
+    map.radius=1000;map.moving=false;map.collect(m,c,t+12,13000);
+    CHECK(map.targets.size()==2 && map.stations.size()==2 && map.stations.front().path.empty());
+    map.radius=3600;map.prepareSpace();CHECK(!map.chartAt && map.worldFade()==0);
+    map.radius=4500;CHECK(std::abs(map.worldFade()-.5f)<.001f);
+    c.setReading(Orbitals,true);
+    map.radius=9000;map.collect(m,c,t+13,14000);map.prepareSpace();
+    CHECK(map.chartAt==t+13 && map.opacity(Satellites)==0 && map.opacity(CrewStations)==1);
+    for(auto& pass:map.stations){
+        CHECK(pass.path.size()==193 && pass.contact.fields.size()==4);
+        auto mid=pass.path[pass.path.size()/2];
+        CHECK(std::abs(std::hypot(mid.east,mid.north)-pass.contact.miles)<.001);
+    }
+    auto& chart=map.skyChart;
+    CHECK(chart.bodies.size()==9 && chart.stars.size()>700 && chart.figures.size()>=88);
+    CHECK(wstring(chart.bodies[0].name)==L"Sun" && wstring(chart.bodies[1].name)==L"Moon");
+    for(auto& v:chart.bodies)CHECK(std::abs(v.point.x)<=1 && std::abs(v.point.y)<=1);
+    for(auto& figure:chart.figures)for(auto& line:figure.lines)
+        CHECK(std::abs(line.first.x-line.second.x)<=1.001);
+    map.utc+=59;map.prepareSpace();CHECK(map.chartAt==t+13);
+    ++map.utc;map.prepareSpace();CHECK(map.chartAt==t+73);
+    // The hemisphere and SGP4 ground positions must use the same camera.
+    // Independently project the reported lat/lon, without a map bearing.
+    map.featured=CrewStations;map.moving=false;map.focus=0;
+    map.prepareGlobe();CHECK(!map.globeActive);
+    map.featured=Orbitals;map.position=1;
+    map.prepareGlobe();CHECK(map.globeActive);
+    auto center=map.globe.center;
+    auto& globe=map.globe;
+    for(auto& pass:map.stations){
+        auto mid=pass.path[pass.path.size()/2];
+        auto xyz=globe.project(mid.east,mid.north);
+        double d=(pass.contact.lon-center.lon)*deg;
+        double p=pass.contact.lat*deg,q=center.lat*deg;
+        CHECK(xyz.z>0 && std::abs(xyz.x-std::cos(p)*std::sin(d))<1e-6);
+        CHECK(std::abs(xyz.y-(std::cos(q)*std::sin(p)-std::sin(q)*std::cos(p)*std::cos(d)))<1e-6);
+        CHECK(std::abs(xyz.z-(std::sin(q)*std::sin(p)+std::cos(q)*std::cos(p)*std::cos(d)))<1e-6);
+        auto rear=globe.project(pass.path.front().east,pass.path.front().north);
+        CHECK(rear.z<0);
+    }
+    map.position=2;map.prepareGlobe();
+    CHECK(map.globe.center.lat==center.lat && map.globe.center.lon==center.lon);
+    map.featured=Outages;map.prepareGlobe();CHECK(!map.globeActive);
+    c.setReading(StarChart,false);c.setReading(CrewStations,false);c.setReading(Orbitals,false);
+    map.collect(m,c,t+73,74000);map.prepareSpace();
+    CHECK(!map.chartAt && map.skyChart.stars.empty() && map.stations.empty());
+    CHECK(stationPasses(sky,c.place,t+3700,true).empty());
+
+    // Ordinary stations keep the home projection. The separate space
+    // views follow all map stops and return straight to the local scale.
+    {
+        Config cfg=c;cfg.mapHighlights=1;cfg.animate=true;cfg.setAllReadings(false);
+        for(auto id:{Repeater,CrewStations,Orbitals,Juno,Planets})cfg.setReading(id,true);
+        Model sample;sample.satellites.sky=catalog.predict(cfg.place,t,cfg.hideStarlink,cfg.hideNorad);
+        ephemeris(sample.instruments,cfg.place,t);
+        projectJuno(sample.instruments[Juno],cfg.place,t);
+        auto& local=sample.instruments[Repeater];local.kind=Instrument::World;
+        Contact p;p.name=L"LOCAL";p.lat=cfg.place.lat+.005;p.lon=cfg.place.lon;
+        local.points.push_back(p);
+        FullMapView v;v.widget=true;v.resize(800,344,0,400);
+        vector<uint32_t> pixels;
+        Tick now=1000;
+        v.collect(sample,cfg,t,now);v.paint(pixels,now);
+        CHECK(v.featured==Repeater && v.orbitals.size()==2 && v.planets.size()==8 && v.jupiter.size()==1);
+        auto initial=v.radius;
+        for(auto next:{CrewStations,Orbitals,Juno,Planets,Repeater}){
+            now=v.focusAt;v.paint(pixels,now);
+            if(v.moving){
+                CHECK(next==CrewStations && v.to>v.from && v.frameInterval()==16667);
+                now+=v.duration;v.paint(pixels,now);
+            }
+            CHECK(!v.moving && v.featured==next && v.current() && v.current()->type==next);
+            CHECK(v.globeActive==(next==Orbitals));
+            if(next!=CrewStations)CHECK(v.priorMap.size()==pixels.size());
+            if(next==Orbitals){
+                CHECK(v.upcoming[0]==Juno && v.upcoming[1]==Planets);
+                // A delayed report can't split an already-started space sequence.
+                auto done=v.completed;done.set(Orbitals);done.reset(Repeater);
+                double goal=v.radius;
+                CHECK(v.nextType(goal,done,goal)==Juno);
+            }
+            if(next==Repeater)CHECK(v.restarted && std::abs(v.radius-initial)<.001);
+            v.paint(pixels,now+700);
+            CHECK(v.priorMap.empty());
+        }
+        cfg.setReading(Orbitals,false);cfg.setReading(Juno,false);
+        v.collect(sample,cfg,t,now+800);
+        CHECK(v.orbitals.empty() && v.jupiter.empty() && !v.stations.empty());
+        cfg.setReading(CrewStations,false);cfg.setReading(Repeater,false);
+        v.collect(sample,cfg,t,now+900);v.advance(now+900);
+        CHECK(v.featured==Planets && v.singleCategory() && !v.moving);
+        cfg.setReading(Planets,false);cfg.setReading(Orbitals,true);
+        v.collect(sample,cfg,t,now+1000);v.advance(now+1000);
+        CHECK(v.featured==Orbitals && v.targets.empty() && v.current());
+    }
+
+    // In the inward-facing panorama the altitude and east component
+    // must agree with the independent upward-facing chart at the same time.
+    auto night=parseLaunchTime(L"2026-12-16T15:00:00Z");
+    auto local=starChart(c.place,night);
+    auto world=worldSky(c.place,night);
+    bool matched=false;
+    for(auto& s:world.bright)if(wstring(s.name)==L"Sirius"){
+        for(auto& star:local.points)if(star.name==s.name){
+            double a=s.point.x*180*deg,b=-s.point.y*90*deg;
+            CHECK(std::abs(-std::cos(a)*std::cos(b)-std::sin(star.lat*deg))<.005);
+            CHECK(std::abs(std::sin(a)*std::cos(b)-std::cos(star.lat*deg)*std::sin(star.lon*deg))<.005);
+            matched=true;
+        }
+    }
+    CHECK(matched);
+    return 0;
+}
+
 // Deterministic tests use small provider-shaped records, never live services.
 static int testSpaceViews(){
     Place tokyo{L"Tokyo",35.6895,139.6917};
@@ -67,6 +216,12 @@ static int testSpaceViews(){
     m.instruments[CrewStations]=followStation(sky,t+1);
     m.arrange(c);screen.render(m,c);
     CHECK(screen.regionalMaps[CrewStations].lon>ground.lon);
+    c.setReading(Orbitals,true);c.setReading(CrewStations,false);
+    m.satellites.sky=sky;m.layout.focus=Orbitals;
+    m.layout.sources=m.sample.extraViews={Orbitals,StarChart};
+    m.instruments[Orbitals]=iss;
+    m.arrange(c);screen.render(m,c);
+    CHECK(screen.orbitalPanel && screen.orbitalPanel->globeActive);
     return 0;
 }
 static string recordedFeed(const wchar_t* host,const wstring& path){
@@ -258,6 +413,7 @@ int testTrafficFeeds(){
 } // namespace
 static int testInstruments(){
     CHECK(testTrafficFeeds()==0);
+    CHECK(testOrbitMap()==0);
     CHECK(testSpaceViews()==0);
     Config c;c.place={L"Los Angeles",34.052,-118.243};
     Tick time=unixBase+1797433951;
@@ -265,8 +421,8 @@ static int testInstruments(){
     CHECK(initial.place.name==L"Tokyo" && !initial.fahrenheit && !initial.tones && initial.priority);
     CHECK(initial.mode==AllMode && !initial.fullMap && initial.skin==Skin::Default);
     CHECK(initial.mask==(1u<<Count)-1 && initial.launches && initial.graph && initial.meter && initial.nowPlaying);
-    CHECK(initial.enabled.count()==std::size(channels)-10);
-    for(auto id:{Broadcast,Aprs,Metar,Towers,Repeater,Plants,TrainsSky,RadioWx,Stations,Ocean})CHECK(!initial.on(id));
+    CHECK(initial.enabled.count()==std::size(channels)-18);
+    for(auto id:{Broadcast,Aprs,Metar,Towers,Repeater,Plants,TrainsSky,RadioWx,Stations,Ocean,Fires,Quakes,Lightning,Rail,Road,Water,FlightRestrictions,Outages})CHECK(!initial.on(id));
     for(auto id:{Spectrum,Latency,LocalAI,TopApps,Ups,PowerCost,PlugPower,BatteryLife})CHECK(initial.on(id));
     CHECK(c.on(Radar)&&c.on(Moon)&&c.on(Health));
     for(auto& spec:channels){
@@ -284,7 +440,7 @@ static int testInstruments(){
         {Rx,Tx,Adapter,Outages},
         {Aircraft,Marine,FlightRestrictions,CruiseShips},
         {Repeater,Broadcast,RadioWx,HF,Aprs,Towers,HamPass},
-        {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart},
+        {Satellites,SpaceWx,Iss,Moon,Sun,Planets,Asteroids,Meteors,TrainsSky,Daylight,Reentry,Voyager,Dsn,Juno,CrewStations,StarChart,Orbitals},
         {Weather,Weekly,Quakes,Fires,Wildfires,Lightning,AirQuality,Radar,Volcano,Ocean,Tides,Alerts,Radiation,PollutionMap},
         {TotalQuakes,TotalPlanes,TotalSats,Cables,Water},
         {Rail,Road,Snow,Pressure,Stations,Metar},
@@ -294,12 +450,19 @@ static int testInstruments(){
     };
     CHECK(categories.size()==ModeCount);
     Config all;all.setAllReadings(true);CHECK(all.on(Towers));
+    CHECK(all.on(Fires) && all.on(Wildfires));
+    all.fullMap=true;all.mapHighlights=15;all.place=c.place;all.tones=true;
+    all.setReading(Wildfires,false);all.setReading(Quakes,true);all.locks.set(Wildfires);
+    all.selectMode(AllMode);
+    CHECK(all.enabled==initial.enabled && !all.locks.any() && !all.on(Quakes) && all.on(Wildfires));
+    CHECK(all.fullMap && all.mapHighlights==15 && all.place.lat==c.place.lat && all.tones);
+    all.setReading(Fires,true);all.selectMode(AllMode);CHECK(!all.on(Fires));
     for(int i=0;i<ModeCount;++i){
         all.selectMode(Mode(i));
         const auto selected=all.active();
         const auto& group=categories[i];
         for(int j=0;j<EndMetric;j++)if(j!=Count)
-            CHECK(selected.on(Metric(j))==(i==AllMode || std::count(group.begin(),group.end(),Metric(j))==1));
+            CHECK(selected.on(Metric(j))==(i==AllMode?initial.on(Metric(j)):std::count(group.begin(),group.end(),Metric(j))==1));
         CHECK(selected.timeEnabled()==(i==AllMode||i==TimeMode));
         CHECK(selected.launches==(i==AllMode||i==SpaceMode) && selected.launches==selected.satelliteMap);
         CHECK(selected.nowPlaying==(i==AllMode||i==SystemMode));
@@ -665,7 +828,8 @@ $$EOE)";
     CHECK(views[Sun].fields[1].text(utc).back()==L'Z' && views[Sun].fields[1].text(c).back()!=L'Z');
     views.insert(quakes.begin(),quakes.end());views.insert(grid.begin(),grid.end());
     views.insert(light.begin(),light.end());
-    c.setReading(Repeater,true); // This rendering fixture exercises the optional radio sidebar.
+    // Exercise these panels explicitly, regardless of the startup preset.
+    for(auto id:{Repeater,Quakes,Lightning})c.setReading(id,true);
     views[Repeater]=stationViews(Repeater,c,time).at(Repeater);
     views[Vram]=views[Renewables];views[DiskIO]=views[PowerGrid];
     views[Radar].frames.emplace_back(65536,0);views[Radar].times.push_back(time);views[Radar].range=40;

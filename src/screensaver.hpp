@@ -24,6 +24,7 @@ struct SaverFrame : SaverImage {
     bool widget=false;
     Tick lastStripAt=0;
     int bandSlot=0;
+    size_t mapBarStart=0;
     Metric featured=Count;
     vector<Metric> sides;
     Tick lastMoveAt=0;
@@ -46,6 +47,9 @@ struct SaverFrame : SaverImage {
 void drawFeature(Gdiplus::Graphics& g,Surface& atlas,MapLayer& map,const Model& model,
                  const Config& settings,const Panel& panel);
 
+void drawOrbitals(Gdiplus::Graphics& g,Surface& surface,const Model& model,const Config& c,
+                  unsigned station,float width,float height);
+
 class SaverRenderer;
 constexpr UINT widgetMapReady=WM_APP+30;
 struct WidgetMap {
@@ -54,8 +58,7 @@ struct WidgetMap {
     std::unique_ptr<SaverRenderer> renderer;
     SaverImage image;
     bool showing=false;
-    Tick switchAt=0;
-    void schedule(const Config& config,Tick now,bool held,bool next=false,bool preview=false);
+    void configure(const Config& config);
     bool submit(HWND host,const Model& model,const Config& config,const Grid& grid);
     bool take();
     void reset();

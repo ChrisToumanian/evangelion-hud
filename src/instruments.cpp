@@ -5,9 +5,9 @@ namespace hud {
 Channels defaultChannels(){
     Channels result;
     for(auto& ch:channels)result.set(ch.id);
-    // Initial reading switches only. Explicit mode presets and saved choices
-    // are handled separately.
-    for(auto id:{Broadcast,Aprs,Metar,Towers,Repeater,Plants,TrainsSky,RadioWx,Stations,Ocean})result.reset(id);
+    // First run and Auto share the same selection. Named modes keep their full category.
+    for(auto id:{Broadcast,Aprs,Metar,Towers,Quakes,Fires,Repeater,Road,Lightning,
+                 Ocean,Rail,Plants,Water,TrainsSky,RadioWx,Stations,Outages,FlightRestrictions})result.reset(id);
     return result;
 }
 bool inMode(Mode mode,Metric id){
@@ -95,6 +95,14 @@ void Config::selectMode(Mode next){
     // An explicit selection resets the switches, even for the current mode.
     // Startup restores the saved active switches without selecting a mode.
     mode=next;
+    if(mode==AllMode){
+        const Config initial;
+        locks.reset();
+        mask=initial.mask;enabled=initial.enabled;
+        launches=initial.launches;nowPlaying=initial.nowPlaying;
+        graph=initial.graph;meter=initial.meter;publicIp=initial.publicIp;
+        return;
+    }
     setAllReadings(true);
     limitToCategory();
 }
@@ -240,7 +248,7 @@ static Series predictFromDisk(const Place& place,const wstring& path,Tick utc){
 // available for density scoring, even before the first report arrives.
 bool mapSource(Metric id){
     switch(id){
-        case Aircraft:case Marine:case Satellites:case CrewStations:case Repeater:
+        case Aircraft:case Marine:case Satellites:case CrewStations:case Orbitals:case Juno:case Planets:case Repeater:
         case Broadcast:case RadioWx:case Aprs:case Towers:case Quakes:case Fires:
         case Wildfires:case Lightning:case Radar:case Volcano:case Ocean:case Radiation:
         case Outages:case Cables:case Water:case Rail:case Road:case Stations:
@@ -448,16 +456,20 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
             });
         }
     }
-    if(c.on(CrewStations) && (!views.count(CrewStations)||views.at(CrewStations).stamp!=utc)){
-        auto card=followStation(m.satellites.sky,utc);
-        if(card.station){
-            views[CrewStations]=std::move(card);
-            expires[CrewStations]=utc+2;
-            notices[CrewStations]=c.timeLabel(utc)+L"  "+channel(CrewStations).source;
+    // Both station readings share the downloaded catalog and selected
+    // module. Orbitals adds a globe, not another network fetch.
+    Instrument station;
+    for(auto id:{CrewStations,Orbitals}){
+        if(!c.on(id) || (views.count(id) && views.at(id).stamp==utc))continue;
+        if(!station.station)station=followStation(m.satellites.sky,utc);
+        if(station.station){
+            views[id]=station;
+            expires[id]=utc+2;
+            notices[id]=c.timeLabel(utc)+L"  "+channel(id).source;
         }else{
-            views.erase(CrewStations);
-            notices[CrewStations]=c.tr(!m.satellites.sky.computed && !m.satellites.nextAt?
-                                          L"Updating orbits…":L"Orbits unavailable");
+            views.erase(id);
+            notices[id]=c.tr(!m.satellites.sky.computed && !m.satellites.nextAt?
+                             L"Updating orbits…":L"Orbits unavailable");
         }
     }
     if(c.on(EventLog)){

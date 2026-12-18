@@ -551,13 +551,14 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
                 Grid grid{sourceCell,survey.bars,widget && layout.grid.rows==1?1:2};
                 grid.usedRows=0;grid.usedBars=survey.bars;
                 if(!atlas.resize(grid))return false;
-                size_t start=!widget && bars.size()>size_t(survey.bars) && !layout.held && config.shuffle?
-                    (utc/std::max(8,config.switchSeconds)*survey.bars)%bars.size():0;
-                if(!widget && bars.size()>size_t(survey.bars) && !layout.held && config.shuffle){
+                size_t start=layout.held?mapBarStart%bars.size():0;
+                if(bars.size()>size_t(survey.bars) && !layout.held && config.shuffle){
                     const int interval=std::max(8,config.switchSeconds);
+                    start=(utc/interval*survey.bars)%bars.size();
                     if(utc%interval+5>=Tick(interval))for(int i=0;i<survey.bars;++i)
                         markBar(bars[(start+survey.bars+i)%bars.size()]);
                 }
+                mapBarStart=start;
                 std::rotate(bars.begin(),bars.begin()+start,bars.end());
                 bars.resize(survey.bars);
                 for(auto& bar:bars)markBar(bar);
@@ -649,7 +650,7 @@ class SaverRenderer {
     std::condition_variable wake;
     std::unique_ptr<Request> pending;
     SaverImage slot;
-    bool stopping=false,complete=false,paused=false;
+    bool stopping=false,complete=false;
     std::thread worker;
 
     void run(){
@@ -661,19 +662,14 @@ class SaverRenderer {
         auto due=FrameTimer::Clock::now();
         for(;;){
             std::unique_lock<std::mutex> lock(mutex);
-            wake.wait(lock,[&]{return stopping || (!paused && !complete && (mapAnimating || pending));});
+            wake.wait(lock,[&]{return stopping || (!complete && (mapAnimating || pending));});
             if(stopping)return;
             auto request=std::move(pending);
             auto& output=static_cast<SaverImage&>(frame);
             output=std::move(slot);
             lock.unlock();
-            // Keep fast aircraft on the same cadence as zooms. Slow vessels
-            // need fewer frames once the camera and highlight have settled.
-            bool slow=frame.survey.tracking && frame.survey.featured!=Aircraft &&
-                      !frame.survey.moving && frame.survey.fade==1;
             auto start=FrameTimer::Clock::now();
             if(!mapAnimating || start>due+std::chrono::milliseconds(8))due=start;
-            due+=std::chrono::microseconds(slow?66667:33333);
             Tick now=motionTime();
             bool ok=true;
             if(request){
@@ -690,10 +686,13 @@ class SaverRenderer {
                 mapAnimating=frame.survey.animating();
             }
             request.reset();
-            if(ok && mapAnimating)timer.waitUntil(due);
+            if(ok && mapAnimating){
+                // Enter a zoom at its own cadence, even from a slow orbit.
+                due+=std::chrono::microseconds(frame.survey.frameInterval());
+                timer.waitUntil(due);
+            }
             lock.lock();
             if(stopping)return;
-            if(paused)continue;
             if(ok){slot=std::move(output);complete=true;}
             if(!PostMessageW(target,widget?widgetMapReady:frameReadyMsg,ok,0) || !ok)return;
         }
@@ -715,10 +714,6 @@ public:
         cancel();
         worker.join();
     }
-    void pause(){
-        std::lock_guard<std::mutex> lock(mutex);
-        paused=true;pending.reset();complete=false;
-    }
     void submit(const Model& m,const Config& c,const RECT& r,bool live){
         auto next=std::make_unique<Request>(Request{m,c,r.right-r.left,r.bottom-r.top,live,utcSeconds()});
         // These otherwise shared objects can be updated in place by a feed.
@@ -729,7 +724,7 @@ public:
             if(data.sky)data.sky=std::make_shared<StarView>(*data.sky);
         }
         std::lock_guard<std::mutex> lock(mutex);
-        paused=false;pending.swap(next);
+        pending.swap(next);
         wake.notify_one();
     }
     bool take(SaverImage& image){
@@ -745,21 +740,14 @@ public:
 
 WidgetMap::WidgetMap()=default;
 WidgetMap::~WidgetMap()=default;
-void WidgetMap::schedule(const Config& c,Tick now,bool held,bool next,bool preview){
-    bool available=c.launches;
-    if(c.fullMap)for(int i=0;i<EndMetric && !available;++i)
-        if(i!=Count && mapSource(Metric(i)) && c.on(Metric(i)))available=true;
-    if(!c.fullMap || !available){reset();return;}
-    // Start with the map. Allow a full eight-contact stop and one zoom
-    // before returning to the regular panels. Hold layout pins either view.
-    if(!switchAt || next || preview || (!held && c.shuffle && now>=switchAt)){
-        showing=!preview && (!switchAt || !showing);
-        switchAt=now+1000ULL*(showing?std::max(45,c.switchSeconds):c.switchSeconds);
-        if(!showing && renderer)renderer->pause();
-    }
+void WidgetMap::configure(const Config& c){
+    // Full size map owns the desktop until toggled off. A shuffle, a
+    // reading preview or a temporarily empty feed must not reset its tour.
+    if(c.fullMap)showing=true;
+    else if(showing)reset();
 }
 void WidgetMap::reset(){
-    showing=false;switchAt=0;
+    showing=false;
     renderer.reset();
     image={};
 }

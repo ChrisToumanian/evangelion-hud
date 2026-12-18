@@ -13,7 +13,7 @@ enum Control {
     Appearance=100, Readings, LocationTab, LaunchTab, AircraftTab, SatelliteTab, MarineTab, Done, ColorPick, Bright, Level, Corner, Monitor, Scale, Margin,
     Shuffle, Animate, Meter, Graph, UnitC, UnitF, City, Search, Matches, Selected, Status, DefaultColor,
     Warning, SwitchInterval, TrackLaunches, SpaceXOnly, HideEmpty, Radius, LaunchStatus, LanguagePick, Decorative, Startup, NowPlaying,
-    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, GovernmentOnly, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, FullMap, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
+    GridWidth, GridHeight, WidthValue, HeightValue, ChangeLocation, HideStarlink, HideNorad, PublicIp, AirMap, GovernmentOnly, SatelliteMap, MarineMap, HideStationary, MarineCredit, ReadingList, ModePick, Priority, Sounds, ToReadings, ToggleReadings, UseUtc, RateInput, PlugInput, ApplyEnergy, ShuffleNow, SkinPick, FullMap, MapHighlights, CategoryFirst=170, HeadingFirst=190, ModesFirst=230, BandsFirst=234, MetricStart=400, InspectStart=600
 };
 constexpr UINT refreshLanguage=WM_APP+22,refreshStartup=WM_APP+23;
 constexpr wchar_t settingsClass[]=L"norad-at-home.Settings";
@@ -237,6 +237,11 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_COMMAND:
         if(LOWORD(wp)==IDCANCEL||LOWORD(wp)==Done){DestroyWindow(hwnd);return 0;}
         if(LOWORD(wp)==IDOK){
+            if(s->tab==0 && GetFocus()==GetDlgItem(hwnd,MapHighlights)){
+                s->action(MapHighlights,EN_KILLFOCUS);
+                SendDlgItemMessageW(hwnd,MapHighlights,EM_SETSEL,0,-1);
+                return 0;
+            }
             if(s->tab==2&&GetFocus()==GetDlgItem(hwnd,City))s->action(Search,BN_CLICKED);
             else if(GetFocus()&&IsChild(hwnd,GetFocus()))SendMessageW(GetFocus(),BM_CLICK,0,0);
             return 0;
@@ -545,8 +550,11 @@ void Settings::build(){
         button(Shuffle,tr(L"Automatic shuffle"),440-switchWidth,300,switchWidth,32);
         button(Animate,tr(L"Fade between readings"),20,338,204,32);
         button(Decorative,tr(L"Decorative Japanese text"),235,338,205,32);
-        text(tr(L"Widget + screensaver"),20,381,204);
-        button(FullMap,tr(L"Full size map"),235,376,205,32);
+        button(FullMap,tr(L"Full size map"),20,376,204,32);
+        text(wstring(tr(L"Per reading"))+format(L" (1–%d)",int(mapFeedLimit)),245,383,144);
+        auto count=child(L"EDIT",MapHighlights,std::to_wstring(cfg->mapStopLimit()),
+                         390,380,50,24,ES_CENTER|ES_NUMBER|WS_BORDER|WS_TABSTOP);
+        SendMessageW(count,EM_SETLIMITTEXT,2,0);
         text(tr(L"Skin"),20,419,204);
         auto skin=combo(SkinPick,245,414,195);
         for(const auto& option:skins())populate(skin,tr(option.name.c_str()));
@@ -680,7 +688,7 @@ void Settings::sync(){
         else if(!cfg->anyReading())
             hint=cfg->tr(L"All off. “Turn all on” includes network probes, audio analysis and app names.");
         else if(cfg->mode!=AllMode)
-            hint=cfg->tr(L"Select a mode again to reset it. Auto turns on all readings, including optional inputs.");
+            hint=cfg->tr(L"Select a mode again to reset it. Auto restores the default readings.");
         else hint=cfg->tr(L"Click a name to show it. Click an enabled name to lock or unlock it.");
         title(window,Warning,hint);
         for(int id:{PublicIp,AirMap,GovernmentOnly,MarineMap,HideStationary,HideStarlink,HideNorad,SatelliteMap,SpaceXOnly,HideEmpty})
@@ -735,6 +743,23 @@ void Settings::found(Report reply){
     }
 }
 void Settings::action(int id,int code){
+    if(id==MapHighlights){
+        if(code!=EN_CHANGE && code!=EN_KILLFOCUS)return;
+        auto field=GetDlgItem(window,id);
+        if(!field)return;
+        // ES_NUMBER filters keystrokes but pasted text still needs checking.
+        auto value=caption(field);
+        if(!value.empty() && value.size()<=2 && value.find_first_not_of(L"0123456789")==wstring::npos){
+            int n=int(wcstol(value.c_str(),nullptr,10));
+            if(code==EN_KILLFOCUS)n=std::clamp(n,1,int(mapFeedLimit));
+            if(n>=1 && n<=int(mapFeedLimit) && n!=cfg->mapHighlights){
+                cfg->mapHighlights=n;
+                SendMessageW(owner,changedMsg,0,0);
+            }
+        }
+        if(code==EN_KILLFOCUS)title(window,id,std::to_wstring(cfg->mapStopLimit()));
+        return;
+    }
     if(id==ShuffleNow && code==BN_CLICKED){
         SendMessageW(owner,shuffleMsg,0,0);
         return;

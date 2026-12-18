@@ -1,5 +1,6 @@
 #include "instruments.hpp"
 #include <sstream>
+#include <mutex>
 #include <cstdlib>
 #include <cstring>
 #include <objidl.h>
@@ -56,10 +57,18 @@ struct Atlas {
 // the observer use the same north-up scale as the flight markers.
 struct Projection {
     double sl,cl,lon,scale;
+    bool globe=false;
     PointF operator()(double latitude,double longitude) const {
         double phi=latitude*rad,dl=(longitude-lon)*rad;
         double s=std::sin(phi),c=std::cos(phi),z=c*std::cos(dl);
         double east=c*std::sin(dl),north=cl*s-sl*z;
+        // Orthographic on the station globe. Push just the far-side
+        // vertices of horizon tiles OUTSIDE the disc before clipping it.
+        if(globe){
+            double depth=sl*s+cl*z;
+            double f=scale*(depth<0?1-depth:1);
+            return {float(f*east),float(-f*north)};
+        }
         double len=std::sqrt(east*east+north*north);
         double f=len>1e-12?scale*std::atan2(len,sl*s+cl*z)/len:scale;
         return {float(f*east),float(-f*north)};
@@ -109,6 +118,7 @@ void collect(Reader r,const Projection& project,int south,int west,int halfWidth
         auto name=reinterpret_cast<const char*>(r.p);
         r.p+=len;
         auto pos=project(south+double(y)/unit,west+double(x)/unit);
+        if(project.globe && pos.X*pos.X+pos.Y*pos.Y>project.scale*project.scale)continue;
         if(std::abs(pos.X)>halfWidth-3 || std::abs(pos.Y)>halfHeight-2)continue;
         wchar_t text[80];
         int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name,len,text,80);
@@ -154,8 +164,11 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
     if(wallRange)radius=std::clamp(halfHeight/68.f,3.6f,9.f);
     float pitch=radius*1.7320508f,step=radius*1.5f;
     float miles=wallRange?float(wallRange)/halfHeight:AirField::span/(2.f*halfWidth);
+    const PollutionMask mask(w,h,wallRange);
     for(int y=0;y<h;++y)for(int x=0;x<w;++x){
         float u=(x+.5f)*scale-halfWidth,v=(y+.5f)*2*halfHeight/h-halfHeight;
+        float opacity=wallRange?mask.opacity(u*miles,v*miles):1.f;
+        if(opacity<=0)continue;
         int row=int(std::floor(v/step));
         float dy=v-row*step;
         float rel=u/pitch-(row&1)*.5f;
@@ -164,8 +177,6 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
         if(dx2*dx2+dy2*dy2<dx*dx+dy*dy){dx=dx2;dy=dy2;}
         float edge=pitch*.5f-std::max(std::abs(dx),.5f*std::abs(dx)+.8660254f*std::abs(dy));
         float rim=std::clamp(.82f-edge/scale,0.f,1.f);
-        if(wallRange && (std::abs(u*miles)>AirField::span*.5f ||
-           std::abs(v*miles)>AirField::spacing*(AirField::rows/2)))continue;
         float aqi=std::min(500.f,field.sample((u-dx)*miles,(dy-v)*miles));
         int k=0;
         while(tones[k].aqi<aqi)++k;
@@ -187,14 +198,21 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
             float base=value*bright+water*sea+haze*std::max(0.f,-fy)+border*rim;
             return unsigned(std::clamp(base+(shore-base)*coast,0.f,255.f));
         };
-        pixel=0xff000000|(color(tone.r,0,113,42,6)<<16)|
-               (color(tone.g,0,197,26,0)<<8)|color(tone.b,21,233,45,31);
+        auto paint=0xff000000|(color(tone.r,0,113,42,6)<<16)|
+                   (color(tone.g,0,197,26,0)<<8)|color(tone.b,21,233,45,31);
+        if(opacity>=1){pixel=paint;continue;}
+        // Fade into the cached geography, preserving the sea and coastline.
+        unsigned a=unsigned(opacity*256+.5f);
+        auto mix=[&](unsigned channels){
+            return (((paint&channels)*a+(pixel&channels)*(256-a))>>8)&channels;
+        };
+        pixel=0xff000000|mix(0xff00ff)|mix(0x00ff00);
     }
 }
 }
 
 bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth,
-                       std::shared_ptr<const AirField> air,int viewW,int viewH){
+                       std::shared_ptr<const AirField> air,int viewW,int viewH,bool globe){
     using namespace Gdiplus;
     static const Atlas atlas,context(9,"GEO1");
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
@@ -207,15 +225,15 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     const int halfHeight=wall?viewH/2:(air?82:satellite?47:54)+extraHalf;
     const int resolution=wall?320:std::min(cell,960);
     const int w=std::max(1,MulDiv(2*halfWidth,resolution,320)),h=std::max(1,MulDiv(halfHeight*2,resolution,320));
-    if(width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField)return true;
+    if(!globe && width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField)return true;
     range=0;cities.clear();summits.clear();lookouts.clear();airports.clear();
     double phi=place.lat*rad;
-    Projection project{std::sin(phi),std::cos(phi),place.lon,earth*extent/miles};
+    Projection project{std::sin(phi),std::cos(phi),place.lon,globe?double(extent):earth*extent/miles,globe};
     Context detail(project,halfWidth,halfHeight,miles,wall,*this);
     if(!air || wall)detail.local(place);
     // Reject tiles outside the enclosing circle, allowing for half a tile
     // diagonal. The spherical test wraps naturally at the international date line.
-    double angle=std::hypot(double(halfWidth),double(halfHeight))/project.scale + step*.71*rad;
+    double angle=(globe?90*rad:std::hypot(double(halfWidth),double(halfHeight))/project.scale) + step*.71*rad;
     double bound=std::cos(std::min(angle,175*rad));
     double dx[cols];
     for(int col=0;col<cols;++col)dx[col]=std::cos(((col+.5)*step-180-place.lon)*rad);
@@ -227,7 +245,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
         double a=project.sl*std::sin(latCenter),b=project.cl*std::cos(latCenter);
         for(int col=0;col<cols;++col){
             if(a+b*dx[col]<bound)continue;
-            if(!air && context.data)detail.add(context.tile(row*cols+col),row,col);
+            if(miles<=1500 && (!air || wall) && context.data)detail.add(context.tile(row*cols+col),row,col);
             auto r=atlas.tile(row*cols+col);
             if(r.left()<4)continue;
             unsigned fine=r.word(),coarse=r.word();

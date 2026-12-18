@@ -1,20 +1,26 @@
 #include "full-map.hpp"
-#include "instruments.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include "map-symbols.hpp"
 #include <set>
 #include <atomic>
+#include <cstring>
 
 namespace hud {
 namespace {
 constexpr double earthRadius=3958.76;
+constexpr double worldEdge=earthRadius*180*deg; // antipode on the equidistant atlas
+constexpr double spaceStart=3600;
+float smooth(double t){
+    t=std::clamp(t,0.,1.);
+    return float(t*t*(3-2*t));
+}
 constexpr double nearRadius=12;
 constexpr Tick dwell=4000;
-constexpr size_t stopLimit=mapHighlightLimit;
 constexpr Tick minimumStop=10000;
 constexpr Tick flightHistory=FlightGrid::interval/1000;
-constexpr double flightPass=double(stopLimit*dwell)/1000;
+// Keep the flight lead-in independent of the user's highlight count.
+constexpr double flightPass=32.;
 wstring upper(wstring value){
     CharUpperBuffW(value.data(),DWORD(value.size()));
     return value;
@@ -90,6 +96,13 @@ void FullMapView::Target::record(Tick now,Tick utc,bool active){
 }
 
 bool FullMapView::Target::interpolate(Tick now){
+    if(orbital()){
+        if(!ahead || orbitEnd<=moveStart)return false;
+        double f=std::min(1.,double(now-std::min(now,moveStart))/(orbitEnd-moveStart));
+        plotted.east=lead.east+(ahead->east-lead.east)*f;
+        plotted.north=lead.north+(ahead->north-lead.north)*f;
+        return now<orbitEnd;
+    }
     if(trail.empty())return false;
     plotted=trail.back();segment=trail.size()-1;
     const double left=remaining(now);
@@ -107,29 +120,76 @@ bool FullMapView::Target::interpolate(Tick now){
     return true;
 }
 
+// Cable geometry changes daily, but zoom frames draw many times a second.
+// Cache the projection in miles and apply only the camera scale per frame.
+void FullMapView::prepareRoutes(){
+    if(!routes.empty())return;
+    for(const auto& path:cables){
+        float x=0,y=0;bool have=false;
+        for(auto p:path){
+            double lat=p.y/10.,lon=p.x/10.;
+            double d=distanceMiles(config.place.lat,config.place.lon,lat,lon);
+            double angle=bearingTo(config.place,lat,lon)*deg;
+            float xx=float(d*std::sin(angle)),yy=float(-d*std::cos(angle));
+            if(have && (xx-x)*(xx-x)+(yy-y)*(yy-y)<850*850)
+                routes.push_back({x,y,xx,yy});
+            x=xx;y=yy;have=true;
+        }
+    }
+}
+
 void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now){
     if(config.place.lat!=c.place.lat || config.place.lon!=c.place.lon){
         radius=0;
         targets.clear();featured=previousType=Count;fade=1;
+        stations.clear();skyChart={};passesAt=chartAt=0;routes.clear();globe={};globeActive=false;
     }
+    // Start a fresh tour so a live edit cannot leave an old queue or
+    // camera destination in place. Keep report histories for moving markers.
+    if(config.mapStopLimit()!=c.mapStopLimit())radius=0;
     utc=stamp;config=c;
     bool wasSolo=singleCategory();
     auto old=std::move(targets);
-    targets.clear();
+    auto oldStations=std::move(orbitals);
+    targets.clear();orbitals.clear();jupiter.clear();planets.clear();jovian.reset();
     size_t previous=focus;
     focus=SIZE_MAX;
-    cables.clear();pollution.reset();radar.clear();radarRange=0;
+    bool hasCables=false;pollution.reset();radar.clear();radarRange=0;
     clouds.reset();boundaries.reset();pollutionAt=0;
     if(c.on(Radar) && model.layers.cloudsAt+7200>utc)clouds=model.layers.clouds;
     if(c.on(Wildfires) && model.layers.firesAt+3600>utc)boundaries=model.layers.fires;
-    if(!config.place.valid())return;
-    auto add=[&](Metric id,Contact point,double heading=-1.){
+    if(!config.place.valid()){cables.clear();routes.clear();return;}
+    auto add=[&](Metric id,Contact point,double heading=-1.,std::optional<Satellite::Offset> ahead={}){
         if(!std::isfinite(point.miles) || !std::isfinite(point.bearing) ||
            point.miles<0 || point.miles>12438 || point.name.empty())return;
         double angle=point.bearing*deg;
         auto x=point.miles*std::sin(angle),y=point.miles*std::cos(angle);
-        targets.push_back({id,std::move(point),x,y,heading});
-        targets.back().plotted={x,y,targets.back().item.utc,heading};
+        auto& destination=id==Orbitals?orbitals:targets;
+        destination.push_back({id,std::move(point),x,y,heading});
+        auto& t=destination.back();
+        t.plotted={x,y,t.item.utc,heading};
+        // Never bridge the antipodal seam, or extrapolate a stale fix.
+        if(ahead && t.item.utc<=utc && utc-t.item.utc<Satellite::horizon &&
+           std::hypot(ahead->east-x,ahead->north-y)<1000){
+            double age=double(utc-t.item.utc)/Satellite::horizon;
+            t.ahead=ahead;t.moveStart=now;
+            t.orbitEnd=now+1000*(Satellite::horizon-(utc-t.item.utc));
+            t.plotted.east+=(ahead->east-x)*age;
+            t.plotted.north+=(ahead->north-y)*age;
+            t.lead=t.plotted;
+        }
+    };
+    auto continueOrbit=[now](Target& a,Target& b){
+        if(!b.ahead || (!a.ahead && a.item.utc!=b.item.utc))return;
+        b.interpolate(now);
+        if(a.item.utc==b.item.utc){
+            // A new UI snapshot must not reset the orbital clock.
+            a.ahead=b.ahead;a.lead=b.lead;a.moveStart=b.moveStart;a.orbitEnd=b.orbitEnd;
+        }else if(a.item.utc>b.item.utc && a.item.utc-b.item.utc<=Satellite::horizon &&
+                 std::hypot(b.plotted.east-a.east,b.plotted.north-a.north)<100){
+            a.lead=b.plotted;
+        }
+        a.interpolate(now);
     };
     const auto& planes=model.air.feed;
     if(c.on(Aircraft) && model.air.matches(c.place) && planes.ok){
@@ -162,26 +222,65 @@ void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now
         }
     }
     const auto& sky=model.satellites.sky;
+    if((!c.on(CrewStations) && !c.on(Orbitals)) || !sky.crew || !sky.computed || utc<sky.computed || utc-sky.computed>3600){
+        stations.clear();passesAt=0;
+    }else{
+        bool paths=c.on(Orbitals);
+        if(!passesAt || utc<passesAt || utc-passesAt>=5 || (paths && !hasPaths)){
+            stations=stationPasses(sky,c.place,utc,paths);
+            passesAt=utc;hasPaths=paths;
+        }
+        for(auto& pass:stations){
+            if(c.on(CrewStations))add(CrewStations,pass.contact,-1,pass.ahead);
+            if(c.on(Orbitals))add(Orbitals,pass.contact,-1,pass.ahead);
+        }
+    }
+    for(auto& a:orbitals)for(auto& b:oldStations)
+        if(b.item.trackId==a.item.trackId)continueOrbit(a,b);
     if(c.on(Satellites) && sky.center.lat==c.place.lat && sky.center.lon==c.place.lon &&
        sky.hideStarlink==c.hideStarlink && sky.hideNorad==c.hideNorad && sky.computed){
         for(const auto& sat:sky.mapObjects.empty()?sky.objects:sky.mapObjects){
             if(sat.elevation<=0)continue;
+            if(c.on(CrewStations) && std::any_of(stations.begin(),stations.end(),[&](auto& v){return v.contact.trackId==sat.id;}))continue;
             Contact p;p.name=sat.name;p.miles=sat.groundMiles();p.bearing=sat.bearing;p.utc=sky.computed;
             if(auto purpose=sat.purpose())p.subtitle=purpose;
             p.fields.push_back({L"ELEVATION",format(L"%.1f",sat.elevation),L"°"});
             p.fields.push_back({L"RANGE",distance(sat.miles),L"MI"});
             p.fields.push_back({L"NORAD",std::to_wstring(sat.id),L""});
-            add(Satellites,std::move(p));
+            p.trackId=sat.id;add(Satellites,std::move(p),-1,sat.ahead);
         }
     }
     for(const auto& [id,data]:model.instruments){
         if(!extra(id) || !c.on(id) || data.offline)continue;
+        if(id==Planets && data.kind==Instrument::Planetary && data.points.size()==8){
+            for(auto body:data.points){
+                body.utc=data.stamp;
+                planets.push_back({Planets,std::move(body),0,0,-1});
+            }
+            continue;
+        }
+        if(id==Juno && data.jovian && data.jovian->radius>0){
+            jovian=data.jovian;
+            Contact p;p.name=c.tr(L"Jupiter");p.utc=data.stamp;p.fields=data.fields;
+            if(jovian->nextObservation)p.subtitle=data.caption+L"  "+c.timeLabel(jovian->nextObservation,true);
+            jupiter.push_back({Juno,std::move(p),0,0,-1});
+            continue;
+        }
         if(id==PollutionMap){pollution=data.airField;pollutionAt=data.stamp;continue;}
         if(id==Radar && !data.frames.empty() && data.frames.back().size()==256*256){
             radar=data.frames.back();radarRange=data.range*2;continue;
         }
-        if(id==Cables)cables=data.paths;
+        if(id==Cables){
+            hasCables=true;
+            if(!std::equal(cables.begin(),cables.end(),data.paths.begin(),data.paths.end(),
+                [](const auto& a,const auto& b){
+                    return a.size()==b.size() && (a.empty() || !std::memcmp(a.data(),b.data(),a.size()*sizeof(POINT)));
+                })){
+                cables=data.paths;routes.clear();
+            }
+        }
         if(id==CrewStations && data.station){
+            if(!stations.empty())continue;
             Contact p;p.name=data.headline;p.fields=data.fields;p.utc=data.stamp;
             auto& here=data.station->center;
             atLocation(p,c.place,here.lat,here.lon);
@@ -204,6 +303,7 @@ void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now
             add(id,std::move(p),course);
         }
     }
+    if(!hasCables){cables.clear();routes.clear();}
     if(c.launches){
         std::set<wstring> sites;
         for(auto& launch:model.mapLaunches){
@@ -215,19 +315,20 @@ void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now
         }
     }
     // Preserve the selected object across new reports, even if its rank changed.
-    if(old.empty() && !targets.empty())radius=0;
+    if(old.empty() && !targets.empty() && !isScene(featured))radius=0;
     std::stable_sort(targets.begin(),targets.end(),[](const auto& a,const auto& b){return a.item.miles<b.item.miles;});
     for(size_t i=0;i<targets.size();++i){
         auto& a=targets[i];
-        auto before=AirPriority::Routine;
         for(size_t j=0;j<old.size();++j){
             auto& b=old[j];
             if(a.type!=b.type || a.item.trackId!=b.item.trackId)continue;
             if(!a.item.trackId && a.item.name!=b.item.name)continue;
             if(!a.item.trackId && (a.item.name==L"—" || a.type==Fires || a.type==Lightning || a.type==Quakes) &&
                std::hypot(a.east-b.east,a.north-b.north)>.1)continue;
-            a.queued=b.queued;before=b.item.airPriority;
-            if(a.item.trackId){
+            a.queued=b.queued;
+            if(a.orbital()){
+                continueOrbit(a,b);
+            }else if(a.item.trackId){
                 a.trail=std::move(b.trail);
                 a.moveStart=b.moveStart;a.buffered=b.buffered;
                 a.plotted=b.plotted;a.lead=b.lead;a.segment=b.segment;
@@ -242,20 +343,7 @@ void FullMapView::collect(const Model& model,const Config& c,Tick stamp,Tick now
             }
             b.type=Count;break;
         }
-        if(a.item.trackId)a.record(now,utc,a.type==featured);
-        // A priority aircraft arriving during a refresh can take the next
-        // slot. Never restart the stop or interrupt the selected report.
-        if(featured==Aircraft && !moving && a.type==Aircraft && i!=focus &&
-           a.item.airPriority>before && radius>0 && inFrame(a))a.queued=1;
-    }
-    if(featured==Aircraft && !moving){
-        vector<Target*> queue;
-        for(auto& t:targets)if(t.type==Aircraft && t.queued)queue.push_back(&t);
-        std::stable_sort(queue.begin(),queue.end(),[](auto a,auto b){
-            if(a->item.airPriority!=b->item.airPriority)return a->item.airPriority>b->item.airPriority;
-            return a->item.airPriority==AirPriority::Routine && a->queued<b->queued;
-        });
-        for(unsigned i=0;i<queue.size();++i)queue[i]->queued=position+i<stopLimit?i+1:0;
+        if(a.item.trackId && !a.orbital())a.record(now,utc,a.type==featured);
     }
     if(wasSolo && !targets.empty() && !singleCategory())home=std::min(home,nearRadius);
 }
@@ -307,7 +395,17 @@ bool FullMapView::inFrame(const Target& t)const{
            std::abs(t.plotted.north)*scale<=mapHeight*.5-5*unit;
 }
 
+const FullMapView::Target* FullMapView::current()const{
+    if(isScene(featured)){
+        auto& list=subjects();
+        return position && position<=list.size()?&list[position-1]:nullptr;
+    }
+    return focus<targets.size()?&targets[focus]:nullptr;
+}
+
 bool FullMapView::singleCategory()const{
+    if(scenesAvailable())return targets.empty() && !pollution &&
+        int(!orbitals.empty())+int(!jupiter.empty())+int(!planets.empty())==1;
     if(pollution)return targets.empty();
     return !targets.empty() && std::all_of(targets.begin(),targets.end(),
         [&](const auto& t){return t.type==targets.front().type;});
@@ -319,9 +417,18 @@ bool FullMapView::singleCategory()const{
 // far away from the main cluster.
 Metric FullMapView::nextType(double& goal,const ReadingSet& done,double atRadius)const{
     constexpr double airRadius=AirField::spacing*(AirField::rows/2);
-    if(targets.empty() && pollution){goal=airRadius;return PollutionMap;}
+    auto nextScene=[&]{
+        if(!done[Orbitals] && !orbitals.empty())return Orbitals;
+        if(!done[Juno] && !jupiter.empty())return Juno;
+        if(!done[Planets] && !planets.empty())return Planets;
+        return Count;
+    };
+    // A report arriving during a space view belongs to the next local tour.
+    if(done[Orbitals] || done[Juno] || done[Planets]){goal=atRadius;return nextScene();}
+    const size_t stopLimit=config.mapStopLimit();
+    if(targets.empty() && pollution && !done[PollutionMap]){goal=airRadius;return PollutionMap;}
     // A lone category gets one view wide enough for every available fix.
-    if(singleCategory()){
+    if(!targets.empty() && singleCategory()){
         goal=2;
         for(auto& t:targets)goal=std::max(goal,extent(t)*1.06);
         return targets.front().type;
@@ -340,18 +447,6 @@ Metric FullMapView::nextType(double& goal,const ReadingSet& done,double atRadius
         }
         if(t.item.miles<=neighborhood)++group.nearby;
     }
-    // The chosen aircraft must fit even if a priority report lies outside
-    // the routine cluster. The array is already sorted by distance.
-    auto& flights=groups[Aircraft];
-    if(flights.count){
-        size_t n=0;
-        for(auto rank:{AirPriority::Fire,AirPriority::FireService,AirPriority::Government}){
-            for(const auto& t:targets)if(t.item.airPriority==rank && n<stopLimit){
-                flights.core=std::max(flights.core,extent(t)*1.06);
-                ++n;
-            }
-        }
-    }
     for(auto& group:groups)if(group.count){
         double core=std::max(2.,group.core);
         group.span=std::clamp(group.span,core*1.28,core*1.75);
@@ -365,10 +460,10 @@ Metric FullMapView::nextType(double& goal,const ReadingSet& done,double atRadius
         for(const auto& t:targets)
             if(best==Count || groups[t.type].nearby>groups[best].nearby)best=t.type;
         if(best!=Count && groups[best].nearby){
-            // A lone distant outlier must not turn the local stop into
-            // a global overview before the rest of the nearby groups.
-            goal=std::min(groups[best].span,nearRadius*1.75);
-            if(best==Aircraft || groups[Aircraft].count>=FlightGrid::limit)
+            // Frame the nearest contacts even when the last of them falls just
+            // outside the initial neighborhood. Limit extra context here.
+            goal=std::max(groups[best].core,std::min(groups[best].span,nearRadius*1.75));
+            if(best==Aircraft || groups[Aircraft].count>=stopLimit)
                 goal=std::max(goal,groups[Aircraft].span);
             return best;
         }
@@ -388,10 +483,16 @@ Metric FullMapView::nextType(double& goal,const ReadingSet& done,double atRadius
         goal=airRadius;
         return PollutionMap;
     }
+    if(best==Count){
+        // Finish every geographical category before leaving the map.
+        // Space scenes do not have a terrestrial distance or camera scale.
+        goal=atRadius;
+        return nextScene();
+    }
     return best;
 }
 
-// Simulate the same selection rules without consuming visits or random numbers.
+// Simulate the same selection rules without consuming visits.
 // A zoom already in progress has a committed destination. Wrap the preview to
 // the next tour only as far as there are distinct available categories.
 void FullMapView::previewQueue(){
@@ -400,8 +501,7 @@ void FullMapView::previewQueue(){
     ReadingSet done=completed,listed;
     done.set(featured);listed.set(featured);
     double at=radius;
-    bool wrapped=moving && returning;
-    if(wrapped){done.reset();at=home;}
+    bool wrapped=false;
     size_t n=0;
     if(moving && incoming!=Count && incoming!=featured){
         upcoming[n++]=incoming;at=to;
@@ -420,20 +520,34 @@ void FullMapView::previewQueue(){
     }
 }
 
-// Keep each place in the shuffled order on the contact itself. A refresh
-// can reorder the distance-sorted array without reshuffling the current stop.
+// Rank the positions the user actually sees, including interpolated tracks.
+// Equal distances keep the feed's existing order.
+static bool nearer(const FullMapView::Target& a,const FullMapView::Target& b){
+    auto squared=[](const auto& p){return p.east*p.east+p.north*p.north;};
+    return squared(a.plotted)<squared(b.plotted);
+}
+
+// Keep the set fixed for this stop but pick the nearest remaining marker
+// at each handoff. A new report cannot interrupt a visit or extend the stop.
 bool FullMapView::selectContact(Tick now){
+    if(isScene(featured)){
+        size_t count=std::min(subjects().size(),config.mapStopLimit());
+        if(position>=count)return false;
+        ++position;focus=SIZE_MAX;
+        focusAt=now+std::max<Tick>(dwell,minimumStop/count);
+        return true;
+    }
     size_t next=SIZE_MAX;
     unsigned total=position;
     for(size_t i=0;i<targets.size();++i){
         auto& t=targets[i];
         if(!t.queued)continue;
-        if(t.type!=featured || !inFrame(t)){t.queued=0;continue;}
+        if(t.type!=featured || !inFrame(t)){t.queued=false;continue;}
         ++total;
-        if(next==SIZE_MAX || t.queued<targets[next].queued)next=i;
+        if(next==SIZE_MAX || nearer(t,targets[next]))next=i;
     }
     if(next==SIZE_MAX)return false;
-    targets[next].queued=0;
+    targets[next].queued=false;
     const auto& note=targets[next].item.aprs;
     // Count only settled viewing time. Split the minimum evenly over sparse
     // stops, preserving the usual cadence on solo tours and longer APRS notes.
@@ -444,14 +558,18 @@ bool FullMapView::selectContact(Tick now){
 }
 
 bool FullMapView::beginLayer(Metric id,Tick now){
+    if(isScene(id)){
+        if(id!=featured){priorQueue=upcoming;previousType=featured;featured=id;fadeStart=now;}
+        position=0;
+        return selectContact(now);
+    }
     if(id==Count || (id==PollutionMap && !pollution))return false;
-    vector<size_t> candidates;
-    for(size_t i=0;i<targets.size();++i){
-        auto& t=targets[i];
-        t.queued=0;
+    vector<Target*> candidates;
+    for(auto& t:targets){
+        t.queued=false;
         if(t.type!=id)continue;
         const bool replay=id==Aircraft && !t.remaining(now) && t.item.utc+15<utc;
-        if(t.item.trackId && (id!=featured || !position || replay)){
+        if(t.item.trackId && !t.orbital() && (id!=featured || !position || replay)){
             t.start(now,utc);
             // Keep a fresh lead-in inside the view when its actual report
             // is on screen, including the first frame of a solo category.
@@ -459,22 +577,15 @@ bool FullMapView::beginLayer(Metric id,Tick now){
             if(!inFrame(t)){t.buffered=0;t.interpolate(now);}
             if(t.remaining(now)>0 && inFrame(t))tracking=true;
         }
-        if(inFrame(t))candidates.push_back(i);
+        if(inFrame(t))candidates.push_back(&t);
     }
     if(candidates.empty() && id!=PollutionMap)return false;
-    // collect() sorted reports by distance. Shuffle the highlighted set
-    // after selecting it, leaving outer contacts on the map for context.
-    auto priority=[&](size_t i){return targets[i].item.airPriority;};
-    if(id==Aircraft)std::stable_sort(candidates.begin(),candidates.end(),
-        [&](size_t a,size_t b){return priority(a)>priority(b);});
-    if(candidates.size()>stopLimit)candidates.resize(stopLimit);
-    auto regular=std::find_if(candidates.begin(),candidates.end(),
-        [&](size_t i){return priority(i)==AirPriority::Routine;});
-    std::shuffle(regular,candidates.end(),rng);
-    // Do not show the last object again immediately on the next lap.
-    if(regular==candidates.begin() && candidates.size()>1 && candidates.front()==focus)
-        std::swap(candidates.front(),candidates.back());
-    for(size_t n=0;n<candidates.size();++n)targets[candidates[n]].queued=unsigned(n+1);
+    const size_t stopLimit=config.mapStopLimit();
+    if(candidates.size()>stopLimit){
+        std::stable_sort(candidates.begin(),candidates.end(),[](auto a,auto b){return nearer(*a,*b);});
+        candidates.resize(stopLimit);
+    }
+    for(auto* candidate:candidates)candidate->queued=true;
     if(id!=featured){
         priorQueue=upcoming;previousType=featured;featured=id;fadeStart=now;
     }
@@ -483,16 +594,16 @@ bool FullMapView::beginLayer(Metric id,Tick now){
     return selectContact(now);
 }
 
-void FullMapView::zoomTo(double goal,Tick now,bool inward){
+void FullMapView::zoomTo(double goal,Tick now){
     from=radius;to=goal;phaseStart=now;
     moving=std::abs(std::log(to/from))>.001;
-    returning=moving && inward;
     // Travel at a similar perceived speed for a harbor and a continent.
-    duration=Tick(std::min(8900.,1450+1850*std::abs(std::log(to/from))));
+    duration=Tick(std::min(14500.,1750+2650*std::abs(std::log(to/from))));
     if(!moving)radius=to;
 }
 
 void FullMapView::advance(Tick now){
+    restarted=false;
     if(!radius || now<phaseStart){
         completed.reset();featured=previousType=incoming=Count;
         focus=SIZE_MAX;focusAt=0;position=0;fade=1;
@@ -507,13 +618,24 @@ void FullMapView::advance(Tick now){
         size_t planes=0;double flightSpan=0;
         for(auto& t:targets)if(t.type==Aircraft){
             flightSpan=std::max(flightSpan,extent(t)*1.06);
-            if(++planes==FlightGrid::limit){home=std::max(home,flightSpan);break;}
+            if(++planes==config.mapStopLimit()){home=std::max(home,flightSpan);break;}
         }
-        phaseStart=now;radius=from=to=home;moving=returning=false;
+        phaseStart=now;radius=from=to=home;moving=false;
     }
-    tracking=false;
+    tracking=false;orbitInterval=0;
+    if(featured==Orbitals)for(auto& t:orbitals)if(t.interpolate(now))orbitInterval=66667;
     for(auto& t:targets){
-        if(t.type==featured && t.interpolate(now) && inFrame(t))tracking=true;
+        if(t.orbital()){
+            if(isScene(featured) || !t.interpolate(now) || !inFrame(t) || opacity(t.type)<.01f)continue;
+            // About a quarter pixel per frame. Keep very slow tracks on
+            // the normal snapshot cadence rather than rendering idle frames.
+            double speed=std::hypot(t.ahead->east-t.lead.east,t.ahead->north-t.lead.north)
+                         *500.*mapHeight/(radius*(t.orbitEnd-t.moveStart));
+            if(speed>.25){
+                int delay=int(std::clamp(250000./speed,33333.,250000.));
+                if(!orbitInterval || delay<orbitInterval)orbitInterval=delay;
+            }
+        }else if(t.type==featured && t.interpolate(now) && inFrame(t))tracking=true;
     }
     bool landed=false;
     if(moving){
@@ -522,19 +644,19 @@ void FullMapView::advance(Tick now){
         double ease=u*u*(.55*(3-2*u)+.45*u*(10+u*(6*u-15)));
         radius=from*std::pow(to/from,ease);
         if(u>=1){
-            if(returning)completed.reset();
-            radius=to;moving=returning=false;phaseStart=now;landed=true;
+            radius=to;moving=false;phaseStart=now;landed=true;
         }
     }
-    if(targets.empty() && !pollution){
+    if(targets.empty() && !pollution && !scenesAvailable()){
         focus=SIZE_MAX;position=0;
         featured=previousType=incoming=Count;completed.reset();fade=1;
         if(radar.empty() && cables.empty() && !clouds){
-            radius=home;moving=returning=false;
+            radius=home;moving=false;
         }
-        if(!moving && radius>home)zoomTo(home,now,true);
+        if(!moving && radius>home)radius=home;
     }else{
-        if(featured!=Count && (!config.readingOn(featured) || (featured==PollutionMap && !pollution))){
+        if(featured!=Count && (!config.readingOn(featured) || (featured==PollutionMap && !pollution) ||
+                 (isScene(featured) && !current()))){
             featured=previousType=Count;focus=SIZE_MAX;fade=1;
         }
         // Keep the outgoing report in the sidebar during travel. Only start
@@ -544,29 +666,30 @@ void FullMapView::advance(Tick now){
             choose=!beginLayer(incoming,now);
             incoming=Count;
         }else if(!moving && (featured==Count || now>=focusAt ||
-                (featured!=PollutionMap && (focus>=targets.size() || !inFrame(targets[focus]))))){
+                (featured!=PollutionMap && !isScene(featured) && (focus>=targets.size() || !inFrame(targets[focus]))))){
             choose=featured==Count || !selectContact(now);
             if(choose && featured!=Count)completed.set(featured);
         }
         if(choose){
             double goal=radius;
             Metric next=nextType(goal);
-            if(singleCategory()){
+            if(next==Count && completed.any()){
+                // Start a fresh local view directly. Never sweep backwards
+                // through the scales that were just visited.
+                completed.reset();
+                restarted=!singleCategory();
+                radius=from=to=home;phaseStart=now;
+                next=nextType(goal);
+                if(!isScene(next) && next!=Count)radius=from=to=home=goal;
+            }else if(singleCategory()){
                 completed.reset();
                 home=std::max(radius,goal);
-            }else if(next==Count){
-                // All categories have had a turn. This is the only inward leg.
-                zoomTo(home,now,true);
-                if(!moving){
-                    completed.reset();
-                    next=nextType(goal);
-                }
             }
             if(next!=Count){
-                zoomTo(std::max(radius,goal),now,false);
+                if(!isScene(next))zoomTo(std::max(radius,goal),now);
                 if(moving){
                     incoming=next;
-                    if(focus>=targets.size() && featured!=PollutionMap){
+                    if(focus>=targets.size() && featured!=PollutionMap && !isScene(featured)){
                         // A remote-only feed has no outgoing local selection.
                         for(size_t i=0;i<targets.size();++i)if(targets[i].type==next){
                             focus=i;featured=next;position=0;break;
@@ -579,18 +702,98 @@ void FullMapView::advance(Tick now){
         }
     }
     previewQueue();
-    visible=std::count_if(targets.begin(),targets.end(),[&](const auto& t){return inFrame(t);});
+    visible=std::count_if(targets.begin(),targets.end(),[&](const auto& t){return inFrame(t) && opacity(t.type)>.01f;});
+    if(restarted && previousType!=Count)fadeStart=now;
     if(!config.animate || previousType==Count || featured==Count || now<fadeStart)fade=1;
     else{
-        float t=std::min(1.f,float(now-fadeStart)/360.f);
+        float t=std::min(1.f,float(now-fadeStart)/(isScene(featured)||isScene(previousType)?650.f:360.f));
         fade=t*t*(3-2*t);
     }
 }
 
+int FullMapView::frameInterval()const{
+    if(moving || fade<1)return mapWidth*mapHeight<=1600000?16667:22222;
+    if(tracking && featured==Aircraft)return 33333;
+    if(tracking)return orbitInterval?std::min(orbitInterval,66667):66667;
+    return orbitInterval?orbitInterval:33333;
+}
+
+float FullMapView::worldFade()const{
+    return smooth((radius-spaceStart)/1800.);
+}
+
+// Convert a home-relative azimuth and surface distance into a unit
+// vector in the east / north / up frame at home, then into camera space.
+using Globe=FullMapView::Globe;
+Globe::Vector Globe::direction(double east,double north){
+    double d=std::hypot(east,north),angle=d/earthRadius;
+    double k=d>0?std::sin(angle)/d:0;
+    return {east*k,north*k,std::cos(angle)};
+}
+Globe::Vector Globe::project(double e,double n) const{
+    auto p=direction(e,n);
+    auto dot=[&](Vector v){return p.x*v.x+p.y*v.y+p.z*v.z;};
+    return {dot(east),dot(north),dot(front)};
+}
+void Globe::orient(const Place& home,const vector<StationPass>& passes){
+    auto unit=[](Vector v){
+        double n=std::hypot(v.x,v.y,v.z);
+        return n<1e-9?Vector{0,0,1}:Vector{v.x/n,v.y/n,v.z/n};
+    };
+    // Keep home centered whenever both craft fit well inside the limb.
+    // Otherwise face the midpoint of their ground positions for this stop.
+    Vector sum{};bool fits=true;
+    for(auto& pass:passes){
+        double a=pass.contact.bearing*deg,d=pass.contact.miles;
+        auto p=direction(d*std::sin(a),d*std::cos(a));
+        sum.x+=p.x;sum.y+=p.y;sum.z+=p.z;fits&=p.z>.32;
+    }
+    front=fits?Vector{0,0,1}:unit(sum);
+    double phi=home.lat*deg,s=std::sin(phi),c=std::cos(phi);
+    double dl=std::atan2(front.x,c*front.z-s*front.y);
+    center={L"Earth",std::asin(std::clamp(c*front.y+s*front.z,-1.,1.))/deg,
+            std::remainder(home.lon+dl/deg,360.)};
+    east={std::cos(dl),s*std::sin(dl),-c*std::sin(dl)};
+    north={front.y*east.z-front.z*east.y,front.z*east.x-front.x*east.z,
+           front.x*east.y-front.y*east.x};
+}
+void FullMapView::prepareGlobe(){
+    bool wanted=featured==Orbitals && !orbitals.empty() && !stations.empty();
+    if(!wanted){
+        if(globeActive){globe={};chartAt=0;}
+        globeActive=false;return;
+    }
+    const int diameter=2*std::max(4,int(std::min(mapWidth,mapHeight)*.45));
+    bool reset=!globeActive || globe.atlas.width!=diameter;
+    if(!reset && current()){
+        const auto& fix=current()->plotted;
+        reset=globe.project(fix.east,fix.north).z<0;
+    }
+    if(reset){
+        globe.orient(config.place,stations);
+        globeActive=globe.atlas.prepare(globe.center,6218,320,false,0,{},diameter,diameter,true);
+        chartAt=0;
+    }
+}
+
+void FullMapView::prepareSpace(){
+    if(!config.on(StarChart)){
+        skyChart={};chartAt=0;
+        return;
+    }
+    if(!globeActive && (!worldFade() || mapHeight*worldEdge/radius>std::hypot(mapWidth,mapHeight)+48*unit))return;
+    if(!chartAt || utc<chartAt || utc-chartAt>=60){
+        skyChart=worldSky(globeActive?globe.center:config.place,utc);
+        chartAt=utc;
+    }
+}
+
 float FullMapView::opacity(Metric type)const{
-    if(featured==Count)return 1;
-    float weight=type==featured?fade:type==previousType?1-fade:0;
-    if(type==Fires || type==Wildfires)return .82f+.18f*weight;
+    float weight=featured==Count?1:type==featured?fade:type==previousType?1-fade:0;
+    if(type==Satellites)return (.36f+.64f*weight)*(1-worldFade());
+    if(type==CrewStations)weight=std::max(weight,worldFade());
+    if(type==Fires)return .55f+.45f*weight;
+    if(type==Wildfires)return .82f+.18f*weight;
     return .36f+.64f*weight;
 }
 
@@ -676,17 +879,19 @@ struct Plot {
     }
     void background(){
         // Chart grid is screen-aligned. The calibrated rings move with the terrain.
+        const float grid=1-.45f*view.worldFade();
         int nx=std::max(2,int(cx/(63*u))),ny=std::max(2,int(cy/(63*u)));
         g.SetSmoothingMode(SmoothingModeNone);
-        for(int i=-nx;i<=nx;++i)line(cx+i*cx/nx,0,cx+i*cx/nx,height,dim(ice,i?40:92));
-        for(int i=-ny;i<=ny;++i)line(0,cy+i*cy/ny,width,cy+i*cy/ny,dim(ice,i?40:92));
+        for(int i=-nx;i<=nx;++i)line(cx+i*cx/nx,0,cx+i*cx/nx,height,dim(ice,BYTE(grid*(i?40:92))));
+        for(int i=-ny;i<=ny;++i)line(0,cy+i*cy/ny,width,cy+i*cy/ny,dim(ice,BYTE(grid*(i?40:92))));
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         double step=std::pow(2.,std::floor(std::log2(view.radius/2.1)));
         for(int i=1;i<=10;i++){
+            if(view.moving && i%2)continue;
             float r=float(step*i*scale);
             if(r>std::hypot(cx,cy))break;
-            circle(cx,cy,r,dim(ice,i%2?43:79));
-            if(i==2)for(int a=0;a<360;a+=5){
+            circle(cx,cy,r,dim(ice,BYTE(grid*(i%2?43:79))));
+            if(i==2)for(int a=0;a<360;a+=view.moving?30:5){
                 float dx=float(std::sin(a*deg)),dy=float(std::cos(a*deg));
                 float len=(a%30?2:5)*u;
                 line(cx+r*dx,cy+r*dy,cx+(r+len)*dx,cy+(r+len)*dy,dim(ice,140));
@@ -704,19 +909,24 @@ struct Plot {
                 g.DrawArc(&ring,cx-r,cy-r,2*r,2*r,k*60+2.f,9.f);
             }
         }
-        for(auto& path:view.cables){
-            PointF last;bool have=false;
-            for(auto& p:path){
-                double lat=p.y/10.,lon=p.x/10.;
-                double d=distanceMiles(c.place.lat,c.place.lon,lat,lon);
-                double angle=bearingTo(c.place,lat,lon)*deg;
-                PointF pt(cx+float(scale*d*std::sin(angle)),cy-float(scale*d*std::cos(angle)));
-                if(have && std::hypot(pt.X-last.X,pt.Y-last.Y)<scale*850 &&
-                   (std::min(pt.X,last.X)<width && std::max(pt.X,last.X)>0 &&
-                    std::min(pt.Y,last.Y)<height && std::max(pt.Y,last.Y)>0))
-                    line(pt.X,pt.Y,last.X,last.Y,layer(Cables,signal,73));
-                last=pt;have=true;
+        if(!view.moving && !view.routes.empty()){
+            Pen cable(layer(Cables,signal,73),1);
+            // Draw the visible cable segments in batches of connected
+            // polylines. Never bridge a clipped or discontinuous segment.
+            vector<PointF> run;
+            auto flush=[&](){
+                if(run.size()>1)g.DrawLines(&cable,run.data(),int(run.size()));
+                run.clear();
+            };
+            for(auto& q:view.routes){
+                float x=cx+q.x*scale,y=cy+q.y*scale,xx=cx+q.xx*scale,yy=cy+q.yy*scale;
+                if(std::min(x,xx)>=width || std::max(x,xx)<=0 ||
+                   std::min(y,yy)>=height || std::max(y,yy)<=0)continue;
+                if(!run.empty() && (run.back().X!=x || run.back().Y!=y))flush();
+                if(run.empty())run.emplace_back(x,y);
+                run.emplace_back(xx,yy);
             }
+            flush();
         }
         // Perimeters are only drawn for matching, still active WFIGS reports.
         // Separate rings preserve islands. No size or radius is guessed.
@@ -766,7 +976,12 @@ struct Plot {
             if(id==CruiseShips)g.DrawEllipse(&pen,-8,-8,16,16);
             break;
         }
-        case Satellites:case CrewStations:
+        case CrewStations:
+            g.RotateTransform(-24.f);
+            g.DrawLine(&pen,-9,0,9,0);g.FillRectangle(&brush,-1,-4,2,8);
+            for(int a:{-9,-5,2,6})for(int b:{-5,1})g.FillRectangle(&brush,a,b,3,4);
+            break;
+        case Satellites:
             g.RotateTransform(-38.f);
             g.FillRectangle(&brush,-2,-3,4,6);g.DrawLine(&pen,-7,0,7,0);
             for(int a:{-8,4})g.FillRectangle(&brush,a,-2,4,4);
@@ -788,15 +1003,14 @@ struct Plot {
         }
         g.Restore(state);
     }
-    // Place tags on whichever side of the marker has free space. Reserve
-    // the selected callout before placing ordinary symbols and city names.
-    bool tag(float x,float y,wstring value,Color color,int tier){
+    // Place tags using only reservations from the current label layer.
+    bool tag(float x,float y,wstring value,Color color,int tier,float margin=0){
         if(value.empty())return false;
         float size=(tier==2?12.f:tier==1?9.4f:9.1f)*u;
         if(value.size()>26)value=value.substr(0,25)+L"…";
         bool wide=std::any_of(value.begin(),value.end(),[](auto ch){return ch>0x2fff;});
         float w=std::min(width*.44f,size*(value.size()*(wide?1.05f:.58f)+1.1f));
-        float h=size*1.68f,gap=(tier==2?22:tier==1?9:4)*u;
+        float h=size*1.68f,gap=margin+(tier==2?22:tier==1?9:4)*u;
         for(float offset:{0.f,-1.f,1.f,-2.f,2.f})for(int side:{1,-1}){
             if(tier<2 && std::abs(offset)>1)continue;
             RectF r(x+(side>0?gap:-gap-w),y+h*(offset-.5f),w,h);
@@ -805,7 +1019,7 @@ struct Plot {
             if(tier==2){
                 line(x+side*13*u,y,x+side*gap,r.Y+h*.5f,color,1.2f*u);
                 box(r.X,r.Y,w,h,color);
-                label(value,r.X+2*u,r.Y+h*.5f,w-4*u,size,Color(0,9,14),false,true);
+                label(value,r.X+2*u,r.Y+h*.5f,w-4*u,size,Color(color.GetA(),0,9,14),false,true);
             }else{
                 box(r.X,r.Y,w,h,Color(tier==1?color.GetA()*188/225:188,3,12,18));
                 label(value,r.X+u,r.Y+h*.5f,w-2*u,size,color,false,true);
@@ -857,7 +1071,7 @@ struct Plot {
     }
     // The chosen city stays attached to the fixed center, independently of
     // the atlas' zoom-dependent city list. Reserve the label before placing
-    // moving callsigns, with a second position for a highlight at the origin.
+    // moving callsigns, keeping the same position throughout a flyover.
     void locationLabel(const wstring& name){
         reserved.emplace_back(cx-7*u,cy-7*u,14*u,14*u);
         if(name.empty())return;
@@ -871,7 +1085,7 @@ struct Plot {
         RectF rect(cx-w*.5f,cy+12*u,w,h);
         auto clear=[&](){
             if(!room(rect))return false;
-            for(const auto& t:view.targets)if(t.type==Wildfires || t.type==Fires){
+            for(const auto& t:view.targets)if(t.type==Wildfires){
                 float x=cx+float(t.east)*scale,y=cy-float(t.north)*scale;
                 if(rect.IntersectsWith(RectF(x-4*u,y-4*u,8*u,8*u)))return false;
             }
@@ -892,9 +1106,14 @@ struct Plot {
     void contacts(){
         const auto& points=view.targets;
         auto selected=view.focus;
+        const float world=view.worldFade();
+        if(selected<points.size() && points[selected].type==Satellites && world>=1)selected=SIZE_MAX;
+        auto highlight=[&](Color ink){
+            return selected<points.size() && points[selected].type==Satellites?dim(ink,BYTE(ink.GetA()*(1-world))):ink;
+        };
         int cap=std::clamp(int(width*height/(u*u*4400)),20,240);
+        if(view.moving)cap=std::clamp(cap/2,15,54);
         if(view.widget)reserved.emplace_back(0,0,90*u,20*u);
-        int labels=0;
         reserved.emplace_back(width-160*u,0,160*u,28*u);
         reserved.emplace_back(0,height-32*u,160*u,32*u);
         reserved.emplace_back(width-212*u,height-27*u,212*u,27*u);
@@ -904,82 +1123,128 @@ struct Plot {
             const auto& p=points[selected].plotted;
             onMap=std::abs(p.east)*scale<cx-18*u && std::abs(p.north)*scale<cy-18*u;
         }
-        if(onMap){
-            auto& t=points[selected];
-            float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
-            reserved.emplace_back(x-17*u,y-17*u,34*u,34*u);
+        // Hot pixels are context. Paint them before all labels, never as
+        // collision obstacles, and merge clusters when they share a pixel.
+        std::set<std::pair<int,int>> hotCells;
+        float cell=std::max(1.f,(view.moving?5.f:3.f)*u);
+        for(size_t i=0;i<points.size();++i){
+            auto& t=points[i];
+            if(t.type!=Fires || i==selected)continue;
+            float x=cx+float(t.east)*scale,y=cy-float(t.north)*scale;
+            if(x<0 || x>width || y<0 || y>height || !hotCells.emplace(int(x/cell),int(y/cell)).second)continue;
+            float r=(view.featured==Fires?2.7f:2.15f)*u;
+            box(x-r,y-r,2*r,2*r,layer(Fires,tint(Fires,hot)));
         }
+        // Layout the ground first. A moving transponder, even the selected
+        // one, must never move a city, landmark or a fixed contact. Permit
+        // foreground symbols to cross dimmer layers without forcing a reflow.
+        auto level=[&](Metric type){
+            switch(type){
+            case Aircraft:case Marine:case CruiseShips:case Rail:case Aprs:
+            case Satellites:case CrewStations:return type==view.featured?2:1;
+            default:return 0;
+            }
+        };
         auto location=upper(c.place.name);
         locationLabel(location);
-        if(onMap){
-            const auto& t=points[selected];
-            tag(cx+float(t.plotted.east)*scale,cy-float(t.plotted.north)*scale,t.item.name,hot,2);
-        }
-        struct Mark {size_t i;float x,y;};
-        vector<Mark> marks;
-        // One pass per layer before filling the remaining space by distance.
-        ReadingSet seen;
-        for(int pass=0;pass<2;pass++)for(size_t i=0;i<points.size();++i){
-            auto& t=points[i];
-            if(i==selected)continue;
-            float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
-            if(x<5*u || x>width-5*u || y<5*u || y>height-5*u)continue;
-            if(pass==0 && seen[t.type])continue;
-            RectF r(x-6*u,y-6*u,12*u,12*u);
-            if(room(r) && int(marks.size())<cap){
-                marks.push_back({i,x,y});reserved.push_back(r);
-                seen.set(t.type);
-            }else if(pass==1){
-                bool overlap=false;
-                for(auto& m:marks)if(m.i==i){overlap=true;break;}
-                if(!overlap && room({x-u,y-u,2*u,2*u}))
-                    box(x-u,y-u,2*u,2*u,layer(t.type,tint(t.type,hot),129));
+        const float zoom=view.base.height?float(view.base.range/view.radius)*height/view.base.height:1;
+        size_t anchors=reserved.size();
+        Color accent=onMap && points[selected].type==CrewStations?
+                     stationInk(points[selected].item.trackId):highlight(hot);
+        for(int z=0;z<3;++z){
+            reserved.resize(anchors);
+            if(onMap && level(points[selected].type)==z){
+                const auto& t=points[selected];
+                float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
+                reserved.emplace_back(x-17*u,y-17*u,34*u,34*u);
+                tag(x,y,t.item.name,accent,2);
+                anchors=reserved.size();
             }
-        }
-        // Establish geographic context before secondary contact labels.
-        float zoom=view.base.height?float(view.base.range/view.radius)*height/view.base.height:1;
-        int cities=0;
-        for(auto& city:view.base.cities){
-            if(cities>=std::max(6,cap/5))break;
-            float x=cx+city.x*zoom,y=cy+city.y*zoom;
-            if(!room({x-2*u,y-2*u,4*u,4*u}))continue;
-            auto caption=upper(city.name);
-            if(caption==location)continue;
-            if(view.base.airField){
-                float east=(x-cx)/scale,north=(cy-y)/scale;
-                if(std::abs(east)<=AirField::span/2 && std::abs(north)<=AirField::spacing*(AirField::rows/2))
-                    caption+=format(L"  %.0f",view.pollution->sample(east,north));
+            int budget=z==1?std::max(10,cap/2):cap;
+            int labels=0;
+            if(z){
+                // Each station belongs to the corresponding mobile layer.
+                for(size_t i=0;i<points.size();++i){
+                    const auto& t=points[i];
+                    if(i==selected || t.type!=CrewStations || level(t.type)!=z)continue;
+                    float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
+                    if(x<12*u || x>width-12*u || y<12*u || y>height-12*u)continue;
+                    auto color=layer(t.type,stationInk(t.item.trackId));
+                    circle(x,y,12*u,dim(color,BYTE(147*world)),u);
+                    symbol(t.type,x,y,-1,color,u);
+                    reserved.emplace_back(x-9*u,y-8*u,18*u,16*u);
+                    tag(x,y,t.item.name,color,1,5*u);
+                }
             }
-            if(tag(x,y,caption,view.base.airField?paper:Color(153,186,201),0)){
-                ++cities;box(x-u,y-u,2*u,2*u,ice);
-                reserved.emplace_back(x-2*u,y-2*u,4*u,4*u);
+            struct Mark {size_t i;float x,y;};
+            vector<Mark> marks;
+            // One pass per layer before filling the remaining space by distance.
+            ReadingSet seen;
+            for(int pass=0;pass<2;pass++)for(size_t i=0;i<points.size();++i){
+                auto& t=points[i];
+                if(i==selected || t.type==CrewStations || t.type==Fires || level(t.type)!=z || (t.type==Satellites && world>=1))continue;
+                float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
+                if(x<5*u || x>width-5*u || y<5*u || y>height-5*u)continue;
+                if(pass==0 && seen[t.type])continue;
+                // Once one symbol per layer has been offered, skip unresolved
+                // clusters at world scale instead of overpainting the same pixel.
+                if(pass && (int(marks.size())>=budget || (view.moving &&
+                    std::abs(x-cx)<8*u && std::abs(y-cy)<8*u)))continue;
+                RectF r(x-6*u,y-6*u,12*u,12*u);
+                if(int(marks.size())<budget && room(r)){
+                    marks.push_back({i,x,y});reserved.push_back(r);
+                    seen.set(t.type);
+                }else if(pass==1 && !view.moving){
+                    bool overlap=false;
+                    for(auto& m:marks)if(m.i==i){overlap=true;break;}
+                    if(!overlap && room({x-u,y-u,2*u,2*u}))
+                        box(x-u,y-u,2*u,2*u,layer(t.type,tint(t.type,hot),129));
+                }
             }
+            if(!z){
+                // Establish geographic context before secondary contact labels.
+                const PollutionMask coverage(view.base.width,view.base.height,view.base.range);
+                int cities=0;
+                for(auto& city:view.base.cities){
+                    if(cities>=std::max(6,cap/5))break;
+                    float x=cx+city.x*zoom,y=cy+city.y*zoom;
+                    if(!room({x-2*u,y-2*u,4*u,4*u}))continue;
+                    auto caption=upper(city.name);
+                    if(caption==location)continue;
+                    float east=(x-cx)/scale,north=(cy-y)/scale;
+                    bool hasAqi=view.base.airField && coverage.opacity(east,north)>.25f;
+                    if(hasAqi)caption+=format(L"  %.0f",view.base.airField->sample(east,north));
+                    if(tag(x,y,caption,hasAqi?paper:Color(153,186,201),0)){
+                        ++cities;box(x-u,y-u,2*u,2*u,ice);
+                        reserved.emplace_back(x-2*u,y-2*u,4*u,4*u);
+                    }
+                }
+            }
+            for(auto& mark:marks){
+                auto& t=points[mark.i];
+                auto color=t.item.cautionUntil>view.utc?Color(255,73,53):tint(t.type,hot);
+                symbol(t.type,mark.x,mark.y,float(t.plotted.heading),layer(t.type,color),u);
+                if(labels<budget/3 && tag(mark.x,mark.y,t.item.name,layer(t.type,color,225),1))++labels;
+            }
+            if(!z && !view.moving)geography::landmarks(g,view.base,cx,cy,zoom,u,true,std::clamp(cap/19,3,9),reserved,
+                [&](const RectF& r){return room(r);},
+                [&](float x,float y,const wstring& s,Color color){return tag(x,y,s,color,0);});
         }
-        for(auto& mark:marks){
-            auto& t=points[mark.i];
-            auto color=t.item.cautionUntil>view.utc?Color(255,73,53):tint(t.type,hot);
-            symbol(t.type,mark.x,mark.y,float(t.plotted.heading),layer(t.type,color),u);
-            if(labels<cap/3 && tag(mark.x,mark.y,t.item.name,layer(t.type,color,225),1))++labels;
-        }
-        geography::landmarks(g,view.base,cx,cy,zoom,u,true,std::clamp(cap/19,3,9),reserved,
-            [&](const RectF& r){return room(r);},
-            [&](float x,float y,const wstring& s,Color color){return tag(x,y,s,color,0);});
         brackets(cx-5*u,cy-5*u,10*u,10*u,4*u,1.3f*u,signal);
         box(cx-u,cy-u,2*u,2*u,paper);
-        // Keep a red pixel even in a dense cluster that lost the label
-        // collision test, or if a different category is currently featured.
-        for(auto& t:points)if(t.type==Fires || t.type==Wildfires){
+        // Named active fires remain prominent. Hotspots are under the text.
+        for(auto& t:points)if(t.type==Wildfires){
             float x=cx+float(t.east)*scale,y=cy-float(t.north)*scale;
             if(x<0 || x>width || y<0 || y>height)continue;
-            float r=(t.type==Wildfires?3.2f:2.7f)*u;
+            float r=3.2f*u;
             box(x-r,y-r,2*r,2*r,layer(t.type,tint(t.type,hot)));
         }
         if(onMap){
             const auto& t=points[selected];
             float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
-            circle(x,y,13*u,hot,1.4f*u);
-            brackets(x-16*u,y-16*u,32*u,32*u,6*u,1.2f*u,signal);
-            symbol(t.type,x,y,float(t.plotted.heading),t.type==Wildfires || t.type==Fires?tint(t.type,hot):paper,1.26f*u);
+            circle(x,y,13*u,accent,1.4f*u);
+            brackets(x-16*u,y-16*u,32*u,32*u,6*u,1.2f*u,highlight(signal));
+            symbol(t.type,x,y,float(t.plotted.heading),t.type==Wildfires || t.type==Fires?tint(t.type,hot):highlight(paper),1.26f*u);
         }else if(selected<points.size()){
             // A distant subject can be beyond the frame during travel.
             // Point along its bearing without giving it a false map position.
@@ -991,7 +1256,7 @@ struct Plot {
             for(int k:{0,1}){
                 float x=cx+dx*(r-k*6*u),y=cy+dy*(r-k*6*u);
                 for(int sign:{-1,1})line(x,y,x-(6*dx+sign*5*dy)*u,y-(6*dy-sign*5*dx)*u,
-                                         k?dim(hot,144):hot,1.8f*u);
+                                         highlight(k?dim(hot,144):hot),1.8f*u);
             }
         }
     }
@@ -1005,6 +1270,11 @@ struct Plot {
                 SolidBrush brush(i==3?signal:hot);g.FillPolygon(&brush,slash,4);
             }
             if(view.widget && w<550)label(format(L"%03u",unsigned(view.visible)),36,9,32,11,signal,false,true);
+        }
+        if(view.globeActive){
+            label(L"CelesTrak / SGP4",9,h-10,w-18,9.2f,ice,false,true);
+            label(L"↑ N",w-50,10,42,10.5f,ice,true,true);
+            g.Restore(state);return;
         }
         if(view.widget && w<550){
             auto radius=distance(view.radius)+L" "+c.tr(L"MI");
@@ -1122,7 +1392,7 @@ struct Plot {
         g.ScaleTransform(u,u);
         float w=view.sideWidth,h=height/u;
         if(view.widget)box(-3,0,w+5,h,Color(255,5,14,21));
-        auto active=view.focus<view.targets.size()?&view.targets[view.focus]:nullptr;
+        auto active=view.current();
         const bool air=view.featured==PollutionMap && view.pollution;
         auto id=active?active->type:air?PollutionMap:Count;
         auto color=active?tint(id,hot):ice;
@@ -1135,17 +1405,19 @@ struct Plot {
             line(2,20,w-11,20,hot);line(w-11,20,w,12,hot);
             for(int i=0;i<3;i++)line(w-9+i*3.f,3,w-12+i*3.f,9,signal,1.5f);
         }else g.FillPolygon(&ink,ribbon,4);
-        bool progress=active && view.position>0;
+        bool progress=active && id!=Juno && view.position>0;
         float room=w-17-(progress?39:0);
         label(title,4,10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),theme?hot:Color(0,0,0));
         if(progress){
             unsigned total=view.position+unsigned(std::count_if(view.targets.begin(),view.targets.end(),
                 [&](auto& t){return t.queued && t.type==id && (view.moving || view.inFrame(t));}));
+            if(view.isScene(id))total=unsigned(std::min(view.subjects().size(),c.mapStopLimit()));
             label(format(L"%02u/%02u",view.position,total),w-54,10,39,10.3f,theme?paper:Color(0,0,0),true,true);
         }
         float shift=(view.widget && h<310 && id==Aprs)?0:queueRows(w,id);
         const auto& place=c.place;
         auto name=active?active->item.name:place.name;
+        if(id==Planets)name=c.tr(name);
         auto description=active?active->item.description(c):wstring(c.tr(L"No reports"));
         if(air){
             Instrument local;local.aqi=view.pollution->values[AirField::count/2];
@@ -1164,7 +1436,8 @@ struct Plot {
         float rule=shift+(comment?76:tight?80:96);
         line(0,rule,w,rule,dim(color,155),u);
         vector<FieldValue> fields;
-        if(active){
+        if(active && (id==Planets || id==Juno))fields=active->item.fields;
+        else if(active){
             double miles=std::hypot(active->plotted.east,active->plotted.north);
             double bearing=std::fmod(std::atan2(active->plotted.east,active->plotted.north)/deg+360.,360.);
             fields=active->item.fields;
@@ -1231,17 +1504,31 @@ struct Plot {
             if(active->item.utc && !timed)label(c.timeLabel(active->item.utc),w-50,h-38,50,10,signal,true,true);
         }
         line(0,h-24,w,h-24,dim(hot,160),u);
-        label(upper(c.tr(L"Map objects")),0,h-10,w-40,10,hot,false,true);
-        label(format(L"%03u",unsigned(view.targets.size())),w-40,h-10,40,13,signal,true,true);
+        if(view.isScene(id)){
+            label(id==Planets?c.tr(L"Sun"):id==Juno?c.tr(L"Jupiter"):c.tr(L"Earth"),0,h-10,w-45,10,hot,false,true);
+            label(c.timeLabel(view.utc),w-56,h-10,56,11,signal,true,true);
+        }else{
+            label(upper(c.tr(L"Map objects")),0,h-10,w-40,10,hot,false,true);
+            label(format(L"%03u",unsigned(view.targets.size())),w-40,h-10,40,13,signal,true,true);
+        }
         g.Restore(state);
     }
+#include "map-space.inc"
     void draw(Tick now){
         auto saved=g.Save();
         g.SetClip(RectF(0,0,width,height),CombineModeIntersect);
-        background();
-        wakes();
-        contacts();
-        surround();
+        if(view.featured==Planets)solarSystem();
+        else if(view.featured==Juno)jupiterView();
+        else if(view.globeActive){
+            space();
+            globeContacts();
+        }else{
+            background();
+            space();
+            wakes();
+            contacts();
+        }
+        if(view.featured!=Planets && view.featured!=Juno)surround();
         g.Restore(saved);
         Pen border(dim(hot,156),1);
         g.DrawRectangle(&border,0.f,0.f,width,height);
@@ -1257,6 +1544,33 @@ struct Plot {
         side(now);
     }
 };
+}
+
+void drawOrbitals(Gdiplus::Graphics& g,Surface& surface,const Model& model,const Config& c,
+                  unsigned station,float width,float height){
+    if(!surface.orbitalPanel)surface.orbitalPanel=std::make_shared<FullMapView>();
+    auto& v=*surface.orbitalPanel;
+    Config only=c;
+    only.setAllReadings(false);
+    only.setReading(Orbitals,true);
+    only.setReading(StarChart,c.on(StarChart));
+    v.collect(model,only,model.viewUtc?model.viewUtc:model.satellites.sky.computed,GetTickCount64());
+    v.featured=Orbitals;v.radius=worldEdge;v.position=1;
+    for(size_t i=0;i<v.orbitals.size();++i)if(v.orbitals[i].item.trackId==station)v.position=unsigned(i+1);
+    v.mapWidth=int(width*2);v.mapHeight=int(height*2);v.unit=2*std::clamp(height/156.f,.63f,1.f);
+    v.prepareGlobe();
+    if(!v.globeActive)return;
+    v.prepareSpace();
+    auto state=g.Save();
+    g.ScaleTransform(.5f,.5f);
+    g.SetClip(Gdiplus::RectF(0,0,float(v.mapWidth),float(v.mapHeight)),Gdiplus::CombineModeIntersect);
+    auto& atlas=v.globe.atlas;
+    Gdiplus::Bitmap globe(atlas.width,atlas.height,atlas.width*4,PixelFormat32bppRGB,
+                          reinterpret_cast<BYTE*>(atlas.pixels.data()));
+    g.DrawImage(&globe,(v.mapWidth-atlas.width)/2,(v.mapHeight-atlas.height)/2,atlas.width,atlas.height);
+    Plot plot(g,v);
+    plot.space();plot.globeContacts();
+    g.Restore(state);
 }
 
 // Sample uniform land and water directly. Interpolate coastlines, roads
@@ -1367,7 +1681,46 @@ static void terrain(const FullMapView& view,vector<uint32_t>& pixels){
 // Project one scale ahead on a worker. A job owns its input and bitmap,
 // so the active camera never reads a partially rendered layer. Memory stays
 // bounded to the current atlas and one spare, even on a world-scale zoom.
-void FullMapView::prepareTerrain(){
+// During a zoom these are faint, one-pixel context lines. Clip each
+// segment to the plot and blend it directly into the finished terrain.
+// This avoids thousands of path operations competing with the atlas worker.
+static void zoomRoutes(const FullMapView& v,vector<uint32_t>& pixels){
+    if(v.routes.empty())return;
+    auto skin=v.config.theme();
+    auto rgb=skin && skin->tacticalMap?skin->colors[Skin::Guide]:RGB(102,255,201);
+    unsigned ink=(GetRValue(rgb)<<16)|(GetGValue(rgb)<<8)|GetBValue(rgb);
+    unsigned weight=unsigned(52*v.opacity(Cables)+.5f);
+    int w=v.mapWidth,h=v.mapHeight;
+    float scale=float(h/(2*v.radius));
+    for(auto& q:v.routes){
+        float x=w*.5f+q.x*scale,y=h*.5f+q.y*scale;
+        float dx=(q.xx-q.x)*scale,dy=(q.yy-q.y)*scale;
+        float a=0,b=1;
+        auto clip=[&](float start,float delta,int size){
+            if(std::abs(delta)<1e-6f)return start>=0 && start<size;
+            float lo=-start/delta,hi=(size-start)/delta;
+            if(lo>hi)std::swap(lo,hi);
+            a=std::max(a,lo);b=std::min(b,hi);
+            return a<b;
+        };
+        if(!clip(x,dx,w) || !clip(y,dy,h))continue;
+        float length=(b-a)*std::max(std::abs(dx),std::abs(dy));
+        if(length<.6f)continue;
+        int steps=int(std::ceil(length));
+        float step=(b-a)/steps;
+        for(int k=0;k<steps;++k){
+            float t=a+(k+.5f)*step;
+            int i=int(x+t*dx),j=int(y+t*dy);
+            if(unsigned(i)>=unsigned(w) || unsigned(j)>=unsigned(h))continue;
+            auto& p=pixels[size_t(v.top+j)*v.width+v.left+i];
+            constexpr unsigned rb=0xff00ff,green=0x00ff00;
+            p=((((p&rb)*(256-weight)+(ink&rb)*weight)>>8)&rb)|
+              ((((p&green)*(256-weight)+(ink&green)*weight)>>8)&green);
+        }
+    }
+}
+
+void FullMapView::prepareTerrain(bool aheadOnly){
     auto level=[](double r){return int(std::ceil(std::log(r)/std::log(1.6)));};
     auto scale=[](int step){return int(std::ceil(std::pow(1.6,step)));};
     int step=level(radius);
@@ -1377,12 +1730,14 @@ void FullMapView::prepareTerrain(){
         return b.width==mapWidth && b.height==mapHeight && b.lat==config.place.lat &&
                b.lon==config.place.lon && b.range==range && b.airField==air;
     };
-    if(!matches(base)){
+    if(!aheadOnly){
+        if(matches(base))return;
         if(preparing.valid() && nextRange==range && nextAir==air){
             auto ready=preparing.get();
             if(matches(ready))base=std::move(ready);
         }
         if(!matches(base))base.prepare(config.place,range,320,false,0,air,mapWidth,mapHeight);
+        return;
     }
 
     double target=to;
@@ -1396,7 +1751,9 @@ void FullMapView::prepareTerrain(){
         toAir=id==PollutionMap;
     }
     int end=level(target);
-    int ahead=air?scale(step):step==end?0:scale(step+(end>step?1:-1));
+    // A restart cuts straight to the local atlas. Do not build an
+    // intermediate scale that the tour will never use.
+    int ahead=end<step?scale(end):air?scale(step):step==end?0:scale(step+1);
     std::shared_ptr<const AirField> overlay;
     if(!ahead && toAir && pollution){ahead=int(std::ceil(target));overlay=pollution;}
     if(!ahead || (ahead==range && overlay==air))return;
@@ -1416,12 +1773,28 @@ void FullMapView::prepareTerrain(){
 }
 
 void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
+    auto before=featured;
     advance(now);
-    prepareTerrain();
+    if(fade<1 && (restarted || (before!=featured && (isScene(before) || isScene(featured)))) &&
+       pixels.size()==size_t(width)*height)priorMap=pixels;
+    prepareGlobe();
+    if(featured!=Planets && featured!=Juno)prepareSpace();
+    if(!isScene(featured)){
+        prepareRoutes();
+        prepareTerrain(false);
+    }
     pixels.resize(size_t(width)*height);
     std::copy(header.begin(),header.end(),pixels.begin());
     std::fill(pixels.begin()+header.size(),pixels.end(),0);
-    terrain(*this,pixels);
+    if(globeActive){
+        auto& image=globe.atlas;
+        int x=left+(mapWidth-image.width)/2,y=top+(mapHeight-image.height)/2;
+        for(int j=0;j<image.height;++j)
+            std::copy_n(image.pixels.data()+j*image.width,image.width,pixels.data()+(y+j)*width+x);
+    }else if(!isScene(featured)){
+        terrain(*this,pixels);
+        if(moving)zoomRoutes(*this,pixels);
+    }
     {
         Bitmap image(width,height,width*4,PixelFormat32bppRGB,reinterpret_cast<BYTE*>(pixels.data()));
         Graphics g(&image);
@@ -1431,6 +1804,10 @@ void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
         g.TranslateTransform(float(left),float(top));
         Plot(g,*this).draw(now);
     }
+    // GDI+ serializes some work across graphics contexts. Launch the next
+    // atlas only after the live frame releases its drawing context, leaving
+    // the interval before presentation free for the projection worker.
+    if(!isScene(featured) || (!isScene(upcoming[0]) && upcoming[0]!=Count))prepareTerrain(true);
     // Keep a dim, compressed floor reflection below the map, with no
     // reserved row of panels. Use packed channels to avoid a second bitmap.
     int floor=widget?height:top+mapHeight+int(height*.022f);
@@ -1456,11 +1833,24 @@ void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
                        (((rgb&0xff00)*(opacity+1)>>8)&0xff00);
             }
         }
-        return;
-    }
-    if(config.brightness<100){
+    }else if(config.brightness<100){
         unsigned gain=unsigned(std::clamp(config.brightness,20,100)*2.56);
         for(auto& p:pixels)p=(((p&0xff00ff)*gain>>8)&0xff00ff)|(((p&0xff00)*gain>>8)&0xff00);
+    }
+    // Crossfade the old plot into the new projection. The clocks and top
+    // strips keep running. Retain the extra frame only during the dissolve.
+    if(fade>=1 || priorMap.size()!=pixels.size()){
+        if(!priorMap.empty())vector<uint32_t>().swap(priorMap);
+    }else{
+        unsigned w=unsigned(256*fade);
+        auto blend=[w](unsigned a,unsigned b){
+            return ((a*(256-w)+b*w)>>8)&0xff00ff;
+        };
+        for(size_t i=header.size();i<pixels.size();++i){
+            unsigned a=priorMap[i],b=pixels[i];
+            pixels[i]=blend(a&0xff00ff,b&0xff00ff)|
+                (blend((a>>8)&0xff00ff,(b>>8)&0xff00ff)<<8);
+        }
     }
 }
 }

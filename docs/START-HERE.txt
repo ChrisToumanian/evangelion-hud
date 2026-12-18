@@ -22,13 +22,17 @@ Screen saver. Choose (None) or another screen saver before moving or
 deleting this folder. Windows manages sign-in and the idle timer.
 
 FULL SIZE MAP
-Off by default. Turn it on under Settings > General. The map rotates into the
-desktop widget and stays on in the screen saver. Choose Hold layout from
-the tray while the map is visible to keep it on the desktop.
-The map follows your location and features one type of report at a time.
-The city label marks the center. Up to eight contacts per category are
-highlighted. Extra markers remain visible. Identified firefighting and
-government aircraft come first. Labels cannot confirm active missions.
+Turn on Full size map in Settings > General. It stays on in the widget
+and the screen saver. The bars above it can still rotate.
+The tour starts near your city and widens as it changes categories.
+Set Per reading to 1-64 to choose how many contacts to highlight, nearest
+first. The default is eight. Extra markers stay visible.
+Choose Space stations for station markers on the regular map and a
+separate card that follows the ISS and Tiangong. Enable Orbitals for
+a globe with ground tracks that stop at the horizon.
+After the regional readings, the tour shows Orbitals, Juno dashboard
+and Planets, then starts again locally. Switch them on or off under
+Settings > Readings > Space. Unavailable views are skipped.
 Settings > Aircraft > Government aircraft only filters both maps by
 recognized agency callsigns, operators and military flags. It starts off.
 One or two objects get ten seconds in total before the next zoom.

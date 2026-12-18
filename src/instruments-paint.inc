@@ -538,6 +538,16 @@
     void stationPanel(const Instrument& v){
         if(!v.station)return;
         const auto& orbit=*v.station;
+        if(l.focus==Orbitals){
+            auto saved=g.Save();
+            g.TranslateTransform(8,30);
+            drawOrbitals(g,surface,model,config,orbit.id,172+moreX,99+moreY);
+            g.Restore(saved);
+            stroke(9,131+moreY,179+moreX,131+moreY,faded(ice,138),.8f);
+            label(v.caption,10,146+moreY,78+moreX/2,14,hot,false,L"Consolas",true);
+            label(v.legend,93+moreX/2,146+moreY,85+moreX/2,14,hot,true,L"Consolas",true);
+            return;
+        }
         auto& layer=featureMap?*featureMap:surface.regionalMaps[CrewStations];
         const float cx=94+moreX/2,cy=78+moreY/2,r=43+moreY/2;
         const int mid=int(orbit.track.size()/2);

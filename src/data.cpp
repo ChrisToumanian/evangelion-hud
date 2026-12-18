@@ -176,6 +176,7 @@ bool loadConfig(const wstring& path, Config& c){
     c.monitor=str(obj,"monitor");
     flag("shuffle",c.shuffle);flag("animate",c.animate);
     c.fullMap=obj.get("fullMap").is<bool>() && obj.get("fullMap").get<bool>();
+    c.mapHighlights=integer("mapHighlights",int(mapHighlightLimit),1,int(mapFeedLimit));
     flag("nowPlaying",c.nowPlaying);
     flag("launches",c.launches);flag("spaceXOnly",c.spaceXOnly);flag("hideEmptyLaunches",c.hideEmptyLaunches);
     auto radius=num(obj,"launchRadius",500);
@@ -221,6 +222,9 @@ bool loadConfig(const wstring& path, Config& c){
                 flags.get("UTC clock"):flags.get(utf8(spec.name));
             if(v.is<bool>())c.enabled[spec.id]=v.get<bool>();
         }
+        // Older configurations gain Orbitals only if they followed the
+        // stations already. The two choices are independent after that.
+        if(!flags.get("Orbitals").is<bool>())c.enabled.set(Orbitals,c.on(CrewStations));
         // Keep custom modes and Clear all intact when an older file lacks the map.
         if(!flags.get("Air pollution map").is<bool>())
             c.enabled.set(PollutionMap,(c.mode==AllMode || c.mode==EnvironmentMode) &&
@@ -272,6 +276,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["switchSeconds"]=Json(double(c.switchSeconds));
     obj["monitor"]=Json(utf8(c.monitor));obj["shuffle"]=Json(c.shuffle);
     obj["animate"]=Json(c.animate);obj["fullMap"]=Json(c.fullMap);
+    obj["mapHighlights"]=Json(double(c.mapStopLimit()));
     obj["nowPlaying"]=Json(c.nowPlaying);
     obj["launches"]=Json(c.launches);obj["spaceXOnly"]=Json(c.spaceXOnly);
     obj["hideEmptyLaunches"]=Json(c.hideEmptyLaunches);obj["launchRadius"]=Json(double(c.launchRadius));
@@ -512,19 +517,20 @@ AircraftFeed parseAircraft(const string& body,bool regional){
         if(!plane.verticalFpm)plane.verticalFpm=reading("geom_rate",-30000,30000);
         int flags=reading("dbFlags",0,65535).value_or(0);
         plane.identify(str(row,"ownOp"),str(row,"desc"),str(row,"t"),(flags&1)!=0);
-        // Rank before either cutoff, even if the tanker is the last report
-        // in a busy area. Keep the desktop search local.
-        auto insert=[&](vector<Flight>& list,size_t limit){
-            auto pos=std::upper_bound(list.begin(),list.end(),plane,Flight::first);
+        // The Air Traffic panel ranks by role. The full map must retain
+        // the nearest reports even when a busy feed exceeds the marker cap.
+        auto nearer=[](const Flight& a,const Flight& b){return a.miles<b.miles;};
+        auto insert=[&](vector<Flight>& list,size_t limit,auto first){
+            auto pos=std::upper_bound(list.begin(),list.end(),plane,first);
             if(pos==list.end() && list.size()>=limit)return;
             list.insert(pos,plane);
             if(list.size()>limit)list.pop_back();
         };
-        if(miles<=FlightGrid::radius)insert(result.planes,FlightGrid::limit);
-        insert(result.mapPlanes,mapFeedLimit);
+        if(miles<=FlightGrid::radius)insert(result.planes,FlightGrid::limit,Flight::first);
+        insert(result.mapPlanes,mapFeedLimit,nearer);
         if(plane.government){
-            if(miles<=FlightGrid::radius)insert(result.alternatePlanes,FlightGrid::limit);
-            insert(result.alternateMap,mapFeedLimit);
+            if(miles<=FlightGrid::radius)insert(result.alternatePlanes,FlightGrid::limit,Flight::first);
+            insert(result.alternateMap,mapFeedLimit,nearer);
         }
     }
     for(auto* list:{&result.mapPlanes,&result.alternateMap}){
@@ -533,7 +539,6 @@ AircraftFeed parseAircraft(const string& body,bool regional){
             size_t local=std::count_if(all.begin(),all.end(),[](const Flight& f){return f.miles<=FlightGrid::radius;});
             if(all.size()>std::max(local,FlightGrid::contextLimit))all.resize(std::max(local,FlightGrid::contextLimit));
         }
-        std::stable_sort(all.begin(),all.end(),[](const Flight& a,const Flight& b){return a.miles<b.miles;});
     }
     return result;
 }

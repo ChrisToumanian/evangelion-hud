@@ -38,8 +38,7 @@ struct LocalFeatures {
     Place center;
     vector<Record> entries;
     void load(const Place& p){
-        if(center.valid() && distanceMiles(center.lat,center.lon,p.lat,p.lon)<60)return;
-        center=p;entries.clear();
+        center=p;
         for(char type:{'a','p','l'}){
             if(type!='a' && (p.lat<10 || p.lat>77 || (p.lon>-58 && p.lon<165)))continue;
             std::istringstream records(tile(type,p));
@@ -83,9 +82,21 @@ struct Context {
     }
     void local(const Place& p){
         if(miles>450)return;
-        static thread_local LocalFeatures records;
-        records.load(p);
-        for(const auto& pt:records.entries){
+        // A zoom prepares each scale on a short-lived worker. Share one
+        // immutable neighborhood across those workers and the main atlas.
+        static std::mutex guard;
+        static std::shared_ptr<const LocalFeatures> cached;
+        std::shared_ptr<const LocalFeatures> records;
+        {
+            std::lock_guard<std::mutex> lock(guard);
+            if(!cached || distanceMiles(cached->center.lat,cached->center.lon,p.lat,p.lon)>=60){
+                auto next=std::make_shared<LocalFeatures>();
+                next->load(p);
+                cached=std::move(next);
+            }
+            records=cached;
+        }
+        for(const auto& pt:records->entries){
             if(pt.type=='l' && miles>(wall?175:75))continue;
             if(pt.type=='a' && miles>(wall?120:55) && pt.priority<6200)continue;
             if(pt.type=='p' && miles>(wall?210:130))continue;

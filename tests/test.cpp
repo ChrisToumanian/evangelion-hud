@@ -278,7 +278,7 @@ static int testMapTracks(){
 
 static int testFullMap(){
     Config c;
-    CHECK(!c.fullMap && c.skin==Skin::Default);
+    CHECK(!c.fullMap && c.mapHighlights==8 && c.skin==Skin::Default);
     c.fullMap=true;c.setAllReadings(false);
     for(auto id:{Aircraft,Satellites,Marine,Repeater,FlightRestrictions})c.setReading(id,true);
     Model model;
@@ -323,6 +323,9 @@ static int testFullMap(){
         CHECK(!map.moving && map.featured==type && map.focus<map.targets.size());
         const auto radius=map.radius;
         auto waiting=visibleNames(type);
+        vector<double> distances;
+        for(auto& t:map.targets)if(t.type==type && map.inFrame(t))distances.push_back(t.item.miles);
+        std::sort(distances.begin(),distances.end());
         CHECK(!waiting.empty());
         if(type==Repeater || type==Satellites)CHECK(waiting.size()>=10);
         if(type==Aircraft){
@@ -345,6 +348,7 @@ static int testFullMap(){
             CHECK(map.focus<map.targets.size() && map.targets[map.focus].type==type);
             auto name=map.targets[map.focus].item.name;
             CHECK(waiting.erase(name)==1);
+            CHECK(map.targets[map.focus].item.miles==distances[ordinal-1]);
             if(type==Repeater && ordinal==2){
                 // A new nearby report can be drawn but cannot extend this stop.
                 Contact p;p.name=L"LATE";p.miles=.25;
@@ -359,37 +363,79 @@ static int testFullMap(){
             CHECK(!map.moving && map.radius==radius && map.unit==scale);
             time+=hold;map.advance(time);
         }
-        CHECK(map.moving && map.returning==(type==Satellites));
+        CHECK(map.moving==(type!=Satellites));
         auto finalFocus=map.focus;
-        for(int i=0;i<100 && map.moving;++i){
+        for(int i=0;i<150 && map.moving;++i){
             auto previous=map.radius;
             time+=100;map.advance(time);
-            CHECK(type==Satellites?map.radius<=previous:map.radius>=previous);
+            CHECK(map.radius>=previous);
             if(map.moving)CHECK(map.focus==finalFocus && map.featured==type);
         }
-        CHECK(!map.moving && (type==Satellites?map.radius==firstRadius:map.radius>radius));
+        CHECK(!map.moving);
+        if(type==Satellites){
+            // Refit home to include the new, closer report without a reverse zoom.
+            double local=0;
+            CHECK(map.nextType(local,ReadingSet{},firstRadius)==Repeater);
+            CHECK(map.restarted && map.radius==local && map.radius<=firstRadius);
+        }else CHECK(map.radius>radius);
     }
     CHECK(map.featured==Repeater && map.position==1);
-    CHECK(visibleNames(Repeater).count(L"LATE"));
+    CHECK(map.targets[map.focus].item.name==L"LATE");
     // With only one available category, keep all 41 markers and visit the nearest eight.
     {
         Config solo=c;solo.setAllReadings(false);solo.setReading(Repeater,true);
-        FullMapView one;one.resize(1280,720,0);one.rng.seed(17);
+        FullMapView one;one.resize(1280,720,0);
         one.collect(model,solo,utc,1000);one.advance(1000);
         CHECK(one.visible==41 && one.targets.size()==41);
         double fixed=one.radius;
         std::set<wstring> shown;
         for(unsigned n=0;n<8;n++){
-            CHECK(!one.moving && one.radius==fixed && one.position==n+1 && one.focus<8);
+            CHECK(!one.moving && one.radius==fixed && one.position==n+1 && one.focus==n);
             auto name=one.targets[one.focus].item.name;
             CHECK(shown.insert(name).second);
             one.advance(1000+4000*(n+1));
             CHECK(one.targets[one.focus].item.name!=name);
         }
-        CHECK(shown.size()==8 && one.position==1);
+        CHECK(shown.size()==8 && one.position==1 && one.focus==0);
         solo.setReading(Aircraft,true);
         one.collect(model,solo,utc+160,161000);
         CHECK(std::count_if(one.targets.begin(),one.targets.end(),[](auto& t){return t.queued>0;})==7);
+    }
+    // Apply a live change without losing context, including limits above the
+    // compact panel cap, sparse feeds and settings shared by both surfaces.
+    for(bool widget:{false,true}){
+        Config solo;solo.fullMap=true;solo.setAllReadings(false);solo.setReading(Repeater,true);
+        FullMapView v;v.widget=widget;v.resize(1280,720,0);
+        Tick now=1000;
+        for(int limit:{3,12,64,1,8}){
+            solo.mapHighlights=limit;
+            v.collect(model,solo,utc+now/1000,now);v.advance(now);
+            unsigned count=std::min(41,limit);
+            CHECK(v.position==1 && v.visible==41 && v.targets.size()==41);
+            CHECK(1+std::count_if(v.targets.begin(),v.targets.end(),[](auto& t){return t.queued;})==count);
+            for(unsigned n=0;n<count;++n){
+                CHECK(v.position==n+1 && v.focus==n);
+                now=v.focusAt;v.advance(now);
+            }
+            CHECK(v.position==1 && v.focus==0);
+            ++now;
+        }
+    }
+    // The same per-reading value applies again after a zoom.
+    {
+        Config options;options.fullMap=true;options.mapHighlights=3;
+        options.setAllReadings(false);options.setReading(Repeater,true);options.setReading(Satellites,true);
+        FullMapView v;v.resize(1280,720,0);
+        v.collect(model,options,utc,1000);v.advance(1000);
+        for(auto id:{Repeater,Satellites}){
+            for(unsigned n=1;n<=3;++n){
+                CHECK(!v.moving && v.featured==id && v.position==n);
+                v.advance(v.focusAt);
+            }
+            CHECK(v.moving==(id==Repeater));
+            if(v.moving)v.advance(v.phaseStart+v.duration);
+        }
+        CHECK(v.featured==Repeater && v.position==1);
     }
     // Eight nearby contacts get highlighted, while the outer cluster stays
     // visible for context. The same framing applies to ground sites and planes.
@@ -398,7 +444,7 @@ static int testFullMap(){
         options.setReading(id,true);options.setReading(Quakes,true);
         Model traffic;traffic.air.select(options.place);traffic.air.feed.ok=true;
         auto& sites=traffic.instruments[Repeater];sites.kind=Instrument::Map;
-        for(int i=1;i<=24;++i){
+        for(int i=24;i>=1;--i){
             double miles=i<=10?double(i):10.+(i-10)*.55;
             auto name=format(L"ID-%02d",i);
             if(id==Aircraft)traffic.air.feed.mapPlanes.push_back({name,miles,0,90});
@@ -412,7 +458,7 @@ static int testFullMap(){
             Contact p;p.name=format(L"M%d",i);p.miles=35+i;p.bearing=180;
             quakes.points.push_back(p);
         }
-        FullMapView v;v.resize(1280,720,0);v.rng.seed(400);
+        FullMapView v;v.resize(1280,720,0);
         vector<uint32_t> pixels;
         v.collect(traffic,options,utc,1000);v.paint(pixels,1000);
         int localScale=v.base.range;
@@ -421,7 +467,7 @@ static int testFullMap(){
         double localRadius=v.radius;
         std::set<wstring> seen;
         for(unsigned i=0;i<8;++i){
-            CHECK(v.focus<v.targets.size() && v.targets[v.focus].item.miles<=8);
+            CHECK(v.focus<v.targets.size() && v.targets[v.focus].item.miles==i+1);
             CHECK(seen.insert(v.targets[v.focus].item.name).second);
             CHECK(v.radius==localRadius && v.focusAt==1000+4000*(i+1));
             v.advance(v.focusAt);
@@ -437,9 +483,11 @@ static int testFullMap(){
         CHECK(v.base.pixels==reference.pixels);
         double wideRadius=v.radius;
         CHECK(v.featured==Quakes && v.position==1 && v.focusAt==settled+5000);
+        CHECK(v.targets[v.focus].item.miles==35);
         v.advance(settled+5000);CHECK(v.position==2 && v.focusAt==settled+10000);
+        CHECK(v.targets[v.focus].item.miles==36);
         v.advance(settled+9999);CHECK(!v.moving && v.radius==wideRadius);
-        v.advance(settled+10000);CHECK(v.moving && v.returning);
+        v.advance(settled+10000);CHECK(!v.moving && v.restarted && v.radius<wideRadius);
     }
     // Renaming the center leaves the top left and the rest of the plot
     // untouched. These synthetic names cannot match a city in the atlas.
@@ -542,12 +590,12 @@ static int testFullMap(){
         Config desk;desk.fullMap=true;desk.setAllReadings(false);
         desk.setReading(Aircraft,true);desk.setReading(Clock,true);
         WidgetMap rotation;
-        rotation.schedule(desk,1000,false);CHECK(rotation.showing);
-        rotation.schedule(desk,47000,true);CHECK(rotation.showing);
-        rotation.schedule(desk,48000,false);CHECK(!rotation.showing);
-        rotation.schedule(desk,49000,false,true);CHECK(rotation.showing);
-        desk.fullMap=false;rotation.schedule(desk,50000,false);CHECK(!rotation.showing);
-        desk.fullMap=true;
+        rotation.configure(desk);CHECK(rotation.showing);
+        desk.shuffle=false;rotation.configure(desk);CHECK(rotation.showing);
+        desk.shuffle=true;desk.setReading(Aircraft,false);
+        rotation.configure(desk);CHECK(rotation.showing);
+        desk.fullMap=false;rotation.configure(desk);CHECK(!rotation.showing);
+        desk.fullMap=true;desk.setReading(Aircraft,true);
         Model demo;demo.air.select(desk.place);demo.air.feed.ok=true;
         demo.air.feed.planes.push_back({L"TKR23",2,50,86,3500,112,0});
         demo.air.feed.planes[0].identify(L"",L"DC-10",L"DC10",false);
@@ -582,6 +630,55 @@ static int testFullMap(){
             }
         }
     }
+    // Only the single top row pages. Rotating extra bars, holding the row
+    // and resuming it must leave the underlying tour intact.
+    {
+        Config opt;opt.setAllReadings(false);opt.fullMap=true;opt.switchSeconds=10;
+        opt.setReading(Aircraft,true);
+        Model m;m.layout.grid=Grid{400,1,1};m.air.select(opt.place);m.air.feed.ok=true;
+        m.air.feed.planes.push_back({L"PLANE",4,90,40,2500,135,0});
+        for(auto id:{Julian,GpsWeek}){
+            opt.setReading(id,true);Panel p;p.auxiliary=id;m.layout.strips.push_back(p);
+        }
+        clocks(m.instruments,opt,utc);
+        SaverFrame desktop;desktop.widget=true;
+        auto time=utc-utc%20;
+        CHECK(desktop.render(m,opt,400,344,time,1000));
+        CHECK(desktop.survey.bars==1 && desktop.displayed[Julian]);
+        auto first=desktop.survey.phaseStart;
+        CHECK(desktop.render(m,opt,400,344,time+10,1200));
+        CHECK(desktop.displayed[GpsWeek] && desktop.survey.phaseStart==first);
+        CHECK(desktop.mapType==Aircraft && desktop.survey.position==1);
+        m.layout.held=true;
+        CHECK(desktop.render(m,opt,400,344,time+30,1300));
+        auto paused=desktop.displayed;CHECK(paused[GpsWeek]);
+        CHECK(desktop.render(m,opt,400,344,time+40,1400));
+        CHECK(desktop.displayed==paused && desktop.mapType==Aircraft);
+    }
+    // A selected aircraft crossing a city's right-hand label must not
+    // cause a replacement label to appear on the other side.
+    {
+        Config opt;opt.setAllReadings(false);opt.fullMap=true;opt.setReading(Aircraft,true);
+        FullMapView v;v.widget=true;v.resize(800,344,0,400);v.config=opt;
+        v.radius=v.home=20;v.focus=0;v.featured=Aircraft;v.position=1;v.focusAt=10000;
+        Contact p;p.name=L"FLY";p.miles=3;
+        v.targets.push_back({Aircraft,p,3.,0.,90.});
+        v.targets[0].plotted={3,0,utc,90};
+        vector<uint32_t> before,after;
+        v.paint(before,1000);
+        v.base.cities.clear();v.base.summits.clear();v.base.lookouts.clear();v.base.airports.clear();
+        float zoom=float(v.base.range/v.radius);
+        v.base.cities.push_back({122/zoom,62/zoom,99,L"ARCADIA"});
+        v.paint(before,1100);
+        double scale=v.mapHeight/(2*v.radius);
+        v.targets[0].plotted={148/scale,-62/scale,utc,90};
+        v.paint(after,1200);
+        int x=v.left+v.mapWidth/2+122,y=v.top+v.mapHeight/2+62;
+        for(int j=-11;j<=11;++j){
+            int at=(y+j)*v.width+x;
+            CHECK(std::equal(before.begin()+at-64,before.begin()+at,after.begin()+at-64));
+        }
+    }
     // The preview and actual visits share the same plan, including the
     // regional AQI stop and the wrap back to the local layer.
     {
@@ -611,7 +708,8 @@ static int testFullMap(){
         CHECK(view.featured==Aircraft && !view.base.airField && view.clouds && view.boundaries);
         CHECK(std::count_if(view.targets.begin(),view.targets.end(),[&](const auto& t){
             return t.type==Aircraft && view.inFrame(t);})==10);
-        CHECK(view.opacity(Fires)>.7f && view.opacity(Wildfires)>view.opacity(Quakes));
+        CHECK(view.opacity(Fires)>view.opacity(Quakes) && view.opacity(Fires)<view.opacity(Wildfires));
+        CHECK(view.opacity(Fires)<.7f && view.opacity(Wildfires)>.8f);
         CHECK(view.upcoming[0]==Fires && view.upcoming[1]==Wildfires && view.upcoming[2]==PollutionMap);
         bool aqi=false;
         for(int step=0;step<5;++step){
@@ -637,6 +735,28 @@ static int testFullMap(){
         only.collect(local,options,utc,1000);only.paint(pixels,1000);
         CHECK(only.featured==PollutionMap && only.singleCategory() && only.base.airField==grid);
         CHECK(!only.clouds && !only.boundaries && only.radar.empty() && only.upcoming[0]==Count);
+        // Full maps blend the AQI honeycomb back into untouched geography
+        // outside a centered circle. Neither aspect ratio stretches the mask.
+        for(auto size:{std::pair{1200,400},std::pair{300,450}}){
+            auto [w,h]=size;
+            PollutionMask mask(w,h,84);
+            float r=84.f*std::min(w,h)/h;
+            CHECK(mask.opacity(0,0)==1 && mask.opacity(0,r*.7f)==1);
+            CHECK(mask.opacity(r*.9f,0)>0 && mask.opacity(r*.9f,0)<1);
+            CHECK(mask.opacity(0,r*.9f)==mask.opacity(r*.9f,0));
+            CHECK(mask.opacity(r*1.01f,0)==0 && mask.opacity(r*.8f,r*.8f)==0);
+            MapLayer clean,overlay;
+            CHECK(clean.prepare(options.place,84,320,false,0,nullptr,w,h));
+            CHECK(overlay.prepare(options.place,84,320,false,0,grid,w,h));
+            auto middle=size_t(h/2)*w+w/2;
+            CHECK(overlay.pixels[middle]!=clean.pixels[middle]);
+            for(int y=0;y<h;y+=5)for(int x=0;x<w;x+=5){
+                auto index=size_t(y)*w+x;
+                if(std::hypot(x+.5-w/2,y+.5-h/2)>=std::min(w,h)/2+1)
+                    CHECK(overlay.pixels[index]==clean.pixels[index]);
+            }
+        }
+        CHECK(PollutionMask(1000,600,84).opacity(139,83)==1);
         options.setReading(PollutionMap,false);options.setReading(Radar,true);
         only.collect(local,options,utc+7300,7301000);only.paint(pixels,7301000);
         CHECK(!only.clouds && !only.pollution && !only.base.airField && only.featured==Count);
@@ -645,7 +765,7 @@ static int testFullMap(){
     // the same queue that Layout consumes, and keep alert sources live.
     {
         Config cfg;cfg.setAllReadings(false);cfg.priority=false;
-        for(auto id:{Aircraft,Marine,Weather,Quakes,Lightning,Alerts,SpaceWx,Dsn,Juno,
+        for(auto id:{Aircraft,Marine,Weather,Quakes,Lightning,Alerts,SpaceWx,Dsn,Juno,Planets,Orbitals,
                      CruiseShips,GridCapacity,Radar,Latency,Adapter})cfg.setReading(id,true);
         Instruments plan;Model view;auto& layout=view.layout;
         layout.grid=Grid{400,1,1};layout.focus=Marine;layout.queue={GridCapacity,Dsn};
@@ -660,10 +780,10 @@ static int testFullMap(){
         cfg.fullMap=true;ReadingSet wall;wall.set(Adapter);
         plan.plan(view,cfg,10000,false,&wall);
         CHECK(plan.demand[Aircraft] && plan.demand[Marine] && plan.demand[Radar] && plan.demand[CruiseShips]);
-        CHECK(!plan.demand[Dsn] && !plan.demand[Juno] && !plan.demand[GridCapacity] && plan.demand[Adapter]);
-        cfg.setReading(Quakes,false);cfg.setReading(CruiseShips,false);
+        CHECK(!plan.demand[Dsn] && plan.demand[Juno] && plan.demand[Planets] && plan.demand[Orbitals] && !plan.demand[GridCapacity] && plan.demand[Adapter]);
+        cfg.setReading(Quakes,false);cfg.setReading(CruiseShips,false);cfg.setReading(Juno,false);
         plan.plan(view,cfg,11000,false,&wall);
-        CHECK(!plan.demand[Quakes] && !plan.demand[CruiseShips]);
+        CHECK(!plan.demand[Quakes] && !plan.demand[CruiseShips] && !plan.demand[Juno]);
         plan.plan(view,cfg,12000,true,nullptr);
         CHECK(plan.demand[Lightning] && !plan.demand[Adapter] && !plan.demand[Marine]);
         cfg.setAllReadings(false);cfg.fullMap=false;cfg.setReading(Dsn,true);cfg.setReading(Marine,true);
@@ -980,6 +1100,20 @@ static int testHiddenSettings(){
         CHECK(!config.useUtc);
         auto map=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Full size map");
         CHECK(map && !config.fullMap);
+        auto count=FindWindowExW(dialog.window,nullptr,L"EDIT",nullptr);
+        RECT field{},mapRect{};
+        CHECK(count && (GetWindowLongPtrW(count,GWL_STYLE)&ES_NUMBER));
+        CHECK(GetWindowRect(count,&field) && GetWindowRect(map,&mapRect));
+        CHECK(mapRect.right<=field.left && field.top>=mapRect.top && field.bottom<=mapRect.bottom+1);
+        int countId=GetDlgCtrlID(count);
+        auto editCount=[&](const wchar_t* input,int expected){
+            SetWindowTextW(count,input);
+            dialog.action(countId,EN_KILLFOCUS);
+            return config.mapHighlights==expected && int(GetDlgItemInt(dialog.window,countId,nullptr,FALSE))==expected;
+        };
+        CHECK(editCount(L"12",12) && editCount(L"",12) && editCount(L"4a",12));
+        CHECK(editCount(L"99",64) && editCount(L"0",1) && editCount(L"8",8));
+        CHECK(!config.fullMap);
         SendMessageW(map,BM_CLICK,0,0);
         CHECK(config.fullMap && dialog.checked(GetDlgCtrlID(map)));
         SendMessageW(map,BM_CLICK,0,0);
@@ -1453,8 +1587,8 @@ static int testFlightGrid(){
     CHECK(widened.mapPlanes.back().miles>50 && widened.mapPlanes.back().miles<=FlightGrid::regionalRadius);
     CHECK(parseAircraft(sparse).mapPlanes.size()==4);
     CHECK(parseAircraft(many+"]}",true).mapPlanes.size()==18);
-    // Air roles rank ahead of routine reports before both caps, even
-    // when a fire tanker is further than 64 ordinary contacts.
+    // The separate Air Traffic panel still prioritizes a remote tanker.
+    // The full map retains and visits the nearest aircraft in distance order.
     {
         std::string busy=R"({"ac":[)";
         for(int i=1;i<=70;++i)busy+=R"({"lat":35,"lon":139,"seen_pos":1,"dir":45,"dst":)"+
@@ -1480,7 +1614,7 @@ static int testFlightGrid(){
             CHECK(grid.feed.planes[1].call==L"TEST" && grid.feed.planes[2].call==L"NOAA43");
             FullMapView map;map.resize(1280,720,0);
             map.collect(data,opt,grid.stamp,1100);map.advance(1100);
-            CHECK(map.targets.size()==3 && map.targets[map.focus].item.name==L"N165");
+            CHECK(map.targets.size()==3 && map.targets[map.focus].item.name==L"TEST");
             grid.accept(priority,opt.place,2000);
             CHECK(grid.feed.planes.size()==3 && grid.feed.mapPlanes.size()==3);
             grid.select(opt.place,false);
@@ -1500,13 +1634,20 @@ static int testFlightGrid(){
         for(int i=1;i<=3;++i){data.air.advance(1000+i*3000,false);CHECK(data.air.index==size_t(i));}
         FullMapView v;v.resize(1280,720,0);
         v.collect(data,view,1000,1000);v.advance(1000);
-        CHECK(v.focus<v.targets.size() && v.targets[v.focus].item.name==L"TKR413");
-        CHECK(v.targets[v.focus].item.subtitle==L"FIRE TANKER · DC-10");
-        auto another=priority.planes.front();another.call=L"TKR199";another.miles=.5;
+        CHECK(v.focus<v.targets.size() && v.targets[v.focus].item.name==L"JET1");
+        CHECK(priority.mapPlanes.back().call==L"JET63");
+        auto another=priority.planes.front();another.call=L"TKR199";another.miles=.05;
         data.air.feed.mapPlanes.push_back(another);
         v.collect(data,view,1001,2000);v.advance(5000);
-        CHECK(v.position==2 && v.targets[v.focus].item.name==L"TKR199");
+        CHECK(v.position==2 && v.targets[v.focus].item.name==L"JET2");
         CHECK(std::count_if(v.targets.begin(),v.targets.end(),[](auto& t){return t.queued;})==6);
+        for(int i=3;i<=8;++i){
+            v.advance(v.focusAt);
+            CHECK(v.targets[v.focus].item.name==format(L"JET%d",i));
+        }
+        v.advance(v.focusAt);
+        CHECK(v.position==1 && v.targets[v.focus].item.name==L"TKR199");
+        CHECK(v.targets[v.focus].item.subtitle==L"FIRE TANKER · DC-10");
     }
     auto eight=parseAircraft(many+"]}");
     CHECK(eight.ok && eight.planes.size()==8 && eight.mapPlanes.size()==18);
@@ -2884,7 +3025,10 @@ int main(int argc,char** argv){
         CHECK(saveConfig(path,restored) && loadConfig(path,restored));
         CHECK(!restored.on(FlightRestrictions) && !restored.on(CruiseShips));
         restored.selectMode(AllMode);
-        CHECK(restored.enabled==selection.enabled && restored.mask==selection.mask && restored.publicIp);
+        CHECK(restored.enabled==defaultChannels() && restored.mask==defaults && restored.publicIp);
+        CHECK(!restored.on(Fires) && restored.on(Wildfires));
+        restored.setReading(Fires,true);
+        CHECK(saveConfig(path,restored) && loadConfig(path,restored) && restored.on(Fires));
         restored.selectMode(SpaceMode);
         CHECK(!restored.on(Cpu) && !restored.on(Marine) && restored.launches);
         for(int i=0;i<ModeCount;i++){
@@ -2900,9 +3044,9 @@ int main(int argc,char** argv){
         auto f=_wfopen(path.c_str(),L"wb");CHECK(f);
         fputs(R"({"operationMode":6,"readingCount":22,"readings":1,"modeReadings":{"2":{"CPU":true}}})",f);
         fclose(f);
-        restored.fullMap=true;
+        restored.fullMap=true;restored.mapHighlights=14;
         CHECK(loadConfig(path,restored) && restored.mode==TrafficMode && restored.on(Cpu));
-        CHECK(!restored.fullMap);
+        CHECK(!restored.fullMap && restored.mapHighlights==8);
         restored.selectMode(SpaceMode);
         CHECK(!restored.on(Cpu) && restored.on(Satellites) && restored.launches);
     }
@@ -2913,11 +3057,11 @@ int main(int argc,char** argv){
         custom.publicIp=false;
         custom.enabled.flip(Moon);custom.enabled.set(Latency);custom.mode=SpaceMode;custom.useUtc=true;custom.fullMap=true;
         custom.radioModes=6;custom.radioBands=2;custom.priority=false;custom.tones=true;
-        custom.governmentAircraftOnly=true;
+        custom.governmentAircraftOnly=true;custom.mapHighlights=24;
         CHECK(saveConfig(path,custom) && loadConfig(path,restored));
         CHECK(restored.enabled==custom.enabled && restored.mode==SpaceMode && restored.useUtc && restored.fullMap && !restored.priority && restored.tones);
         CHECK(restored.radioModes==6 && restored.radioBands==2);
-        CHECK(restored.governmentAircraftOnly);
+        CHECK(restored.governmentAircraftOnly && restored.mapHighlights==24);
         CHECK(restored.fahrenheit && !restored.publicIp && !restored.on(Adapter));
         custom.fahrenheit=false;
         CHECK(!restored.launches && !restored.nowPlaying && restored.mask==custom.mask);

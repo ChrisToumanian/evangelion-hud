@@ -154,30 +154,72 @@ bool writeFile(const wstring& path,const std::string& data){
 // refreshes its catalog. Only track one core module per station.
 struct CrewOrbits {vector<Orbit> entries;};
 
+// TEME to WGS-84, shared by the follow camera and the regional map.
+static bool groundPoint(const Orbit& orbit,Tick t,Place& p,double* speed=nullptr,double* altitude=nullptr){
+    constexpr double e2=.0066943799901413165;
+    double r[3];
+    if(!propagate(orbit,t,r,speed))return false;
+    double xy=std::hypot(r[0],r[1]),lat=std::atan2(r[2],xy*(1-e2)),radius=0;
+    for(int i=0;i<5;++i){
+        double s=std::sin(lat);
+        radius=6378.137/std::sqrt(1-e2*s*s);
+        lat=std::atan2(r[2]+e2*radius*s,xy);
+    }
+    p.lat=lat/radians;
+    p.lon=std::remainder((std::atan2(r[1],r[0])-sgp::gstime(julian(double(t))))/radians,360.);
+    if(altitude)*altitude=xy/std::cos(lat)-radius;
+    return std::isfinite(p.lat) && std::isfinite(p.lon);
+}
+
+// Project an entire revolution in the map's own coordinates. The short
+// local trace on a station card has a different origin and cannot be reused.
+vector<StationPass> stationPasses(const SatelliteSky& sky,const Place& city,Tick utc,bool paths){
+    vector<StationPass> result;
+    if(!sky.crew || !city.valid() || !sky.computed || utc<sky.computed || utc-sky.computed>3600)return result;
+    auto offset=[&](const Place& p){
+        double d=distanceMiles(city.lat,city.lon,p.lat,p.lon);
+        double a=bearingTo(city,p.lat,p.lon)*radians;
+        return Satellite::Offset{d*std::sin(a),d*std::cos(a)};
+    };
+    for(const auto& orbit:sky.crew->entries){
+        Place p,next;double speed=0,alt=0;
+        if(!groundPoint(orbit,utc,p,&speed,&alt) || !(alt>0) ||
+           !groundPoint(orbit,utc+Satellite::horizon,next))continue;
+        StationPass pass;
+        auto& a=pass.contact;
+        a.name=orbit.id==25544?L"ISS":L"TIANGONG";
+        a.trackId=orbit.id;a.utc=utc;a.lat=p.lat;a.lon=p.lon;
+        a.miles=distanceMiles(city.lat,city.lon,p.lat,p.lon);
+        a.bearing=bearingTo(city,p.lat,p.lon);
+        int heading=int(std::round(bearingTo(p,next.lat,next.lon))+360)%360;
+        a.fields={{L"ALTITUDE",format(L"%.1f",alt),L"km"},{L"SPEED",format(L"%.2f",speed),L"km/s"},
+                  {L"TRACK",format(L"%03d",heading),L"°"},{L"PERIOD",format(L"%.1f",1440/orbit.rev),L"min"}};
+        pass.ahead=offset(next);
+        if(paths){
+            constexpr int half=96;
+            pass.path.reserve(2*half+1);
+            for(int i=-half;i<=half;++i){
+                auto dt=Tick(std::lround(std::abs(i)*43200./(half*orbit.rev)));
+                Place q;
+                if(!groundPoint(orbit,i<0?utc-dt:utc+dt,q)){pass.path.clear();break;}
+                pass.path.push_back(offset(q));
+            }
+        }
+        result.push_back(std::move(pass));
+    }
+    return result;
+}
+
 Instrument followStation(const SatelliteSky& sky,Tick utc){
     if(!sky.crew || !sky.computed || utc<sky.computed || utc-sky.computed>3600)return {};
     const auto& entries=sky.crew->entries;
-    constexpr double e2=.0066943799901413165;
     for(size_t n=0;n<entries.size();++n){
         const auto& orbit=entries[(utc/15+n)%entries.size()];
         StationView data;
         data.id=orbit.id;
         data.center.name=orbit.id==25544?L"ISS":L"TIANGONG";
-        // Rotate TEME into Earth-fixed coordinates at each sample time,
-        // then recover geodetic latitude/height on the WGS-84 ellipsoid.
         auto project=[&](Tick t,Place& p,double* speed=nullptr){
-            double r[3];
-            if(!propagate(orbit,t,r,speed))return false;
-            double xy=std::hypot(r[0],r[1]),lat=std::atan2(r[2],xy*(1-e2)),radius=0;
-            for(int i=0;i<5;++i){
-                double s=std::sin(lat);
-                radius=6378.137/std::sqrt(1-e2*s*s);
-                lat=std::atan2(r[2]+e2*radius*s,xy);
-            }
-            p.lat=lat/radians;
-            p.lon=std::remainder((std::atan2(r[1],r[0])-sgp::gstime(julian(double(t))))/radians,360.);
-            if(speed)data.altitudeKm=xy/std::cos(lat)-radius;
-            return std::isfinite(p.lat) && std::isfinite(p.lon);
+            return groundPoint(orbit,t,p,speed,speed?&data.altitudeKm:nullptr);
         };
         auto& p=data.center;
         if(!project(utc,p,&data.speedKmS)||!p.valid()||!(data.altitudeKm>0))continue;
@@ -255,6 +297,8 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
     if(!place.valid() || a.catalog.empty())return sky;
     sky.crew=a.crew;
     Observer viewer(place,utc);
+    vector<size_t> selected;
+    selected.reserve(mapFeedLimit+1);
     bool scan=!a.scanned || a.hideStarlink!=hideStarlink || a.hideNorad!=hideNorad || utc<a.scanned || utc-a.scanned>=60 ||
               a.observer.lat!=place.lat || a.observer.lon!=place.lon;
     auto consider=[&](size_t index){
@@ -277,8 +321,9 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
         item.name=orbit.name;item.id=orbit.id;
         auto found=std::lower_bound(items.begin(),items.end(),item.miles,
                     [](const Satellite& x,double distance){return x.miles<distance;});
+        selected.insert(selected.begin()+(found-items.begin()),index);
         items.insert(found,std::move(item));
-        if(items.size()>mapFeedLimit)items.pop_back();
+        if(items.size()>mapFeedLimit){items.pop_back();selected.pop_back();}
     };
     if(scan){
         a.nearby.clear();
@@ -288,6 +333,15 @@ SatelliteSky OrbitCatalog::predict(const Place& place,Tick utc,bool hideStarlink
         a.hideNorad=hideNorad;
         a.scanned=utc;
     }else for(auto i:a.nearby)consider(i);
+    // Only propagate the retained markers a second time. This is a local
+    // look-ahead, with one second of overlap between five-second samples.
+    Observer future(place,utc+Satellite::horizon);
+    for(size_t i=0;i<selected.size();++i){
+        double r[3];Satellite sat;
+        if(!propagate(a.catalog[selected[i]],utc+Satellite::horizon,r) || !future.project(r,sat))continue;
+        double d=sat.groundMiles(),az=sat.bearing*radians;
+        sky.mapObjects[i].ahead=Satellite::Offset{d*std::sin(az),d*std::cos(az)};
+    }
     const auto& all=sky.mapObjects;
     sky.objects.assign(all.begin(),all.begin()+std::min(mapHighlightLimit,all.size()));
     if(sky.objects.size()<mapHighlightLimit || sky.objects.back().miles>1000){

@@ -20,13 +20,13 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.15.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.1)** keeps the top row steady on the [animated regional map](#full-size-map) and shows aircraft motion between flight updates. Follow nearby flights, ships, weather, fires and satellites in either skin. You can also install the screen saver from the tray menu.
+**[Version 1.16.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.16.0)** takes the [full size map](#full-size-map) from your neighborhood to space. Follow local activity, see the ISS and Tiangong cross Earth in **Orbitals**, then explore Jupiter’s moons and all eight planets. Choose the views and the number of highlights per reading. The tour starts again near home without zooming all the way back.
 
 ## Choose what rotates
 
-In **Settings → Readings**, each of the eleven named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Returning to **Auto** turns every reading on, including optional inputs.
+In **Settings → Readings**, each of the eleven named [operating modes](INSTRUMENTS.md#operating-modes) starts with one [category](READINGS.md). Choose **Traffic** to turn on aircraft and ships. You can then add the Moon or the clock without leaving Traffic. Your current switches survive a restart. Selecting a named mode again restores its default readings, even if it is already selected. Choosing **Auto** restores the default reading switches. **Turn all on** still enables every reading.
 
-The [instrument guide](INSTRUMENTS.md) covers 83 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
+The [instrument guide](INSTRUMENTS.md) covers 84 additional readings, the sources behind them, optional inputs and regional coverage. Try a Moon phase dial, the USGS earthquake map, nearby radio repeaters or a live disk activity graph. Coverage varies by region and hardware.
 
 Open **Settings → Readings**. Choose a category on the left or scroll the entire list. Click the name of a disabled reading to enable it and see it immediately. Click an enabled name to lock or unlock the reading. An orange padlock means it stays visible through shuffles. Use the switch on the right to turn a reading off.
 
@@ -57,7 +57,7 @@ See the [Energy setup and source guide](INSTRUMENTS.md#energy) for supported sen
 
 ### Space stations and star chart
 
-Open **Settings → Readings → Space** and click **Space stations** or **Star chart**.
+Open **Settings → Readings → Space** and choose **Space stations**, **Orbitals** or **Star chart**.
 
 ![The ISS above the Pacific Northwest alongside the night sky over Tokyo](docs/stations-and-stars.png)
 
@@ -121,12 +121,12 @@ Quit the previous version from its tray icon. Back up any edits to `Skins\Evange
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.15.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.15.1) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.16.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.16.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `5ca1ff1102f5926efd304e0600513c67fabb61be5f216790914ff28b86739663` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `f1d7df79ded94f793a9d66eb6c64d9a54b089312e8f8eca15343727fbd9cc217` |
+| `norad-at-home.zip` | `873df31b6f64fbbc7d77eca56bfd94f674908aead2b4c51cb49e6cdcb428e677` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `6216f806bc502e4ada93df16a0d0c0bbce73274165edb82d82b8cc7a30a3dfad` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -209,7 +209,7 @@ A full **2×2** grid fits two large instruments and two horizontal strips in eac
 
 ![Rearranged 2×2 HUD with a simulated red temperature alert](docs/stacks-alert.png)
 
-Select a mode again to restore its default readings. **Auto** turns on every reading.
+Select a mode again to restore its default readings. **Auto** restores the default readings and leaves your location, appearance and map settings unchanged.
 
 ### Run at startup
 
@@ -221,7 +221,7 @@ If you move the executable, turn the switch back on from its new location. If Wi
 
 ### Readings
 
-**Battery is on by default** and appears when Windows reports a battery. **Sound effects** and **Ocean buoys** start off. The widget remembers your selection when you upgrade. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
+**Battery is on by default** and appears when Windows reports a battery. **Sound effects**, **Ocean buoys** and **Fire hotspots** start off. **Active fires** starts on. The widget remembers your selection when you upgrade. An orange switch is on. On upgrade, the weekly forecast starts on only if you already had weather enabled. When upgrading from a version without Marine traffic or Satellite grid, each new map initially follows your Flight grid switch.
 
 To add the time bar to any mode, open **Settings → Readings → Time and place** and enable **Date**, **Local clock** (or **UTC clock**) or **Uptime**. The fields divide the width evenly. Turn all three off to remove the bar.
 
@@ -430,7 +430,7 @@ The feed refreshes hourly. A last-minute delay may reach the HUD after the count
 
 ### Network and privacy
 
-The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). A fresh setup uses Tokyo and Celsius. The following nine readings start off. These are AM / FM radio, APRS traffic, Airport weather, Cell towers, HAM repeaters, Power plants, Starlink trains, Weather radio and Weather stations. All other readings start on. Review **Top processes**, **Audio spectrum**, **Network latency** and **Local inference** before sharing your screen. Electricity cost and smart plug data require your own rate or plug address. Saved switches take precedence when you upgrade.
+The additional instruments have [separate feed, privacy and refresh details](INSTRUMENTS.md#privacy-and-optional-inputs). A fresh setup uses Tokyo and Celsius. New installs and **Auto** leave 18 readings off. These are AM / FM radio, APRS traffic, Airport weather, Cell towers, Earthquakes, Fire hotspots, Flight restrictions, HAM repeaters, Highway traffic, Internet outages, Lightning, Ocean buoys, Passenger trains, Power plants, Reservoirs, Starlink trains, Weather radio and Weather stations. All other readings start on. Review **Top processes**, **Audio spectrum**, **Network latency** and **Local inference** before sharing your screen. Electricity cost and smart plug data require your own rate or plug address. Saved switches take precedence when you upgrade.
 
 **Network adapter** and **Public IP** start on. The HUD requests a plain-text IP address from [ipify](https://www.ipify.org/) over HTTPS when a route is available. It refreshes every 30 minutes, retries after five minutes on failure and checks again when the adapter or local address changes. The request contains no adapter name, local IP or sensor data. Addresses stay in memory and the HUD never writes them to its settings file.
 
@@ -466,17 +466,30 @@ A 16:9 screen fits two smaller panels per side. Ultrawide screens (2:1 or wider)
 
 [Watch the simulated map tour on ZIPFX](https://www.zipfx.net/norad-at-home.html#full-map).
 
-Full size map starts off. Turn on **Settings → General → Full size map** to use the same animated map in both places. The screen saver stays on the map. The desktop starts with the map, then alternates with the usual panels. Use **Hold layout** in the tray menu to stay on the current view. The top row keeps the normal desktop bar sizes and columns. Without any bars the map fills the widget. Choose **Evangelion** for a sector reticle and a striped telemetry panel.
+Full size map starts off. Turn on **Settings → General → Full size map** to use the same animated map in both places. Both the desktop widget and the screen saver stay on the map until you turn it off. Only the long bars above the map rotate. Use **Hold layout** to pause bar rotation. The top row keeps the normal desktop bar sizes and columns. Without any bars the map fills the widget. Choose **Evangelion** for a sector reticle and a striped telemetry panel.
 
-The selected city stays at the center. The map starts with the densest nearby group and zooms out between categories. The sidebar highlights up to **eight contacts per category**, even if just one category is enabled. Extra markers remain visible. The nearest reports are selected first, with the [flight priority rules](#flight-grid) for aircraft. One contact gets ten seconds, two get five seconds each, and larger groups get four seconds per contact. Long APRS comments get extra time. The sidebar shows the next three categories when space allows. After the last stop, the map returns home.
+The regular map stays centered on your city. The map starts with the densest nearby group and zooms out between categories. Enter **1–64** in **Per reading** next to **Full size map** to choose how many contacts to highlight at each stop. The default is **8**. The widget and screen saver share this setting. Each reading shows up to the chosen number of available contacts. The air pollution map gets one view. Highlights start closest to your city and work outward. Extra markers stay visible. This also applies to aircraft on the full size map. The separate [Air Traffic panel](#flight-grid) keeps its flight priority rules. One contact gets ten seconds, two get five seconds each, and larger groups get four seconds per contact. Long APRS comments get extra time. The sidebar shows the next three categories when space allows. After the geographic stops, the map visits **Orbitals → Juno dashboard → Planets** in that order. It skips disabled or unavailable views, then starts a fresh local view without zooming back through the earlier stops.
 
-**Air pollution map** gets its own turn with a full-color hexagonal grid and estimated AQI beside cities. **Weather radar** adds subtle clouds and rain throughout the tour where data is available. **Active fires** keeps red location markers and available US perimeter outlines in view. **Fire hotspots** uses red squares for satellite detections. These can include non-fire heat sources, and wildfire outlines can be incomplete or delayed. Other contacts stay dimmed until their turn.
+At a radius of **3,600 miles** from the center to the top of the map, ordinary satellites begin to fade. By **5,400 miles** they disappear. A thin blue rim marks the edge of the world wherever the map extends beyond it. The map keeps its distance and bearing scale, so land near the outer edge can look stretched.
+
+![Orbitals shows station tracks and the upcoming Juno and Planets views using sample data](docs/orbitals.png)
+
+Choose these views independently under **Settings → Readings → Space**.
+
+- **Space stations** keeps the ISS and Tiangong on the regular, city-centered map. Its separate card follows one station at a time.
+- **Orbitals** shows a wide view of Earth with both station tracks. Solid lines show recent positions. Dashes and an arrow show the predicted path. Both stop at the visible horizon. The sidebar measures distance and bearing from your city. If your saved settings predate Orbitals, it starts with the same setting as Space stations.
+- **Juno dashboard** shows Jupiter and its four Galilean moons. When spacecraft tracking is available, a marker shows Juno or an arrow points toward it beyond the frame.
+- **Planets** shows the eight planets around the Sun. The angles follow current positions. Distances and planet sizes are schematic.
+
+Enable **Star chart** to see constellations, bright stars, the Sun, Moon and planets in the space around Earth. The sky updates once a minute using the selected location and current time. The stars follow the direction of the map camera, so Earth hides part of the sky. These layers add no network requests.
+
+**Air pollution map** gets its own turn with a full-color hexagonal grid. When the grid doesn’t fit the full map, it fades into the terrain along a circular edge. Cities inside the overlay show estimated AQI. **Weather radar** adds subtle clouds and rain throughout the tour where data is available. **Active fires** keeps red location markers and available US perimeter outlines in view. **Fire hotspots** uses red squares for satellite detections. These can include non-fire heat sources, and wildfire outlines can be incomplete or delayed. Other contacts stay dimmed until their turn.
 
 Airports, mountain peaks and fire lookouts stay in the background and never take a turn in the sidebar. Cell towers start off on a new setup.
 
-Choose the feeds in **Settings → Readings**. The map uses their existing refresh schedules, filters and coverage. It aims to fit at least eight reports per type when available. Crowded areas show smaller dots and fewer labels. A satellite marker shows the point on Earth directly below the satellite. The full-size map can widen a flight query from 25 to 75 miles to show up to twenty nearby aircraft in sparse areas. The desktop flight grid keeps its 25-mile radius. **Settings → Aircraft → Government aircraft only** filters both views using military flags, recognized agency callsigns and operator names. The filter starts off. A tanker callsign alone does not qualify, and incomplete operator data can hide a public aircraft. Switching the filter reuses the current report. If fewer than eight qualify, the map shows as many as the feed provides.
+Choose the feeds in **Settings → Readings**. The map uses their existing refresh schedules, filters and coverage. The map frames the nearest reports for your chosen count when available. Crowded areas show smaller dots and fewer labels. A satellite marker shows the point on Earth directly below the satellite. The full-size map can widen a flight query from 25 to 75 miles to show up to twenty nearby aircraft in sparse areas. The desktop flight grid keeps its 25-mile radius. **Settings → Aircraft → Government aircraft only** filters both views using military flags, recognized agency callsigns and operator names. The filter starts off. A tanker callsign alone does not qualify, and incomplete operator data can hide a public aircraft. Switching the filter reuses the current report. If fewer aircraft qualify, the map shows as many as the feed provides.
 
-The sidebar counter shows progress through the highlights. **In view** counts all contacts in the frame, including the dimmed layers. New reports normally enter the next round. Newly recognized priority aircraft can take the next available slot during an aircraft stop. Contacts that leave the view are skipped. Aircraft and vessels move only when their category is featured. A fresh speed and course can give the marker a short estimated start behind the first known position. After that it glides between reports. Trails use only observed positions. When updates slow down, **REPLAY** marks movement from a cached aircraft report up to five minutes old. The marker stops at the reported position, with **CACHED** beside the observation time. Aircraft never project beyond the last fix. A pair of orange chevrons points toward the selected contact while it is outside the frame.
+The sidebar counter shows progress through the highlights. **In view** counts all contacts in the frame, including the dimmed layers. New arrivals wait for the next round. If objects move, the next highlight goes to the closest remaining contact in the group. Contacts that leave the view are skipped. Aircraft and vessels move only when their category is featured. A fresh speed and course can give the marker a short estimated start behind the first known position. After that it glides between reports. Trails use only observed positions. When updates slow down, **REPLAY** marks movement from a cached aircraft report up to five minutes old. The marker stops at the reported position, with **CACHED** beside the observation time. Aircraft never project beyond the last fix. A pair of orange chevrons points toward the selected contact while it is outside the frame.
 
 Marine traffic refreshes about once a minute in this view. While aircraft are featured, requests can be as close as 10 seconds apart. The [adsb.lol anonymous limit](https://www.adsb.lol/docs/open-data/api) is shared per IP. The app saves up to 16 requests for bursts and earns one request every 200 seconds. Provider limits and gaps in coverage can slow updates.
 

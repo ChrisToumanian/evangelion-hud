@@ -62,14 +62,63 @@ vector<Zone> zones(){
     return result;
 }
 }
-// J2000 sky vertices are shared by the stars and constellation lines.
-// Transform once per minute, independent of the display clock's time zone.
-Instrument starChart(const Place& p,Tick utc){
-    if(!p.valid())return {};
+namespace {
     struct SkyStar {int ra,dec,mag;const wchar_t* name;};
     struct SkyEdge {unsigned short a,b;};
     struct SkyGroup {const wchar_t* name;int begin,end,rank;};
     #include <sky/catalog.inc>
+}
+
+// Around the Earth the chart covers the full sphere. West/east wrap at
+// the local zenith, north is up, and the nadir is hidden behind Earth.
+// All bodies and constellation segments use the same frame and epoch.
+WorldSky worldSky(const Place& p,Tick utc){
+    WorldSky sky;
+    if(!p.valid() || !utc)return sky;
+    auto time=Astronomy_TimeFromDays((double(utc)-epoch)/86400.);
+    auto rotation=Astronomy_Rotation_EQJ_HOR(&time,Astronomy_MakeObserver(p.lat,p.lon,0));
+    if(rotation.status!=ASTRO_SUCCESS)return sky;
+    auto chart=[&](astro_vector_t vector,float magnitude){
+        auto v=Astronomy_RotateVector(rotation,vector);
+        return WorldSky::Dot{float(std::atan2(-v.y,-v.z)/(180*deg)),
+                             float(-std::atan2(v.x,std::hypot(v.y,v.z))/(90*deg)),magnitude};
+    };
+    struct Body {astro_body_t id;const wchar_t* name;};
+    for(auto body:{Body{BODY_SUN,L"Sun"},Body{BODY_MOON,L"Moon"},Body{BODY_MERCURY,L"Mercury"},
+                   Body{BODY_VENUS,L"Venus"},Body{BODY_MARS,L"Mars"},Body{BODY_JUPITER,L"Jupiter"},
+                   Body{BODY_SATURN,L"Saturn"},Body{BODY_URANUS,L"Uranus"},Body{BODY_NEPTUNE,L"Neptune"}}){
+        auto v=Astronomy_GeoVector(body.id,time,ABERRATION);
+        if(v.status==ASTRO_SUCCESS)sky.bodies.push_back({chart(v,0),body.name});
+    }
+    for(auto& star:catalog){
+        astro_spherical_t pos{ASTRO_SUCCESS,star.dec/1e4,star.ra/1e4,1};
+        auto point=chart(Astronomy_VectorFromSphere(pos,time),star.mag/100.f);
+        sky.stars.push_back(point);
+        if(*star.name && star.mag<=135)sky.bright.push_back({point,star.name});
+    }
+    for(auto group:groups){
+        StarView::Figure figure;
+        figure.name=group.name;figure.score=group.rank;
+        for(int i=group.begin;i<group.end;++i){
+            auto [a,b]=edges[i];
+            auto from=sky.stars[a],to=sky.stars[b];
+            // Split a line crossing the seam into its two visible ends.
+            if(std::abs(from.x-to.x)>1){
+                float dx=from.x>to.x?2.f:-2.f;
+                to.x+=dx;figure.lines.push_back({from,to});
+                to.x-=dx;from.x-=dx;
+            }
+            figure.lines.push_back({from,to});
+        }
+        sky.figures.push_back(std::move(figure));
+    }
+    return sky;
+}
+
+// J2000 sky vertices are shared by the stars and constellation lines.
+// Transform once per minute, independent of the display clock's time zone.
+Instrument starChart(const Place& p,Tick utc){
+    if(!p.valid())return {};
     auto time=Astronomy_TimeFromDays((double(utc)-epoch)/86400.);
     auto observer=Astronomy_MakeObserver(p.lat,p.lon,0);
     auto rotation=Astronomy_Rotation_EQJ_HOR(&time,observer);

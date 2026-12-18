@@ -367,7 +367,6 @@ struct App {
         if(!config.readingOn(id))return;
         if(hidden)showHud();
         auto now=GetTickCount64();
-        if(!saver.window)widget.schedule(config,now,false,false,true);
         if(extra(id))board.show(model,id,now);
         else model.layout.reveal(id,now);
         update();
@@ -379,7 +378,7 @@ struct App {
         auto current=worker.latest();
         auto active=config.active();
         bool wasMap=widget.showing;
-        if(!saver.window && !hidden)widget.schedule(active,now,model.layout.held,next);
+        if(!saver.window && !hidden)widget.configure(active);
         if(!saver.window)active.fullMap=widget.showing;
         auto displayed=saver.window?&saver.image.displayed:widget.showing?&widget.image.displayed:nullptr;
         board.update(model,active,settings,now,orbitPath,hidden,displayed);
@@ -509,7 +508,8 @@ struct App {
         if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
         const bool passData=active.on(Iss) || (active.on(HamPass) && board.demand[HamPass]) ||
             (active.on(TrainsSky) && board.demand[TrainsSky]) || (active.on(TotalSats) && board.demand[TotalSats]) ||
-            (active.on(CrewStations) && board.demand[CrewStations]);
+            (active.on(CrewStations) && board.demand[CrewStations]) ||
+            (active.on(Orbitals) && board.demand[Orbitals]);
         if(active.on(Satellites)||passData){
             const bool showing=active.on(Satellites) && !hidden && (full || board.demand[Satellites] || (!saver.window && model.layout.shows(Satellites)));
             const bool catalogDue=passData && !hidden && (!sat.sky.computed || utc>=sat.sky.computed+1800);
@@ -695,7 +695,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.15.1   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.16.0   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");

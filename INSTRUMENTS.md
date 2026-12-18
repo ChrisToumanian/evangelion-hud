@@ -1,6 +1,6 @@
 # NORAD@home instrument guide
 
-This guide covers Auto, eleven category modes and 83 additional readings in NORAD@home. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
+This guide covers Auto, eleven category modes and 84 additional readings in NORAD@home. Date, uptime and clock share a rotating wide bar. Provider names, station identifiers and reports retain their original spelling.
 
 ![Examples of the Moon, earthquakes, repeaters, daylight, space weather and airports](docs/instrument-preview.png)
 
@@ -22,7 +22,7 @@ These are informational displays. Network delays, outages, model errors and inco
 
 ## Operating modes
 
-Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. When you select a named mode, its [category](READINGS.md) switches on and the other readings switch off. Add or remove any reading. The current selection survives a restart. Choose a mode again to restore its default readings, even if that mode is already active. Returning to **Auto** turns on every reading, including battery, public IP, audio spectrum, network probes and process names.
+Choose **Operating mode** in the tray menu or at the top of **Settings → Readings**. When you select a named mode, its [category](READINGS.md) switches on and the other readings switch off. Add or remove any reading. The current selection survives a restart. Choose a mode again to restore its default readings, even if that mode is already active. Choosing **Auto** restores the default reading switches. Use **Clear all** followed by **Turn all on** to enable every reading.
 
 | Mode | Readings |
 | --- | --- |
@@ -31,7 +31,7 @@ Choose **Operating mode** in the tray menu or at the top of **Settings → Readi
 | [Network](READINGS.md#network) | Download, upload, adapter, public IP and Internet outages |
 | [Traffic](READINGS.md#traffic) | Aircraft, marine traffic, cruise ships and temporary flight restrictions |
 | [Radio](READINGS.md#radio) | Radio stations, propagation, cell towers and amateur passes |
-| [Space](READINGS.md#space) | Launches, satellites, crewed stations, star chart, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
+| [Space](READINGS.md#space) | Launches, satellites, crewed stations, Orbitals, star chart, solar activity, astronomy, Voyager, the Deep Space Network and Juno |
 | [Environment](READINGS.md#environment) | Weather, earthquakes, air, fire, ocean and other conditions |
 | [Global](READINGS.md#global) | Counts, subsea cables and reservoirs |
 | [Local](READINGS.md#local) | Rail, roads, snowpack, pressure, stations and airport weather |
@@ -91,6 +91,7 @@ ORDER BY ?mmsi
 | Solar activity | [NOAA SWPC](https://services.swpc.noaa.gov/) Kp, solar wind, proton density, Bz, F10.7 radio flux, G/R/S scales and a logarithmic GOES X-ray history. An X-class reading or a level 3 or greater event can trigger priority. | 15 min |
 | ISS visibility | [CelesTrak](https://celestrak.org/) and [SGP4](https://github.com/aholinch/sgp4). Up to six days ahead, limited by element age. Requires at least 10° elevation, a sunlit spacecraft and a Sun at least 6° below the observer’s horizon. Cloud cover and obstructions can prevent observation. | Local prediction every 30 min |
 | Space stations | Follows ISS (25544) and Tiangong’s Tianhe core (48274) independently of the local satellite filters. [SGP4](https://github.com/aholinch/sgp4) estimates the ground track from the shared [CelesTrak](https://celestrak.org/) cache. The marker represents the station, regardless of current crew occupancy. | Local each second, station changes every 15 s, shared catalog every 6 h |
+| Orbitals | Uses the same [CelesTrak](https://celestrak.org/) data and [SGP4](https://github.com/aholinch/sgp4) predictions to plot the near side of Earth with station tracks. | Local updates, shared catalog every 6 h |
 | Star chart | [Astronomy Engine](https://github.com/cosinekitty/astronomy) projects the [D3-Celestial](https://github.com/ofrohn/d3-celestial) stars and figures for all 88 constellations. The chart highlights up to 12 prominent figures above the horizon and up to seven bright objects. During daylight only the Sun and Moon can be selected. The calculation assumes clear skies. | Offline every minute |
 | Moon, Sun | [Astronomy Engine](https://github.com/cosinekitty/astronomy) phase, illumination, distance, rise and set, civil twilight and local sky positions. Moon shading is schematic. | Local every 5 min |
 | Planets | [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates Sun-relative positions and velocities for Mercury through Neptune. Viewed from ecliptic north, longitude increases counterclockwise from the right. Rings are evenly spaced and planet sizes are exaggerated. The selected planet shows its distance in AU, orbital speed, ecliptic longitude and latitude, and light travel time from the Sun. | Local every 5 min |
@@ -200,7 +201,7 @@ The 24-hour clock, Julian date, GPS week, local mean sidereal time, Maidenhead g
 
 ## Privacy and optional inputs
 
-The initial selection leaves ten readings off. These are AM / FM radio, APRS traffic, Airport weather, Cell towers, HAM repeaters, Ocean buoys, Power plants, Starlink trains, Weather radio and Weather stations. Use **Settings → Readings** to turn individual features off, including local audio analysis, process names, latency checks and local inference queries. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
+New installs and **Auto** leave 18 readings off. These are AM / FM radio, APRS traffic, Airport weather, Cell towers, Earthquakes, Fire hotspots, Flight restrictions, HAM repeaters, Highway traffic, Internet outages, Lightning, Ocean buoys, Passenger trains, Power plants, Reservoirs, Starlink trains, Weather radio and Weather stations. Use **Settings → Readings** to turn individual features off, including local audio analysis, process names, latency checks and local inference queries. Internet providers receive your IP address. Regional queries can include the selected city coordinates, a bounding box, or the nearest station ID. The HUD uses the configured city and does not request GPS. Turn off readings individually to stop polling. Some pairs share a provider. Turn off both to stop their shared request. Downloaded reports are held in memory except for the existing weather and orbital caches.
 
 Create a folder named `HUD-sources` beside the EXE to supply your own data. Files are UTF-8 CSV with headers, comma separators and a 4 MiB limit per file. Use decimal degrees and UTC ISO timestamps such as `2026-12-16T15:14:00Z`. Use current timestamps for live inputs. The HUD rejects stale rows and rows too far in the future. Replace the file atomically if another program writes it. Only the first four optional fields are displayed.
 

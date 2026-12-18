@@ -41,6 +41,24 @@ struct StarView {
     double sunAltitude=0;
 };
 Instrument starChart(const Place& place,Tick utc);
+
+// Normalized full-sky panorama seen looking inward along the city's
+// vertical. Separate from the local, upward-facing sky chart.
+struct WorldSky {
+    using Dot=StarView::Dot;
+    struct Body {Dot point;const wchar_t* name;};
+    vector<Dot> stars;
+    vector<StarView::Figure> figures;
+    vector<Body> bodies,bright;
+};
+WorldSky worldSky(const Place& place,Tick utc);
+
+struct StationPass {
+    Contact contact;
+    Satellite::Offset ahead;
+    vector<Satellite::Offset> path;
+};
+vector<StationPass> stationPasses(const SatelliteSky& sky,const Place& city,Tick utc,bool paths);
 Series stationViews(Metric feed,const Config& c,Tick utc);
 void appendDsnHistory(Instrument& current,const Instrument& previous);
 Instrument readDsn(const string& xml,Tick utc);
@@ -130,6 +148,26 @@ struct LocalReader {
     LocalReader();
     ~LocalReader();
     Series read(const Config& c,Tick utc,Metric selected,const ReadingSet* demand=nullptr);
+};
+// The full map has a fixed miles-per-pixel scale. Fit one circle to both
+// the measured grid and the viewport, without stretching or repeating data.
+// The compact card and an exact fit keep their original edge-to-edge field.
+struct PollutionMask {
+    float inverseSquare=0;
+    PollutionMask(int width,int height,int range){
+        constexpr float halfX=AirField::span/2.f,halfY=AirField::spacing*(AirField::rows/2);
+        if(!range || !height || !width)return;
+        float horizontal=float(range)*width/height;
+        if(horizontal==halfX && range==halfY)return;
+        float radius=std::min({horizontal,float(range),halfX,halfY});
+        inverseSquare=1.f/(radius*radius);
+    }
+    float opacity(float east,float north)const{
+        float r2=(east*east+north*north)*inverseSquare;
+        // Smooth the outer 22 percent without a square root per pixel.
+        float t=std::clamp((1-r2)*2.5f,0.f,1.f);
+        return t*t*(3-2*t);
+    }
 };
 bool mapSource(Metric id);
 struct Instruments {
