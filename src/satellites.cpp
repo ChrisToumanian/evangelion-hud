@@ -29,9 +29,22 @@ struct Orbit {
 
 template<typename T> bool number(Field field,T& n){
     if(field.empty())return false;
+#ifdef __APPLE__
+    // libc++ on older macOS releases has integer-only from_chars.
+    if constexpr(std::is_floating_point_v<T>){
+        if(field.size()>64)return false;
+        char buffer[65]{};
+        std::memcpy(buffer,field.data(),field.size());
+        char* end=nullptr;
+        n=strtod(buffer,&end);
+        return end==buffer+field.size() && std::isfinite(n);
+    }else
+#endif
+    {
     auto end=field.data()+field.size();
     auto result=std::from_chars(field.data(),end,n);
     return result.ec==std::errc() && result.ptr==end && std::isfinite(double(n));
+    }
 }
 wstring decode(Field field){
     if(field.empty() || field.size()>128)return {};

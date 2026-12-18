@@ -1,5 +1,7 @@
 #include "instruments.hpp"
-#ifndef __APPLE__
+#ifdef __APPLE__
+#include "catalog.hpp"
+#else
 #include <compressapi.h>
 #endif
 #include <cstring>
@@ -68,11 +70,11 @@ const vector<vector<POINT>>& continents(){
         while(std::getline(file,line)){
             auto& ring=out.emplace_back();
             for(auto& field:columns(line,'\t')){
-                POINT pt;
 #ifdef __APPLE__
-    int x,y;
+                int x,y;
                 if(sscanf(field.c_str(),"%d %d",&x,&y)==2)ring.push_back({x,y});
 #else
+                POINT pt;
                 if(sscanf(field.c_str(),"%ld %ld",&pt.x,&pt.y)==2)ring.push_back(pt);
 #endif
             }

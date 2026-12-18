@@ -591,12 +591,7 @@ void Instruments::update(Model& m,const Config& c,Settings& s,Tick tick,const ws
         card.offline=true;card.headline=notices[id].empty()?c.tr(L"Updating…"):notices[id];
         card.caption=channel(id).source;card.legend=L"—";
     }
-    if(s.window && s.readingList){
-        for(auto& spec:channels)if(s.reports[spec.id]!=notices[spec.id]){
-            s.reports[spec.id]=notices[spec.id];changed=true;
-        }
-        if(changed)s.sync();
-    }
+    s.updateReports(notices,changed);
 }
 void Instruments::transitions(Model& m,const Config& c,Tick tick){
     auto utc=m.viewUtc;

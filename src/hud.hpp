@@ -966,7 +966,13 @@ RECT anchor(RECT work,int width,int height,int corner,int margin);
 inline RECT anchor(RECT work,int size,int corner,int margin){return anchor(work,size,size,corner,margin);}
 vector<Screen> screens();
 
-#ifndef __APPLE__
+#ifdef __APPLE__
+// The native menu reads the current reports when it opens.
+struct Settings {
+    std::array<wstring,EndMetric> reports;
+    void updateReports(const std::array<wstring,EndMetric>& values,bool){reports=values;}
+};
+#else
 constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21, previewMsg=WM_APP+24, shuffleMsg=WM_APP+25;
 struct PlaceSearch {
     wstring query,notice;
@@ -1004,6 +1010,14 @@ struct Settings {
     void paintItem(const DRAWITEMSTRUCT& item);
     bool checked(int id) const;
     void sync();
+    void updateReports(const std::array<wstring,EndMetric>& values,bool changed){
+        if(!window || !readingList)return;
+        for(auto& spec:channels)if(reports[spec.id]!=values[spec.id]){
+            reports[spec.id]=values[spec.id];
+            changed=true;
+        }
+        if(changed)sync();
+    }
     int px(int x) const {return MulDiv(x,dpi,96);}
     void open(HWND parent,Config& settings,bool show=true,HWND dialogOwner=nullptr);
     void updateStatus(wstring text);

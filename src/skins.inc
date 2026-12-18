@@ -226,12 +226,12 @@ const vector<Skin>& skins(){
         builtin(13,L"Amp",L"Amp.json");
         builtin(14,L"Jet",L"Jet.json");
         const size_t included=items.size();
-        const auto path=settingsPath(false);
 #ifdef __APPLE__
         vector<bool> overridden(included);
         for(auto& [name,bytes]:mac::userSkins()){
             auto n=bytes.size();
 #else
+        const auto path=settingsPath(false);
         const auto folder=path.substr(0,path.find_last_of(L"\\/")+1)+L"Skins";
         auto attrs=GetFileAttributesW(folder.c_str());
         if(attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) || (attrs&FILE_ATTRIBUTE_REPARSE_POINT))return items;

@@ -19,7 +19,7 @@ enum {Ok,UnitPixel,CoordinateSpaceDevice,CoordinateSpaceWorld,CombineModeInterse
       InterpolationModeBilinear,PixelOffsetModeHalf,WrapModeTileFlipXY,FlushIntentionSync,
       StringTrimmingEllipsisCharacter,StringTrimmingNone};
 enum {FontStyleRegular,FontStyleBold,FontStyleItalic,FontStyleBoldItalic};
-enum {StringFormatFlagsNoWrap=1,StringFormatFlagsNoClip=2,StringFormatFlagsMeasureTrailingSpaces=4};
+enum {StringFormatFlagsLineLimit=8,StringFormatFlagsNoWrap=1,StringFormatFlagsNoClip=2,StringFormatFlagsMeasureTrailingSpaces=4};
 enum StringAlignment {StringAlignmentNear,StringAlignmentCenter,StringAlignmentFar};
 struct PointF {
     float X,Y;
@@ -212,7 +212,7 @@ public:
         }
     }
     void SetClip(RectF r,int=0){CGContextClipToRect(c,r);}
-    void SetClip(GraphicsPath* p,int=0){
+    void SetClip(const GraphicsPath* p,int=0){
         CGContextAddPath(c,p->path);
         if(p->mode==FillModeAlternate)CGContextEOClip(c);else CGContextClip(c);
     }

@@ -124,7 +124,9 @@ static vector<wstring> noteLines(const wstring& text,int columns){
             width+=cells;
             if(ch==L' ')space=i+1;
             ++i;
+#if WCHAR_MAX <= 0xffff
             if(IS_HIGH_SURROGATE(ch) && i<text.size() && IS_LOW_SURROGATE(text[i]))++i;
+#endif
         }
         if(i<text.size() && text[i]!=L' ' && space>start)i=space;
         lines.push_back(text.substr(start,i-start));

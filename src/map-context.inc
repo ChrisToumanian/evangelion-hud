@@ -208,7 +208,7 @@ struct Context {
                 g.SetClip(&land,CombineModeIntersect);
                 g.SetInterpolationMode(InterpolationModeBilinear);
                 g.SetPixelOffsetMode(PixelOffsetModeHalf);
-                g.DrawImage(&image,Rect(-halfWidth,-halfHeight,2*halfWidth,2*halfHeight),0,0,w,h,UnitPixel);
+                g.DrawImage(&image,Gdiplus::Rect(-halfWidth,-halfHeight,2*halfWidth,2*halfHeight),0,0,w,h,UnitPixel);
                 g.Restore(state);
             }
         }

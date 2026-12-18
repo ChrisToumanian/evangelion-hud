@@ -320,8 +320,13 @@ struct Painter {
             box(10,y,12,2.65f,hot);
             box(24,y,12,2.65f,hot);
         }
-        if(skin)type(L"hud@windows",43,14,101,16,ink(Skin::Paper),Skin::Title);
-        else label(L"hud@windows",44,15,100,14,hot,false,mono);
+#ifdef __APPLE__
+        constexpr auto systemTag=L"hud@macOS";
+#else
+        constexpr auto systemTag=L"hud@windows";
+#endif
+        if(skin)type(systemTag,43,14,101,16,ink(Skin::Paper),Skin::Title);
+        else label(systemTag,44,15,100,14,hot,false,mono);
         label(info.architecture,137,15,41,11.5f,ice,true,mono);
         if(!skin)label(L"------------",44,30,91,11,line,false,mono);
         else stroke(44,30,config.decorativeJapanese?119.f:178.f,30,faded(ice,109),.8f);

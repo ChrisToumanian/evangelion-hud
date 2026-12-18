@@ -187,9 +187,4 @@ MediaReader::MediaReader():impl(new Impl){}
 MediaReader::~MediaReader()=default;
 Song MediaReader::poll(Tick now){return impl->poll(now);}
 
-wstring playbackTime(double seconds){
-    if(!std::isfinite(seconds)||seconds<0||seconds>7*86400)return L"";
-    int s=int(seconds);
-    return s>=3600?format(L"%d:%02d:%02d",s/3600,s/60%60,s%60):format(L"%02d:%02d",s/60,s%60);
-}
 }
