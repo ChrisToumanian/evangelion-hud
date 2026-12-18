@@ -25,7 +25,7 @@ cp third_party/sky/LICENSE "$resources/Sky.txt"
 cp third_party/picojson-LICENSE.txt "$resources/"
 # Keep objects outside the bundle. Never link stale objects from previous builds.
 clang $ARCH_FLAGS -O2 -std=c11 -c third_party/astronomy/astronomy.c -o build/obj/astronomy.o
-sources=(src/{aircraft,cooling,cruises,dsn,restrictions,data,energy,ephemeris,feeds,full-map,instruments,juno,language,launch,layout,map,marine,receivers,render,satellites,screensaver,stations}.cpp macos/*.mm)
+sources=(macos/*.mm src/{aircraft,cooling,cruises,dsn,restrictions,data,energy,ephemeris,feeds,full-map,instruments,juno,language,launch,layout,map,marine,receivers,render,satellites,screensaver,stations}.cpp)
 objects=(build/obj/astronomy.o)
 compile() {
     local source=$1

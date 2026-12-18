@@ -2,7 +2,7 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #include <curl/curl.h>
-#import <ServiceManagement/ServiceManagement.h>
+#import "settings.hpp"
 #include <cassert>
 
 namespace hud {int previews();}
@@ -11,25 +11,20 @@ CGImageRef snapshot(hud::Engine::Image,bool);
 static NSString* label(const std::wstring& text){
     return [NSString stringWithUTF8String:mac::utf8(text).c_str()]?:@"";
 }
-static NSMenu* submenu(NSMenu* parent,NSString* title){
-    NSMenuItem* item=[parent addItemWithTitle:title action:nil keyEquivalent:@""];
-    item.submenu=[[NSMenu alloc] initWithTitle:title];
-    return item.submenu;
-}
-
-// The menu bar is the only interactive part of the widget. An ordinary
-// desktop click or trackpad gesture always goes straight to the Finder.
+// Ordinary desktop clicks go straight to the Finder. Only Settings and
+// the screen saver accept input.
 @interface HUDWindow : NSWindow
 @end
 @implementation HUDWindow
 - (BOOL)canBecomeKeyWindow {return !self.ignoresMouseEvents;}
 @end
 
-@interface Controller : NSObject <NSApplicationDelegate,NSMenuDelegate>
+@interface Controller : NSObject <NSApplicationDelegate,NSMenuDelegate,HUDSettingsOwner>
 @end
 @implementation Controller {
     NSStatusItem* status;
     HUDWindow* window;
+    HUDSettings* settings;
     CALayer* canvas;
     int testStage;
     dispatch_queue_t renderer;
@@ -106,6 +101,7 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
 }
 - (void)startSaver {
+    [settings.window makeFirstResponder:nil];
     saver=YES;origin=NSEvent.mouseLocation;
     [self configure];
     canvas.contents=nil;
@@ -139,10 +135,12 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     if(testStage==1){
         assert(window.ignoresMouseEvents && !window.opaque);
         [self menuNeedsUpdate:status.menu];
-        assert(status.menu.numberOfItems>6);
+        auto entry=[status.menu itemWithTitle:@"Settings…"];
+        assert(entry && !entry.submenu && status.menu.numberOfItems<=8);
+        [status.menu performActionForItemAtIndex:[status.menu indexOfItem:entry]];
         testStage=2;
         fprintf(stderr,"Switching on Full size map from the running app.\n");
-        [self invoke:[status.menu itemWithTitle:@"Full size map"]];
+        [settings exerciseControls];
         assert(config.fullMap);
     }else if(testStage==2){
         assert(engine->wall && engine->wall->widget && engine->wall->survey.mapWidth>0);
@@ -233,11 +231,6 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     }
     [self configure];[self tick];
 }
-- (void)colorChanged:(NSColorPanel*)panel {
-    auto rgb=[panel.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-    config.color=RGB(lround(rgb.redComponent*255),lround(rgb.greenComponent*255),lround(rgb.blueComponent*255));
-    [self save];
-}
 - (void)powerRate {
     [NSApp activateIgnoringOtherApps:YES];
     NSAlert* dialog=[NSAlert new];
@@ -260,6 +253,7 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     }
 }
 - (void)location {
+    if(searching){NSBeep();return;}
     [NSApp activateIgnoringOtherApps:YES];
     NSAlert* dialog=[NSAlert new];
     dialog.messageText=@"Find a city";
@@ -291,148 +285,50 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
             [list selectItemAtIndex:0];alert.accessoryView=list;
             [alert addButtonWithTitle:@"Use location"];[alert addButtonWithTitle:@"Cancel"];
             if([alert runModal]==NSAlertFirstButtonReturn && list.indexOfSelectedItem>=0){
-                config.place=result.matches[list.indexOfSelectedItem];[self save];
+                config.place=result.matches[list.indexOfSelectedItem];[self save];[settings reload];
             }
         });
     });
 }
-- (void)invoke:(NSMenuItem*)sender {
-    void (^handler)(void)=sender.representedObject;
-    handler();
+- (hud::Grid)widgetGrid {
+    auto screen=[self screen];
+    CGFloat scale=screen.backingScaleFactor;
+    NSSize size=screen.visibleFrame.size;
+    return hud::fitGrid({L"",{0,0,int(size.width*scale),int(size.height*scale)},unsigned(scale*96),true},config);
 }
+- (void)revealReading:(hud::Metric)metric {reveal=metric;}
+- (void)openSettings:(id)sender {
+    if(!settings)settings=[[HUDSettings alloc] initWithConfig:&config owner:self];
+    [settings present];
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication*)app hasVisibleWindows:(BOOL)visible {
+    if(!saver)[self openSettings:nil];
+    return YES;
+}
+- (void)screenSaver:(id)sender {[self startSaver];}
+- (void)toggleWidget:(id)sender {
+    hidden=!hidden;
+    if(hidden)[window orderOut:nil];
+    [self configure];[self tick];
+}
+- (void)holdLayout:(id)sender {held=!held;dirty=YES;[self tick];}
+- (void)shuffleNow:(id)sender {shuffle=dirty=YES;[self tick];}
 - (void)menuNeedsUpdate:(NSMenu*)root {
     [root removeAllItems];
-    auto item=[&](NSMenu* menu,NSString* title,bool on,void (^handler)(void)){
-        NSMenuItem* entry=[menu addItemWithTitle:title action:@selector(invoke:) keyEquivalent:@""];
+    // Store selectors and a long-lived target, never a captured menu builder.
+    auto item=[&](NSString* title,SEL action,NSString* key=@""){
+        auto entry=[root addItemWithTitle:title action:action keyEquivalent:key];
         entry.target=self;
-        entry.representedObject=[handler copy];
-        entry.state=on?NSControlStateValueOn:NSControlStateValueOff;
         return entry;
     };
-    auto toggle=[&](NSMenu* menu,const wchar_t* name,bool hud::Config::*key){
-        item(menu,label(config.tr(name)),config.*key,^{config.*key=!(config.*key);[self save];});
-    };
-    auto choices=[&](NSMenu* menu,NSString* title,int hud::Config::*key,auto&& values,NSString* suffix){
-        auto sub=submenu(menu,title);
-        for(int number:values)item(sub,[NSString stringWithFormat:@"%d%@",number,suffix],config.*key==number,
-            ^{config.*key=number;[self save];});
-    };
-    item(root,@"Start screen saver",false,^{[self startSaver];});
-    item(root,hidden?@"Show widget":@"Hide widget",false,^{
-        hidden=!hidden;
-        if(hidden)[window orderOut:nil];
-        [self configure];[self tick];
-    });
-    item(root,@"Hold layout",held,^{held=!held;dirty=YES;[self tick];});
-    item(root,@"Shuffle now",false,^{shuffle=dirty=YES;[self tick];});
+    item([label(config.tr(L"Settings")) stringByAppendingString:@"…"],@selector(openSettings:),@",");
     [root addItem:NSMenuItem.separatorItem];
-    auto mode=submenu(root,label(config.tr(L"Operating mode")));
-    for(int i=0;i<hud::ModeCount;++i)
-        item(mode,label(config.tr(hud::modes[i])),config.mode==i,^{config.selectMode(hud::Mode(i));[self save];});
-    auto readings=submenu(root,label(config.tr(L"Readings")));
-    auto pinned=submenu(readings,@"Lock readings");
-    item(readings,@"Enable all",false,^{config.setAllReadings(true);[self save];});
-    item(readings,@"Clear all",false,^{config.setAllReadings(false);[self save];});
-    [readings addItem:NSMenuItem.separatorItem];
-    for(int i=1;i<hud::ModeCount;++i){
-        auto group=submenu(readings,label(config.tr(hud::modes[i])));
-        for(int j=0;j<hud::ReadingEnd;++j){
-            auto metric=hud::Metric(j);
-            if(metric==hud::Count || metric==hud::EndMetric)continue;
-            int category=metric==hud::LaunchBar?hud::SpaceMode:hud::SystemMode;
-            if(metric>hud::EndMetric?category!=i:!hud::inMode(hud::Mode(i),metric))continue;
-            auto entry=item(group,label(config.tr(hud::readingName(metric))),config.readingOn(metric),^{
-                bool on=!config.readingOn(metric);
-                config.setReading(metric,on);
-                if(on && metric<hud::EndMetric)reveal=metric;
-                [self save];
-            });
-            if(hud::macSupported(metric) && config.readingOn(metric)){
-                item(pinned,entry.title,config.locks[metric],^{
-                    auto fit=hud::fitGrid({L"",{0,0,int(display.size.width),int(display.size.height)},96,true},config);
-                    if(config.toggleLock(metric,fit.capacity(),fit.columns*fit.lanes())){
-                        if(config.locks[metric] && metric<hud::EndMetric)reveal=metric;
-                        [self save];
-                    }else NSBeep();
-                });
-            }
-            switch(metric){
-                case hud::GpuWatts:case hud::CpuWatts:case hud::Vram:case hud::Health:case hud::LocalAI:
-                case hud::PcPower:case hud::EnergyUse:case hud::PowerCost:
-                    entry.title=[entry.title stringByAppendingString:@" (CSV)"];
-                    break;
-                default:break;
-            }
-            if(!hud::macSupported(metric)){
-                entry.title=[entry.title stringByAppendingString:@" (unavailable)"];
-                entry.state=NSControlStateValueOff;entry.action=nil;
-            }
-        }
-    }
-    auto skins=submenu(root,label(config.tr(L"Skin")));
-    for(size_t i=0;i<hud::skins().size();++i){
-        item(skins,label(hud::skins()[i].name),config.skin==i,^{
-            config.skin=i;config.color=config.skinPrimary();[self save];
-        });
-    }
-    toggle(root,L"Full size map",&hud::Config::fullMap);
-    NSMenu* options=submenu(root,label(config.tr(L"Settings")));
-    auto login=SMAppService.mainAppService;
-    BOOL enabled=login.status==SMAppServiceStatusEnabled || login.status==SMAppServiceStatusRequiresApproval;
-    item(options,@"Open at login",enabled,^{
-        NSError* error=nil;
-        BOOL ok=enabled?[login unregisterAndReturnError:&error]:[login registerAndReturnError:&error];
-        if(!ok && error)[[NSAlert alertWithError:error] runModal];
-        else if(login.status==SMAppServiceStatusRequiresApproval)[SMAppService openSystemSettingsLoginItems];
-    });
-    auto city=item(options,searching?@"Searching…":[@"Location · " stringByAppendingString:label(config.place.name)],false,^{[self location];});
-    if(searching)city.action=nil;
-    auto appearance=submenu(options,label(config.tr(L"Appearance")));
-    item(appearance,@"Primary color…",false,^{
-        NSColorPanel* panel=NSColorPanel.sharedColorPanel;
-        panel.color=[NSColor colorWithSRGBRed:GetRValue(config.color)/255. green:GetGValue(config.color)/255.
-                              blue:GetBValue(config.color)/255. alpha:1];
-        [panel setTarget:self];[panel setAction:@selector(colorChanged:)];
-        [NSApp activateIgnoringOtherApps:YES];[panel orderFront:nil];
-    });
-    auto corners=submenu(appearance,@"Corner");
-    for(int i=0;i<4;i++)item(corners,label(config.tr(hud::corners[i])),config.corner==i,^{config.corner=i;[self save];});
-    auto displayMenu=submenu(appearance,@"Display");
-    item(displayMenu,@"Primary",config.monitor.empty(),^{config.monitor.clear();[self save];});
-    for(NSScreen* screen in NSScreen.screens){
-        auto name=mac::wide(screen.localizedName.UTF8String);
-        item(displayMenu,screen.localizedName,config.monitor==name,^{config.monitor=name;[self save];});
-    }
-    constexpr int sizes[]={1,2,3,4,5,6,7,8,9,10},brightness[]={20,40,60,80,100},limits[]={1,2,4,6,8,10,12,16,24,32,48,64};
-    choices(appearance,@"Brightness",&hud::Config::brightness,brightness,@"%");
-    choices(appearance,@"Scale",&hud::Config::scale,hud::scales,@"%");
-    choices(appearance,@"Columns",&hud::Config::columns,sizes,@"");
-    choices(appearance,@"Rows",&hud::Config::rows,sizes,@"");
-    choices(options,@"Switching pace",&hud::Config::switchSeconds,hud::switchIntervals,@" s");
-    choices(options,@"Highlights per category",&hud::Config::mapHighlights,limits,@"");
-    choices(options,@"Launch radius",&hud::Config::launchRadius,hud::launchRadii,@" mi");
-    item(options,@"Electricity rate…",false,^{[self powerRate];});
-    auto languages=submenu(options,@"Language");
-    for(size_t i=0;i<std::size(hud::locales);++i)
-        item(languages,label(hud::locales[i].name),size_t(config.language)==i,^{config.language=hud::Language(i);[self save];});
-    toggle(options,L"Shuffle sections",&hud::Config::shuffle);
-    toggle(options,L"Animations",&hud::Config::animate);
-    toggle(options,L"Sound effects",&hud::Config::tones);
-    toggle(options,L"Decorative Japanese",&hud::Config::decorativeJapanese);
-    toggle(options,L"Use UTC",&hud::Config::useUtc);
-    toggle(options,L"Fahrenheit",&hud::Config::fahrenheit);
-    toggle(options,L"Show public IP",&hud::Config::publicIp);
-    toggle(options,L"Government aircraft only",&hud::Config::governmentAircraftOnly);
-    toggle(options,L"Hide stationary vessels",&hud::Config::hideStationary);
-    toggle(options,L"Air traffic map",&hud::Config::aircraftMap);
-    toggle(options,L"Marine traffic map",&hud::Config::marineMap);
-    toggle(options,L"Satellite map",&hud::Config::satelliteMap);
-    toggle(options,L"Prioritize alerts",&hud::Config::priority);
-    toggle(options,L"Hide Starlink",&hud::Config::hideStarlink);
-    toggle(options,L"Hide NORAD satellites",&hud::Config::hideNorad);
-    toggle(options,L"SpaceX only",&hud::Config::spaceXOnly);
+    item(@"Start screen saver",@selector(screenSaver:));
+    item(hidden?@"Show widget":@"Hide widget",@selector(toggleWidget:));
+    item(@"Hold layout",@selector(holdLayout:)).state=held?NSControlStateValueOn:NSControlStateValueOff;
+    item(@"Shuffle now",@selector(shuffleNow:));
     [root addItem:NSMenuItem.separatorItem];
-    item(root,@"Quit NORAD@home",false,^{[NSApp terminate:nil];}).keyEquivalent=@"q";
+    item(@"Quit NORAD@home",@selector(terminate:),@"q").target=NSApp;
 }
 @end
 
