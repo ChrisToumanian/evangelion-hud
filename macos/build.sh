@@ -38,7 +38,7 @@ printf '%s\n' "${sources[@]}" | xargs -P 4 -n 1 /bin/bash -c 'compile "$1"' _
 for file in "${sources[@]}"; do objects+=("build/obj/$(basename "$file").o"); done
 exe="$app/Contents/MacOS/NORAD"
 clang++ $ARCH_FLAGS "${objects[@]}" -o "$exe" -framework Cocoa -framework QuartzCore -framework ServiceManagement -framework CoreText -framework IOKit -framework ImageIO -framework CoreAudio -lcurl -lxml2
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -verify_arch arm64 x86_64
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ ${1:-} = --test ]]; then

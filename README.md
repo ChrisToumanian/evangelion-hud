@@ -1,5 +1,7 @@
 # NORAD@home
 
+**Testing on a Mac?** See the [macOS test build, setup and porting guide](macos/README.md). This branch keeps the Windows build available alongside the native Mac app.
+
 NORAD@home is a **free, open-source OSINT tool** for Windows. Our mission is to make live data feeds about our world easy for anyone to explore, from the aircraft overhead to the spacecraft talking to Earth.
 
 Open-source intelligence (OSINT) starts with a question you can investigate using public information. Which ship is passing the harbor? How far away was that earthquake? Which spacecraft is NASA tracking right now? NORAD@home brings those public feeds together in one lightweight desktop widget.

@@ -87,8 +87,22 @@ wstring restorePreferences(const wstring& portable,const wstring& local,Config& 
     return portable;
 }
 #endif
+#ifndef __APPLE__
+// A reader may briefly hold the previous settings file open after a save.
+// Retry only sharing conflicts and keep the last good file on disk.
+static bool retryFileAccess(DWORD error,unsigned attempt){
+    if(attempt>=4 || (error!=ERROR_SHARING_VIOLATION && error!=ERROR_LOCK_VIOLATION &&
+                       error!=ERROR_ACCESS_DENIED))return false;
+    Sleep(5u<<attempt);
+    return true;
+}
+#endif
 static bool loadObject(const wstring& path,Json& obj){
     FILE* f=_wfopen(path.c_str(),L"rb");
+#ifndef __APPLE__
+    for(unsigned i=0;!f && retryFileAccess(GetLastError(),i);++i)
+        f=_wfopen(path.c_str(),L"rb");
+#endif
     if(!f)return false;
     // Allow settings saved by v1.5.0 with ten fully populated mode selections.
     string bytes(65536,'\0');
@@ -110,7 +124,10 @@ static bool saveObject(const wstring& path,const picojson::object& obj){
     DWORD written=0;
     bool ok=WriteFile(f,encoded.data(),DWORD(encoded.size()),&written,nullptr)&&written==encoded.size();
     CloseHandle(f);
-    if(ok && MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
+    for(unsigned i=0;ok;++i){
+        if(MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
+        if(!retryFileAccess(GetLastError(),i))break;
+    }
     DeleteFileW(tmp.c_str());return false;
 #endif
 }

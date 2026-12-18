@@ -29,3 +29,19 @@ jobs:
             build/previews/*.png
           if-no-files-found: error
           retention-days: 14
+  intel:
+    needs: mac
+    runs-on: macos-15-intel
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: NORAD-at-home-mac
+      - name: Test the same app on an Intel Mac
+        run: |
+          shasum -a 256 -c SHA256.txt
+          ditto -x -k NORAD-at-home-mac.zip .
+          codesign --verify --strict NORAD@home.app
+          mkdir -p build/previews
+          NORAD@home.app/Contents/MacOS/NORAD --test
+          NORAD@home.app/Contents/MacOS/NORAD --smoke

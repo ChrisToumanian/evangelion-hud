@@ -3293,7 +3293,13 @@ int main(int argc,char** argv){
         selection.selectMode(EnergyMode);selection.energyRate=.312;selection.plugIp=L"192.168.0.123";
         CHECK(saveConfig(path,selection) && loadConfig(path,restored));
         CHECK(restored.mode==EnergyMode && restored.plugIp==selection.plugIp && restored.energyRate==.312);
+        // Simulate a reader briefly preventing atomic replacement on Windows.
+        auto previous=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+        CHECK(previous!=INVALID_HANDLE_VALUE);
+        auto release=std::async(std::launch::async,[previous]{Sleep(12);CloseHandle(previous);});
         selection.setAllReadings(false);
+        CHECK(saveConfig(path,selection));
+        release.get();
         for(int i=0;i<ModeCount;++i){
             selection.mode=Mode(i);
             CHECK(saveConfig(path,selection) && loadConfig(path,restored));
