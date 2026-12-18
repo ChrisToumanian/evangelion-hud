@@ -1,0 +1,99 @@
+#include "engine.hpp"
+#import <Cocoa/Cocoa.h>
+#include <cassert>
+
+// Take a copy before handing memory to Core Animation. The next animation
+// tick restores and reuses the same working pixels on the render queue.
+CGImageRef snapshot(hud::Engine::Image image,bool opaque){
+    if(!image.pixels || image.w<=0 || image.h<=0)return nullptr;
+    auto data=CFDataCreate(nullptr,(UInt8*)image.pixels,size_t(image.w)*image.h*4);
+    auto provider=CGDataProviderCreateWithCFData(data);
+    auto rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto alpha=opaque?kCGImageAlphaNoneSkipFirst:kCGImageAlphaPremultipliedFirst;
+    auto result=CGImageCreate(image.w,image.h,8,32,image.w*4,rgb,kCGBitmapByteOrder32Little|uint32_t(alpha),
+                              provider,nullptr,false,kCGRenderingIntentDefault);
+    CGColorSpaceRelease(rgb);CGDataProviderRelease(provider);CFRelease(data);
+    return result;
+}
+
+namespace hud {
+static void save(const char* name,Engine::Image image,bool opaque){
+    size_t lit=0,empty=0;
+    for(int i=0;i<image.w*image.h;++i){
+        if((image.pixels[i]&0xffffff)>0x303030)++lit;
+        if(!(image.pixels[i]>>24))++empty;
+    }
+    assert(lit>500 && (opaque || empty>500));
+    auto frame=snapshot(image,opaque);
+    NSBitmapImageRep* bitmap=[[NSBitmapImageRep alloc] initWithCGImage:frame];
+    CGImageRelease(frame);
+    auto path=[NSString stringWithFormat:@"build/previews/%s.png",name];
+    auto data=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    assert([data writeToFile:path atomically:YES]);
+    fprintf(stderr,"Rendered %s (%d x %d)\n",name,image.w,image.h);
+}
+int previews(){
+    // No provider calls or personal settings in test renders. Reuse a short
+    // flight fixture so the map is reproducible even on an offline laptop.
+    Config c;
+    assert(skins().size()>=7 && skins()[Skin::Amp].amp && skins()[Skin::Jet].scope);
+    assert(!tile('e').empty() && !continents().empty());
+    assert(mac::wide(mac::utf8(L"東京 / São Paulo"))==L"東京 / São Paulo");
+    auto utc=utcSeconds(),now=GetTickCount64();
+    auto model=std::make_unique<Model>();
+    auto& m=*model;
+    m.layout.rng.seed(72);
+    m.air.select(c.place);
+    AircraftFeed traffic;
+    traffic.ok=true;
+    for(unsigned i=0;i<8;++i){
+        Flight plane;
+        plane.call=format(L"TEST%03u",100+i);
+        plane.address=i+1;plane.miles=4+2.65*i;plane.bearing=i*137%360;plane.track=(i*77+42)%360;
+        plane.altitudeFt=3000+i*1700;plane.groundSpeedKt=195+12*i;
+        traffic.planes.push_back(plane);
+        traffic.mapPlanes.push_back(plane);
+    }
+    m.air.accept(std::move(traffic),c.place,now);
+    clocks(m.instruments,c,utc);
+    ephemeris(m.instruments,c.place,utc);
+    m.instruments[StarChart]=starChart(c.place,utc);
+    assert(m.instruments[WorldTime].points.size()==10);
+    Sampler samples;
+    auto sample=samples.poll(bit(Ram)|bit(SystemInfo),L"1920 × 1080");
+    assert(!sample[Ram].digits.empty());
+    c.setAllReadings(false);
+    for(auto id:{Aircraft,Clock,LocalDate,Uptime,Ram,GraphBar})c.setReading(id,true);
+    m.layout.grid={800,1,1};
+    m.showAircraft(now);
+    m.update(c,sample,now);
+    Surface screen;
+    assert(screen.resize(m.layout.grid));
+    for(size_t i=0;i<7;i++){
+        c.skin=i;c.color=c.skinPrimary();
+        m.arrange(c);
+        screen.render(m,c);
+        auto name="widget-"+std::to_string(i);
+        save(name.c_str(),{screen.pixels,screen.grid.width(),screen.grid.visibleHeight()},false);
+    }
+    c.skin=0;c.color=c.skinPrimary();
+    c.fullMap=true;
+    auto wall=std::make_unique<SaverFrame>();
+    m.layout.grid=SaverFrame::gridFor(1920,1080);
+    m.update(c,sample,now);
+    assert(wall->render(m,c,1920,1080,utc,now));
+    save("map",{wall->pixels.data(),wall->width,wall->height},true);
+    c.fullMap=false;
+    for(auto id:{StarChart,Moon,Sun,Daylight,Planets,WorldTime,Julian,GpsWeek,Sidereal,SystemInfo})c.setReading(id,true);
+    c.skin=Skin::Evangelion;c.color=c.skinPrimary();
+    m.update(c,sample,now);
+    assert(wall->render(m,c,1920,1080,utc,now));
+    save("wall",{wall->pixels.data(),wall->width,wall->height},true);
+    auto file=mac::wide(NSTemporaryDirectory().fileSystemRepresentation)+mac::wide(NSUUID.UUID.UUIDString.UTF8String);
+    assert(saveConfig(file,c));
+    Config restored;
+    assert(loadConfig(file,restored) && restored.skin==c.skin && restored.mask==c.mask);
+    std::filesystem::remove(mac::path(file));
+    return 0;
+}
+}

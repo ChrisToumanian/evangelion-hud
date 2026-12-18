@@ -16,7 +16,7 @@ cp third_party/sky/LICENSE "$resources/Sky.txt"
 cp third_party/picojson-LICENSE.txt "$resources/"
 # Keep objects outside the bundle. Never link stale objects from previous builds.
 clang -O2 -std=c11 -c third_party/astronomy/astronomy.c -o build/obj/astronomy.o
-sources=(src/{aircraft,cruises,dsn,restrictions,data,energy,ephemeris,feeds,full-map,instruments,juno,language,launch,layout,map,marine,receivers,render,satellites,screensaver,stations}.cpp macos/*.mm)
+sources=(src/{aircraft,cooling,cruises,dsn,restrictions,data,energy,ephemeris,feeds,full-map,instruments,juno,language,launch,layout,map,marine,receivers,render,satellites,screensaver,stations}.cpp macos/*.mm)
 objects=(build/obj/astronomy.o)
 compile() {
     local source=$1
@@ -28,7 +28,7 @@ export -f compile
 printf '%s\n' "${sources[@]}" | xargs -P 4 -n 1 /bin/bash -c 'compile "$1"' _
 for file in "${sources[@]}"; do objects+=("build/obj/$(basename "$file").o"); done
 exe="$app/Contents/MacOS/NORAD"
-clang++ "${objects[@]}" -o "$exe" -framework Cocoa -framework CoreText -framework IOKit -framework ImageIO -framework CoreAudio -lcurl -lxml2
+clang++ "${objects[@]}" -o "$exe" -framework Cocoa -framework QuartzCore -framework CoreText -framework IOKit -framework ImageIO -framework CoreAudio -lcurl -lxml2
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ ${1:-} = --test ]]; then
