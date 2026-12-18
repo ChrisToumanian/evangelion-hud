@@ -10,6 +10,14 @@
 @end
 @implementation HUDPage
 - (BOOL)isFlipped {return YES;}
+- (void)drawRect:(NSRect)dirty {
+    // The native window normally supplies this backing. Paint it in the
+    // root view as well so saved previews have the same contrast.
+    if(self==self.window.contentView){
+        [self.window.backgroundColor setFill];
+        NSRectFill(dirty);
+    }
+}
 @end
 
 namespace {
@@ -20,7 +28,7 @@ enum Action {
     Skin, Tint, ResetColor, Brightness, Decoration, Display, Corner, Margin,
     Columns, Rows, Scale, Mode, All, Gov, Ships, Starlink, Norad, AirMap,
     SeaMap, SatMap, SpaceX, Radius, HideEmpty, Search,
-    Reading=100, Lock=Reading+hud::ReadingEnd
+    Reading=100, Lock=Reading+hud::ReadingEnd, Show=Lock+hud::ReadingEnd
 };
 NSString* text(const std::wstring& value){
     return [NSString stringWithUTF8String:mac::utf8(value).c_str()]?:@"";
@@ -178,7 +186,7 @@ bool fileSource(hud::Metric metric){
     auto map=card(page,0,26,648,76);
     fullMap=[self toggle:map y:1 title:L"Full size map" key:FullMap on:c->fullMap];
     caption(map,@"Use the entire widget and screen saver for one map.",14,43,345).textColor=NSColor.secondaryLabelColor;
-    caption(map,[self tr:L"Per reading"],373,43,156).alignment=NSTextAlignmentRight;
+    caption(map,c->language==hud::Language::English?@"Highlights per reading":[self tr:L"Per reading"],360,43,169).alignment=NSTextAlignmentRight;
     count=[[NSTextField alloc] initWithFrame:NSMakeRect(540,39,52,24)];
     count.alignment=NSTextAlignmentCenter;
     [(NSTextFieldCell*)count.cell setSendsActionOnEndEditing:YES];
@@ -361,8 +369,10 @@ bool fileSource(hud::Metric metric){
             bool on=supported && c->readingOn(metric);
             if(supported && !on)all=false;
             NSString* name=[self tr:hud::readingName(metric)];
+            auto alias=metric==hud::Aircraft?[self tr:L"Aircraft"]:metric==hud::Satellites?[self tr:L"Satellites"]:@"";
             if(query.length && ![name localizedCaseInsensitiveContainsString:query] &&
-               ![category localizedCaseInsensitiveContainsString:query])continue;
+               ![category localizedCaseInsensitiveContainsString:query] &&
+               ![alias localizedCaseInsensitiveContainsString:query])continue;
             if(!block){
                 caption(list,category,2,y+4,w-4,true).textColor=NSColor.systemOrangeColor;
                 y+=28;
@@ -371,8 +381,11 @@ bool fileSource(hud::Metric metric){
             int x=8+(n%2)*(w/2),row=6+(n/2)*35;
             if(!supported)name=[name stringByAppendingString:@"  ·  unavailable"];
             else if(fileSource(metric))name=[name stringByAppendingString:@"  ·  CSV"];
-            auto title=caption(block,name,x+5,row+8,w/2-101);
-            if(!supported)title.textColor=NSColor.disabledControlTextColor;
+            auto title=[self button:block rect:NSMakeRect(x+3,row+2,w/2-98,29) title:name key:Show+i];
+            title.bordered=NO;
+            title.alignment=NSTextAlignmentLeft;
+            title.enabled=supported;
+            title.toolTip=name;
             auto pin=[NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:c->locks[i]?@"lock.fill":@"lock.open"
                                       accessibilityDescription:nil] target:nil action:nil];
             pin.frame=NSMakeRect(x+w/2-93,row+4,26,25);
@@ -407,8 +420,11 @@ bool fileSource(hud::Metric metric){
     NSInteger key=sender.tag;
     if(key==Search){[self refreshReadings:NO];return;}
     if(key>=Reading){
-        bool lock=key>=Lock;
-        auto metric=hud::Metric(key-(lock?Lock:Reading));
+        // Clicking the name enables a reading, then pins or unpins it.
+        // Turning a reading off always requires its own switch.
+        bool title=key>=Show;
+        auto metric=hud::Metric(key-(title?Show:key>=Lock?Lock:Reading));
+        bool lock=title?c->readingOn(metric):key>=Lock;
         if(lock){
             auto grid=[owner widgetGrid];
             if(!c->toggleLock(metric,grid.capacity(),grid.columns*grid.lanes())){
@@ -418,7 +434,7 @@ bool fileSource(hud::Metric metric){
                 [alert beginSheetModalForWindow:self.window completionHandler:nil];
                 return;
             }
-        }else c->setReading(metric,[(NSSwitch*)sender state]==NSControlStateValueOn);
+        }else c->setReading(metric,title || [(NSSwitch*)sender state]==NSControlStateValueOn);
         if((lock?c->locks[metric]:c->readingOn(metric)) && metric<hud::EndMetric)
             [owner revealReading:metric];
         [owner save];
@@ -519,13 +535,31 @@ bool fileSource(hud::Metric metric){
     tabs.selectedSegment=Traffic;
     [self tabChanged:tabs];
     [self capture:@"traffic.png"];
+    auto filter=(NSSwitch*)[page viewWithTag:Gov];
+    assert(filter && !c->governmentAircraftOnly);
+    filter.state=NSControlStateValueOn;
+    [filter sendAction:filter.action to:filter.target];
+    assert(c->governmentAircraftOnly);
+    filter.state=NSControlStateValueOff;
+    [filter sendAction:filter.action to:filter.target];
+    assert(!c->governmentAircraftOnly);
     tabs.selectedSegment=Readings;
     [self tabChanged:tabs];
     assert(scroll.documentView.frame.size.height>scroll.bounds.size.height);
     [self capture:@"readings.png"];
-    search.stringValue=@"flight";
+    search.stringValue=@"air";
     [search sendAction:search.action to:search.target];
     assert([scroll.documentView viewWithTag:Reading+hud::Aircraft]);
+    assert(![scroll.documentView viewWithTag:Reading+hud::Cpu]);
+    auto flight=(NSSwitch*)[scroll.documentView viewWithTag:Reading+hud::Aircraft];
+    flight.state=NSControlStateValueOff;
+    [flight sendAction:flight.action to:flight.target];
+    assert(!c->readingOn(hud::Aircraft));
+    for(bool locked:{false,true,false}){
+        auto name=(NSButton*)[scroll.documentView viewWithTag:Show+hud::Aircraft];
+        [name sendAction:name.action to:name.target];
+        assert(c->readingOn(hud::Aircraft) && c->locks[hud::Aircraft]==locked);
+    }
     tabs.selectedSegment=General;
     [self tabChanged:tabs];
     [self exerciseMapSwitch:YES];

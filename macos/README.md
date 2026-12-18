@@ -16,7 +16,7 @@ Open **N@ → Settings…**. Changes apply immediately and survive a restart.
 
 - **General** has **Full size map** and the number of highlights per reading (1–64). Click the city name to change Tokyo. The clock follows the computer’s time zone unless you enable UTC. You can also set the shuffle speed, temperature units and startup behavior. macOS may ask for approval to run at login.
 - **Appearance** controls the skin, primary color, brightness, display, corner and widget grid. Switching skins loads the new primary color. Reset restores it after a custom choice.
-- **Readings** puts every category in one searchable list. An operating mode selects a starting set. Use the switches to customize it, or lock an enabled reading to keep it in the layout. Auto restores the original selection. Unavailable sensors are dimmed.
+- **Readings** puts every category in one searchable list. An operating mode selects a starting set. Click a reading’s name to enable it. Click again to lock or unlock it. Use its switch to turn it off. Auto restores the original selection. Unavailable sensors are dimmed.
 - **Traffic** contains filters for aircraft, vessels, satellites and launches. The trackers share the city in General.
 
 With **Full size map** on, the widget and screen saver each give the area below the top strips to one map. The map follows enabled readings. Give the first feeds time to arrive. Turn the switch off to return to individual panels.

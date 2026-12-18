@@ -160,7 +160,8 @@ static NSString* label(const std::wstring& text){
         testStage=6;
         [settings exerciseMapSwitch:NO];
     }else{
-        assert(window.ignoresMouseEvents && !saver);
+        assert(window.ignoresMouseEvents && !saver && !engine->wall);
+        [settings close];
         testStage=0;
         fprintf(stderr,"Passed AppKit menu, full size widget map, screen saver map and return to desktop.\n");
         [NSApp terminate:nil];
