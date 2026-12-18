@@ -1,0 +1,37 @@
+#!/bin/bash
+# Everything needed to build the app ships with Apple's command line tools.
+set -eu
+cd "$(dirname "$0")/.."
+export MACOSX_DEPLOYMENT_TARGET=13.0
+app="build/NORAD@home.app"
+resources="$app/Contents/Resources"
+mkdir -p "$resources" "$app/Contents/MacOS" build/obj
+cp macos/Info.plist "$app/Contents/"
+cp -R Skins "$resources/"
+cp third_party/maps/*.bin third_party/energy/plants.bin third_party/stations/catalog.bin "$resources/"
+cp LICENSE "$resources/"
+cp third_party/astronomy/LICENSE "$resources/Astronomy.txt"
+cp third_party/sky/LICENSE "$resources/Sky.txt"
+cp third_party/picojson-LICENSE.txt "$resources/"
+# Keep objects outside the bundle. Never link stale objects from previous builds.
+clang -O2 -std=c11 -c third_party/astronomy/astronomy.c -o build/obj/astronomy.o
+sources=(src/{aircraft,cruises,data,energy,ephemeris,feeds,full-map,instruments,juno,language,launch,layout,map,marine,receivers,render,satellites,screensaver,stations}.cpp macos/*.mm)
+objects=(build/obj/astronomy.o)
+compile() {
+    local source=$1
+    local flags=(-O2 -std=c++17 -Isrc -Imacos -isystem third_party -Wall -Wno-deprecated-declarations)
+    if [[ $source = *.mm ]]; then flags+=(-fobjc-arc); fi
+    clang++ "${flags[@]}" -c "$source" -o "build/obj/$(basename "$source").o"
+}
+export -f compile
+printf '%s\n' "${sources[@]}" | xargs -P 4 -n 1 /bin/bash -c 'compile "$1"' _
+for file in "${sources[@]}"; do objects+=("build/obj/$(basename "$file").o"); done
+exe="$app/Contents/MacOS/NORAD"
+clang++ "${objects[@]}" -o "$exe" -framework Cocoa -framework CoreText -framework IOKit -framework ImageIO -framework CoreAudio -lcurl
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+if [[ ${1:-} = --test ]]; then
+    mkdir -p build/previews
+    "$exe" --test
+fi
+ditto -c -k --keepParent "$app" build/NORAD-at-home-mac.zip

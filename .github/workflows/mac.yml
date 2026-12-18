@@ -1,0 +1,27 @@
+name: Mac test build
+on:
+  push:
+    branches: [feature/macos]
+permissions:
+  contents: read
+concurrency:
+  group: mac-testing
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and test on Apple silicon
+        run: bash macos/build.sh --test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NORAD-at-home-mac
+          path: |
+            build/*.zip
+            build/previews/*.png
+          if-no-files-found: error
+          retention-days: 14

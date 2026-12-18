@@ -1,9 +1,14 @@
 #include "instruments.hpp"
 #include "screensaver.hpp"
 #include "phosphor.hpp"
+#ifdef __APPLE__
+#include <type_traits>
+#include "quartz.hpp"
+#else
 #include <objidl.h>
 #include <type_traits>
 #include <gdiplus.h>
+#endif
 #include "map-symbols.hpp"
 #include "counter.hpp"
 #include "aero.hpp"
@@ -149,6 +154,21 @@ void MotionLayer::restore(uint32_t* pixels,int width){
     saved.clear();
 }
 
+#ifdef __APPLE__
+Surface::~Surface()=default;
+bool Surface::resize(Grid next){
+    if(next.cell<=0 || next.columns<1 || next.columns>maxGrid || next.rows<1 || next.rows>maxGrid)return false;
+    if(size!=next.cell || grid.columns!=next.columns || grid.rows!=next.rows){
+        motion.clear();
+        titles.clear();
+        backing.resize(size_t(next.width())*next.height());
+        pixels=backing.data();
+    }
+    grid=next;
+    size=next.cell;
+    return true;
+}
+#else
 Surface::~Surface(){
     if(dc){SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);}
 }
@@ -173,6 +193,7 @@ bool Surface::resize(Grid next){
     bitmap=dib;pixels=static_cast<uint32_t*>(bits);size=next.cell;
     return true;
 }
+#endif
 
 namespace {
 const Color red(255,65,39);

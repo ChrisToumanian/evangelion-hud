@@ -1,6 +1,8 @@
 #include "instruments.hpp"
+#ifndef __APPLE__
 #include <shlobj.h>
 #include <winhttp.h>
+#endif
 #include <picojson.h>
 
 namespace hud {
@@ -44,6 +46,7 @@ static wstring str(const Json& obj,const char* key){
 static Place location(const Json& obj){
     return {str(obj,"name"), num(obj,"latitude",999),num(obj,"longitude",999),str(obj,"region")};
 }
+#ifndef __APPLE__
 wstring settingsPath(bool fallback){
     if(fallback) {
         wchar_t folder[MAX_PATH]{};
@@ -83,6 +86,7 @@ wstring restorePreferences(const wstring& portable,const wstring& local,Config& 
     c.color=c.skinPrimary();
     return portable;
 }
+#endif
 static bool loadObject(const wstring& path,Json& obj){
     FILE* f=_wfopen(path.c_str(),L"rb");
     if(!f)return false;
@@ -97,6 +101,9 @@ static bool loadObject(const wstring& path,Json& obj){
 static bool saveObject(const wstring& path,const picojson::object& obj){
     if(path.empty())return false;
     auto encoded=Json(obj).serialize(true);
+#ifdef __APPLE__
+    return mac::writeFile(path,encoded);
+#else
     auto tmp=path+format(L".%lu.tmp",GetCurrentProcessId());
     HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(f==INVALID_HANDLE_VALUE)return false;
@@ -105,6 +112,7 @@ static bool saveObject(const wstring& path,const picojson::object& obj){
     CloseHandle(f);
     if(ok && MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
     DeleteFileW(tmp.c_str());return false;
+#endif
 }
 
 void EnergyMeter::load(const wstring& file){
@@ -434,6 +442,11 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
     const bool orbit=!wcscmp(host,L"celestrak.org");
     const bool marine=!wcscmp(host,L"ais.openwaters.io");
     const size_t limit=cap?cap:orbit?8*1024*1024:marine?4*1024*1024:schedule?3*1024*1024:retrySeconds?1024*1024:262144;
+#ifdef __APPLE__
+    auto data=mac::download(host,path,limit,schedule,retrySeconds);
+    if(!data.empty())recordReceipt(host,path,data.size());
+    return data;
+#else
     using Handle=std::unique_ptr<void,decltype(&WinHttpCloseHandle)>;
     Handle session(WinHttpOpen(L"norad-at-home/1.11 (https://github.com/ChrisToumanian/norad-at-home)",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
     if(!session)return {};
@@ -474,6 +487,7 @@ static string download(const wchar_t* host,const wstring& path,bool schedule=fal
         data.append(block,n);
     }
     return {};
+#endif
 }
 string downloadFeed(const wchar_t* host,const wstring& path){
     // Fixed provider allowlist at call sites. Never follow externally supplied URLs.

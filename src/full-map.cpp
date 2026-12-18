@@ -1,7 +1,12 @@
 #include "full-map.hpp"
 #include "phosphor.hpp"
+#ifdef __APPLE__
+#include "quartz.hpp"
+#include <dispatch/dispatch.h>
+#else
 #include <objidl.h>
 #include <gdiplus.h>
+#endif
 #include "map-symbols.hpp"
 #include "counter.hpp"
 #include "aero.hpp"
@@ -1779,6 +1784,11 @@ static void terrain(const FullMapView& view,vector<uint32_t>& pixels){
             }
         }
     } job{view,pixels};
+#ifdef __APPLE__
+    // Each worker claims a distinct band. Wait for all bands before publishing the map.
+    dispatch_apply_f(bands,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),&job,
+                     [](void* context,size_t){static_cast<Job*>(context)->run();});
+#else
     auto work=CreateThreadpoolWork([](PTP_CALLBACK_INSTANCE,void* state,PTP_WORK){
         static_cast<Job*>(state)->run();
     },&job,nullptr);
@@ -1788,6 +1798,7 @@ static void terrain(const FullMapView& view,vector<uint32_t>& pixels){
         WaitForThreadpoolWorkCallbacks(work,FALSE);
         CloseThreadpoolWork(work);
     }
+#endif
 }
 
 // Project one scale ahead on a worker. A job owns its input and bitmap,

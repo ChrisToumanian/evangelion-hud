@@ -1,5 +1,7 @@
 #include "instruments.hpp"
+#ifndef __APPLE__
 #include <compressapi.h>
+#endif
 #include <cstring>
 #include <sstream>
 #include <fstream>
@@ -18,6 +20,12 @@ vector<string> columns(string_view s,char sep){
     return v;
 }
 string tile(char tag,const Place& p){
+#ifdef __APPLE__
+    auto blob=mac::resource(4);
+    if(blob.empty())return {};
+    auto data=reinterpret_cast<const BYTE*>(blob.data());
+    auto end=data+blob.size();
+#else
     auto module=GetModuleHandleW(nullptr);
     auto r=FindResourceW(module,MAKEINTRESOURCEW(4),RT_RCDATA);
     if(!r)return {};
@@ -26,6 +34,7 @@ string tile(char tag,const Place& p){
     auto end=data+SizeofResource(module,r);
     DECOMPRESSOR_HANDLE h{};
     if(!CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF,nullptr,&h))return {};
+#endif
     string result;
     while(end-data>=11){
         char type=data[0];
@@ -36,12 +45,20 @@ string tile(char tag,const Place& p){
         if(type==tag && (!p.valid() || distanceMiles(p.lat,p.lon,lat,lon)<470)){
             auto len=result.size();
             result.resize(len+m);
+#ifdef __APPLE__
+            if(!mac::unpack(data,n,result.data()+len,m))result.resize(len);
+#else
             size_t actual=0;
             if(!Decompress(h,const_cast<BYTE*>(data),n,result.data()+len,m,&actual)||actual!=m)result.resize(len);
+#endif
         }
         data+=n;
     }
+#ifdef __APPLE__
+    return result;
+#else
     CloseDecompressor(h);return result;
+#endif
 }
 const vector<vector<POINT>>& continents(){
     static const auto paths=[]{
@@ -52,7 +69,12 @@ const vector<vector<POINT>>& continents(){
             auto& ring=out.emplace_back();
             for(auto& field:columns(line,'\t')){
                 POINT pt;
+#ifdef __APPLE__
+    int x,y;
+                if(sscanf(field.c_str(),"%d %d",&x,&y)==2)ring.push_back({x,y});
+#else
                 if(sscanf(field.c_str(),"%ld %ld",&pt.x,&pt.y)==2)ring.push_back(pt);
+#endif
             }
         }
         return out;
@@ -61,7 +83,11 @@ const vector<vector<POINT>>& continents(){
 }
 wstring telemetryPath(){
     auto p=settingsPath(false);
+#ifdef __APPLE__
+    return p.substr(0,p.find_last_of(L"/")+1)+L"HUD-sources/";
+#else
     return p.substr(0,p.find_last_of(L"\\/")+1)+L"HUD-sources\\";
+#endif
 }
 namespace {
 bool number(const string& value,double& n){

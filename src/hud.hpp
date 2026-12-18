@@ -1,9 +1,13 @@
 #pragma once
+#ifdef __APPLE__
+#include "macos-platform.hpp"
+#else
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define _WIN32_WINNT 0x0A00
 #include <winsock2.h>
 #include <windows.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -936,9 +940,14 @@ struct Surface {
     Grid grid;
     size_t pixelCount() const {return size_t(grid.width())*grid.height();}
     int size=0; // Physical pixels per cell.
+#ifdef __APPLE__
+    // The Mac surface owns its BGRA memory directly. AppKit presents a snapshot.
+    vector<uint32_t> backing;
+#else
     HDC dc=nullptr;
     HBITMAP bitmap=nullptr;
     HGDIOBJ old=nullptr;
+#endif
     uint32_t* pixels=nullptr;
     vector<unsigned> blur;
     Surface()=default;
@@ -957,6 +966,7 @@ RECT anchor(RECT work,int width,int height,int corner,int margin);
 inline RECT anchor(RECT work,int size,int corner,int margin){return anchor(work,size,size,corner,margin);}
 vector<Screen> screens();
 
+#ifndef __APPLE__
 constexpr UINT changedMsg=WM_APP+20, searchMsg=WM_APP+21, previewMsg=WM_APP+24, shuffleMsg=WM_APP+25;
 struct PlaceSearch {
     wstring query,notice;
@@ -999,4 +1009,5 @@ struct Settings {
     void updateStatus(wstring text);
     void found(Report result);
 };
+#endif
 } // namespace hud
