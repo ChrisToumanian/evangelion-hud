@@ -52,14 +52,14 @@
         if(l.bands)g.TranslateTransform(0,-221);
         auto& v=it->second;
         if(skin)bandArt();else for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
-        if(skin)type(config.tr(channel(id).name),l.left()+3,243,107,13,hot,Skin::Title);
+        if(skin)type(config.tr(channel(id).name),l.left()+(aero()?7:3),243,107,13,aero()?ink(Skin::Paper):hot,Skin::Title);
         else label(config.tr(channel(id).name),l.left()+3,242,107,12,ice,false,L"Bahnschrift",true);
         wstring value=v.headline+L" "+v.unit,text=v.caption;
         if(!v.points.empty()){
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
         if(id==Position && !v.offline)value=v.headline;
-        if(skin)type(value,l.left()+3,262,108,17,v.warning && id!=AirQuality?red:ink(Skin::Paper),Skin::Body);
+        if(skin)type(value,l.left()+(aero()?7:3),262,108,17,v.warning && id!=AirQuality?red:ink(Skin::Paper),Skin::Body);
         else label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
         if((id==Antipode || id==Locator) && v.fields.size()>=2){
             for(int i=0;i<2;++i){
@@ -198,7 +198,8 @@
                 label(config.tr(v.points[i].name),right?x+3:8,y,cx-48*zoom-11,10.3f,ink,!right,L"Bahnschrift",true);
             }
         }
-        disk(cx,cy,5.3f*zoom,hot);disk(cx,cy,3.6f*zoom,gold);
+        if(aero())aero::bead(g,cx,cy,5.3f*zoom,gold);
+        else {disk(cx,cy,5.3f*zoom,hot);disk(cx,cy,3.6f*zoom,gold);}
         for(int k=0;k<12;k++){
             auto a=k*30*deg;
             stroke(cx+6*zoom*cos(a),cy+6*zoom*sin(a),cx+7.3*zoom*cos(a),cy+7.3*zoom*sin(a),hot,.9f);
@@ -207,7 +208,8 @@
             auto x=dots[i].X,y=dots[i].Y,r=sizes[i]*zoom;
             auto ink=i==2?ice:i>=6?Color(121,186,240):i==1||i==5?gold:hot;
             disk(x,y,r+.75f,Color(12,19,28));
-            disk(x,y,r,ink);
+            if(aero())aero::bead(g,x,y,r,i==2?mint:i==3?Color(255,147,131):ink);
+            else disk(x,y,r,ink);
             if(i==4)stroke(x-2.8f*zoom,y,x+2.8f*zoom,y,gold,1.f);
             if(i==5)stroke(x-4.9f*zoom,y+1.9f*zoom,x+4.9f*zoom,y-1.9f*zoom,gold,1.1f);
             if(i==focus)ring(x,y,r+1.85f,terminal()?red:mint,1.f);

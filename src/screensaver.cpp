@@ -3,6 +3,7 @@
 #include "phosphor.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
+#include "aero.hpp"
 #include <cmath>
 #include <chrono>
 #include <condition_variable>
@@ -143,7 +144,7 @@ void digit(Graphics& g,int number,float x,float y,float h,Brush& ink){
 struct ClockFace {
     GraphicsPath glyph[11];
     RectF bounds[11];
-    float height=0,step=0,colon=0;
+    float height=0,step=0,colon=0,centerY=0;
     bool load(const wstring& name){
         FontFamily family(name.c_str());
         if(family.GetLastStatus()!=Ok || !family.IsStyleAvailable(FontStyleRegular))return false;
@@ -158,6 +159,7 @@ struct ClockFace {
             if(i<10){
                 height=std::max(height,box.Height);
                 step=std::max(step,box.Width);
+                centerY+=(box.Y+box.Height*.5f)*.1f;
             }
         }
         step=step/height+.105f;
@@ -173,7 +175,8 @@ struct ClockFace {
             auto state=g.Save();
             g.TranslateTransform(x+advance*.5f,cy);
             g.ScaleTransform(size/height,size/height);
-            g.TranslateTransform(-box.X-box.Width*.5f,-box.Y-box.Height*.5f);
+            // Use a common baseline, even for round glyphs with overshoot.
+            g.TranslateTransform(-box.X-box.Width*.5f,i==10?-box.Y-box.Height*.5f:-centerY);
             g.FillPath(&ink,&glyph[i]);
             g.Restore(state);
             x+=advance;
@@ -267,6 +270,7 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     auto packed=fit(m.layout,source.grid,w,h,f);
+    if(config.selectedSkin().aero)aero::sky(g,float(w),float(h),Color(GetRValue(config.color),GetGValue(config.color),GetBValue(config.color)));
     clockRow(g,w,h,utc,packed.height==0,config.saverStyle());
     if(!packed.height)return {float(h),float(h)};
     const float centeredTop=h*.513f-packed.height/2;
@@ -410,7 +414,7 @@ inline unsigned sample(const uint32_t* data,int stride,int x,int y){
     const auto p=data+(y>>8)*stride+(x>>8);
     return mixRgb(mixRgb(p[0],p[1],x&255),mixRgb(p[stride],p[stride+1],x&255),y&255);
 }
-void project(SaverFrame& f,int brightness,WallEdges edges,unsigned background){
+void project(SaverFrame& f,int brightness,WallEdges edges,unsigned background,bool glass){
     int w=f.width,h=f.height;
     // Inverse projection of a shallow arc, tangent to the center display.
     // Precompute the angle, elevation scale and horizon once per column.
@@ -448,7 +452,7 @@ void project(SaverFrame& f,int brightness,WallEdges edges,unsigned background){
                 for(int shift:{0,8,16}){
                     int base=(background>>shift)&255;
                     int halo=int((haze>>shift)&255)-base;
-                    int v=int((core>>shift)&255)+halo*107/256;
+                    int v=int((core>>shift)&255)+halo*(glass?32:107)/256;
                     lit|=unsigned(std::clamp(v,0,255))<<shift;
                 }
                 color=mixRgb(background,lit,light);
@@ -625,6 +629,7 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
             g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
             if(!widget){
                 g.SetSmoothingMode(SmoothingModeAntiAlias);
+                if(config.selectedSkin().aero)aero::sky(g,float(width),height*.76f,Color(GetRValue(config.color),GetGValue(config.color),GetBValue(config.color)));
                 clockRow(g,width,int(height*.78f),utc,false,config.saverStyle());
             }
             if(survey.bars){
@@ -691,7 +696,7 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
     }
     bloom(*this,bg);
     sharpen(*this,bg);
-    project(*this,config.brightness,edges,bg);
+    project(*this,config.brightness,edges,bg,config.selectedSkin().aero);
     return true;
 }
 

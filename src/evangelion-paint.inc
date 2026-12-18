@@ -136,6 +136,7 @@
         if(layer==Skin::PanelArt)if(auto b=block())marks(b->art,layer,x,y,width,height);
     }
     void bandArt(float top=229){
+        if(aero())aero::body(g,{l.left()+.4f,top+1,l.right()-l.left()-.8f,44},10,ink(Skin::Dark),hot,true);
         art(Skin::BarArt,l.left(),top,l.right()-l.left(),46);
     }
     // Fine hexagonal plotting paper. The reference point and the measured
@@ -153,6 +154,7 @@
         g.Restore(saved);
     }
     void scope(float cx,float cy,float radius){
+        if(aero()){aeroScope(cx,cy,radius);return;}
         if(skin->terminal){terminalScope(cx,cy,radius);return;}
         auto saved=g.Save();
         g.SetClip(RectF(8,cy-radius-2,172+moreX,2*radius+4),CombineModeIntersect);
@@ -189,6 +191,7 @@
     // Size the two ends of the header using the fonts that will actually
     // draw them. The old fixed chip width wasted most of a wide map's rail.
     void masthead(const wstring& title,const wstring& tag,Color tagColor,const wchar_t* family,float size){
+        if(aero()){aeroHeader(title,tag,tagColor);return;}
         if(skin->terminal){terminalHeader(title,tag,tagColor);return;}
         auto f=skin->title;
         const float end=179+moreX,gap=5;
@@ -223,6 +226,7 @@
         auto tag=weather?wstring(config.tr(L"WX")):!r.volumeName.empty()?r.volumeName:r.decoration;
         masthead(r.title,tag,ice,skin->fonts[Skin::Digits].c_str(),11.4f);
         if(skin->terminal){terminalReadout(r,weather);return;}
+        if(aero()){aeroReadout(r,weather);return;}
         if(weather)type(config.place.name,9,38,170,13,mint,Skin::Body,2);
         art(Skin::ReadoutArt,0,0,188,165);
         auto number=skin->number;
@@ -337,6 +341,10 @@
             auto clip=g.Save();
             g.SetClip(rect,CombineModeIntersect);
             const float x=rect.X,y=rect.Y,w=rect.Width,b=x+w;
+            if(aero()){
+                aeroBank(x,y,w,i,d,true);
+                g.Restore(clip);return;
+            }
             const Color primary=d.alert?red:hot,accent=d.alert?red:mint,text=d.alert?red:ink(Skin::Paper);
             const float edge=right?x:b,dir=right?1:-1;
             Color shade=faded(ink(Skin::Dark),180);
@@ -383,7 +391,9 @@
         });
     }
 #include "terminal-paint.inc"
+#include "aero-paint.inc"
     void sidePanel(Skin::Arrangement mode,float x,float y,float w,int i,Card d){
+        if(aero()){aeroBank(x,y,w,i,d);return;}
         if(skin->terminal){terminalCell(x,y,w,i,d);return;}
         if(mode==Skin::Stack || mode==Skin::Track || mode==Skin::Vector){
             sideCell(x,y,w,d.title,d.value,d.unit,d.alert,d.percent);
@@ -482,6 +492,7 @@
         }
     }
     void capacity(const Reading& r,bool secondary){
+        if(aero()){aeroMeter(r,secondary);return;}
         if(skin->terminal){terminalMeter(r,secondary);return;}
         const float x=l.left(),right=l.right();
         bandArt(8);
@@ -501,6 +512,7 @@
         type(r.digits+L"%",right-65,36,64,22,ink(Skin::Paper),Skin::Display,2);
     }
     void telemetry(Metric source){
+        if(aero()){aeroTrace(source);return;}
         if(skin->terminal){terminalTrace(source);return;}
         const auto& r=model.sample[source];
         bandArt();
@@ -532,7 +544,8 @@
             float y=232+i*8.f;
             polygon({{edge,y+4},{edge+5,y},{edge+5,y+4},{edge,y+8}},red);
         }
-        x+=s.urgent?8:2;right-=s.urgent?8:2;
+        x+=s.urgent?8:aero()?7:2;right-=s.urgent?8:aero()?7:2;
+        if(aero()&&!s.urgent)head=ink(Skin::Paper);
         type(config.tr(s.urgent?L"CAUTION":L"LAUNCH"),x,241,60,14,head,Skin::Title);
         type(s.provider,x+62,241,97,11.5f,head,Skin::Body);
         type(s.description,x,253,155,12.5f,value,Skin::Body);
@@ -551,7 +564,7 @@
             float x=l.left()+width*i;
             if(i)stroke(x,237,x,269,faded(hot,120),.7f);
             Color signal=alert?red:mint;
-            type(config.tr(s.label),x+6,243,width-26,12,alert?red:hot,Skin::Title);
+            type(config.tr(s.label),x+6,243,width-26,12,alert?red:aero()?ink(Skin::Paper):hot,Skin::Title);
             type(std::to_wstring(s.displayValue(config)),x+5,261,width-50,21,alert?red:ink(Skin::Paper),Skin::Display);
             type(s.displayUnit(config),x+width-47,262,26,12,signal,Skin::Digits,2);
             float gx=x+width-11;
@@ -581,8 +594,8 @@
     void networkBank(){
         const auto& a=model.sample.adapter;
         bandArt();
-        float left=l.left(),right=l.right();
-        type(config.tr(L"ADAPTER"),left+2,242,81,13,hot,Skin::Title);
+        float left=l.left()+(aero()?5:0),right=l.right()-(aero()?4:0);
+        type(config.tr(L"ADAPTER"),left+2,242,81,13,aero()?ink(Skin::Paper):hot,Skin::Title);
         type(a.name,left+2,255,81,11,ink(Skin::Paper),Skin::Body);
         type(a.speed,left+2,267,81,10,mint,Skin::Digits);
         for(int i=0;i<2;++i){
@@ -593,40 +606,14 @@
             type(value,left+153,y,right-left-155,13,ink(Skin::Paper),Skin::Digits,2);
         }
     }
-    // Keep a proportional display face, but lay out the clock like a physical
-    // counter. Slot positions depend on the whole alphabet, never the current time.
-    void fixedClock(const wstring& text,float right,float y,float available){
-        constexpr float size=22;
-        const auto* family=skin->fonts[Skin::Display].c_str();
-        Font normal(family,size,FontStyleRegular,UnitPixel);
-        if(normal.GetLastStatus()!=Ok)family=L"Segoe UI";
-        Font probe(family,size,FontStyleRegular,UnitPixel);
-        StringFormat fmt(StringFormat::GenericTypographic());
-        fmt.SetFormatFlags(StringFormatFlagsNoWrap|StringFormatFlagsNoClip);
-        fmt.SetTrimming(StringTrimmingNone);
-        auto advance=[&](wchar_t ch){
-            RectF box;
-            g.MeasureString(&ch,1,&probe,PointF(0,0),&fmt,&box);
-            return box.Width+.7f;
-        };
-        float digitWidth=0;
-        for(wchar_t ch=L'0';ch<=L'9';++ch)digitWidth=std::max(digitWidth,advance(ch));
-        const float colon=advance(L':'),suffix=advance(L'Z');
-        auto slot=[&](wchar_t ch){return ch==L':'?colon:ch==L'Z'?suffix:digitWidth;};
-        float total=0;
-        for(auto ch:text)total+=slot(ch);
-        const float scale=std::min(1.f,available/total);
-        Font face(family,size*scale,FontStyleRegular,UnitPixel);
-        SolidBrush brush(ink(Skin::Paper));
-        fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
-        float x=right-total*scale;
-        for(auto ch:text){
-            float w=slot(ch)*scale;
-            g.DrawString(&ch,1,&face,PointF(x+w*.5f,y),&fmt,&brush);
-            x+=w;
-        }
-    }
     void clockCell(const wstring& title,const wstring& text,float x,float w,int slot,bool clock){
+        if(aero()){
+            if(!slot)bandArt();
+            else stroke(x,236,x,268,faded(ice,145),.8f);
+            type(title,x+6,242,w-12,10,ice,Skin::Title,1);
+            type(text,x+5,260,w-10,clock?19:14,clock?mint:ink(Skin::Paper),clock?Skin::Display:Skin::Digits,1);
+            return;
+        }
         if(skin->terminal){
             if(!slot)bandArt();
             else stroke(x,237,x,268,mint,.55f);
@@ -641,7 +628,7 @@
         polygon({{a,236},{b-6,236},{b,242},{b,270},{a+6,270},{a,264}},faded(color,clock?48:19));
         stroke(a,236,b-6,236,color,.75f);stroke(b-6,236,b,242,color,.75f);
         type(title,a+4,243,w-10,10.5f,color,Skin::Title);
-        if(clock)fixedClock(text,b-4,260,w-10);
+        if(clock)type(text,a+4,260,w-10,22,ink(Skin::Paper),Skin::Display,2);
         else type(text,a+4,260,w-10,16,ink(Skin::Paper),Skin::Digits,2);
     }
     void calibration(float x,float y,float width,float height){

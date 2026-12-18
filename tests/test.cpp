@@ -54,7 +54,13 @@ static int testSkins(){
         CHECK(!parseSkin(bad,custom));
     CHECK(!parseSkin(std::string(65537,' '),custom) && !parseSkin(std::string(1000,'['),custom));
     CHECK(custom.name==L"Vector");
-    CHECK(skins().size()>=4);
+    CHECK(skins().size()>=5);
+    const auto& glass=skins()[Skin::FrutigerAero];
+    CHECK(glass.key==L"Frutiger Aero.json" && glass.name==L"Frutiger Aero");
+    CHECK(glass.aero && !glass.terminal && glass.colors[Skin::Primary]==RGB(80,233,255));
+    CHECK(glass.layouts[Aircraft][0]==Skin::Track && glass.layouts[Satellites][0]==Skin::Track);
+    CHECK(glass.screensaver.background==0x022b5e);
+    CHECK(parseSkin(R"({"version":1,"name":"My skin","style":"aero"})",custom) && custom.aero);
     auto& polar=skins()[Skin::Polar];
     auto& tek=skins()[Skin::Tektronix];
     CHECK(polar.key==L"Polar.json" && polar.colors[Skin::Primary]==RGB(91,231,208));
@@ -91,6 +97,15 @@ static int testSkins(){
         if(r>140 && r>g && g>b)mutedRed=true;
     }
     CHECK(green && mutedRed);
+    // Frutiger Aero has a stationary dial. Neither the once-per-second
+    // paint nor the screen saver's independent overlay should sweep an arc.
+    c.skin=Skin::FrutigerAero;c.color=c.skinPrimary();c.animate=true;
+    auto dial=paint();
+    ++m.viewUtc;
+    CHECK(dial==paint());
+    s.motion.live=true;
+    CHECK(dial==paint() && s.motion.tracks.empty());
+    s.motion.live=false;c.animate=false;
     c.color=orange;
     c.skin=Skin::Evangelion;
     auto full=paint();
@@ -648,7 +663,7 @@ static int testFullMap(){
             demo.arrange(desk);
             auto w=grid.width(),h=grid.height();
             vector<uint32_t> plain;
-            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix}){
+            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero}){
                 desk.skin=style;desk.color=desk.skinPrimary();
                 SaverFrame widget;widget.widget=true;
                 CHECK(widget.render(demo,desk,w,h,utc,1000));
@@ -2429,8 +2444,29 @@ static int testMaps(){
 }
 
 static int testClockAlignment(){
+    // The world clocks show minutes. Only the rightmost UTC seconds
+    // may change in this pair of renders, before bloom or projection.
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero}){
+        Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
+        c.setReading(Weather,true);
+        Model m;m.layout.grid=SaverFrame::gridFor(1280,720);
+        m.sample[Weather].digits=L"18";m.sample[Weather].unit=L"°C";m.sample[Weather].title=L"WEATHER";
+        Tick now=parseLaunchTime(L"2026-12-16T18:35:11Z");
+        m.viewUtc=now;m.arrange(c);
+        SaverFrame wall;CHECK(wall.render(m,c,1280,720,now));
+        auto before=wall.flat;
+        CHECK(wall.render(m,c,1280,720,now+37));
+        int changed=0;
+        for(int y=0;y<90;++y)for(int x=0;x<1280;++x){
+            if(before[y*1280+x]==wall.flat[y*1280+x])continue;
+            CHECK(x>646 && x<783);
+            ++changed;
+        }
+        CHECK(changed>0);
+    }
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero})
     for(bool zulu:{false,true})for(bool combined:{false,true}){
-        Config c;c.setAllReadings(false);c.skin=Skin::Evangelion;c.animate=false;c.useUtc=zulu;
+        Config c;c.setAllReadings(false);c.skin=style;c.animate=false;c.useUtc=zulu;
         c.mask=bit(Clock)|(combined?bit(LocalDate)|bit(Uptime):0);
         Model m;auto& grid=m.layout.grid;grid=Grid{400};
         m.update(c,{},1000);m.showTime=true;
@@ -2444,14 +2480,44 @@ static int testClockAlignment(){
         for(int t:{10,11,18,59,60}){
             auto next=capture(t);
             CHECK(next!=initial);
-            // The clock is right aligned. None of the left-hand digits may
-            // shift, even if both seconds change width or the minute rolls.
-            int left=frame.grid.px(combined?219:180),end=frame.grid.px(t==60?243:260);
+            // Some skins center the clock, others set it flush right.
+            // Keep the hours steady, even on a minute rollover.
+            bool centered=style==Skin::Default || style==Skin::FrutigerAero;
+            int mid=centered?(combined?257:160):255;
+            int left=frame.grid.px(combined?219:centered?94:180);
+            int end=frame.grid.px(mid-(t==60?8:0));
             for(int y=0;y<frame.grid.visibleHeight();++y){
                 auto i=y*frame.grid.width();
                 CHECK(std::equal(initial.begin()+i+left,initial.begin()+i+end,next.begin()+i+left));
             }
         }
+    }
+    // Compare unchanged pixels of a proportional countdown and player.
+    // The 1 and 8 have particularly different widths in Impact.
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix,Skin::FrutigerAero})
+    for(bool music:{false,true}){
+        Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
+        Model m;m.layout.grid=Grid{400};
+        if(music){
+            m.showSong=true;
+            m.sample.song={L"Track",L"Artist",71,3600,-1};
+        }else m.strip={L"demo",L"JAXA",L"H3",L"Japan",L"10:00",L"T−01:17:11",L"GO"};
+        Surface frame;CHECK(frame.resize(m.layout.grid));
+        frame.render(m,c,nullptr,false);
+        vector<uint32_t> initial(frame.pixels,frame.pixels+frame.pixelCount());
+        if(music)m.sample.song.position=108;
+        else m.strip.countdown=L"T−01:17:48";
+        frame.render(m,c,nullptr,false);
+        int changed=0;
+        for(int y=0;y<frame.grid.height();++y)for(int x=0;x<frame.grid.width();++x){
+            int pos=y*frame.grid.width()+x;
+            if(initial[pos]==frame.pixels[pos])continue;
+            ++changed;
+            // Exclude the player's progress track, which should advance.
+            if(!music || y<frame.grid.origin(0).y+frame.grid.px(265))
+                CHECK(x>=frame.grid.px(music?268:258));
+        }
+        CHECK(changed>0);
     }
     return 0;
 }
@@ -3163,7 +3229,7 @@ int main(int argc,char** argv){
     CHECK(c.skin==Skin::Default && c.language==Language::English && c.decorativeJapanese);
     {
         Config prefs,saved;
-        for(auto idx:{Skin::Polar,Skin::Tektronix}){
+        for(auto idx:{Skin::Polar,Skin::Tektronix,Skin::FrutigerAero}){
             prefs.skin=idx;prefs.color=prefs.skinPrimary();
             CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
             CHECK(saved.skin==idx && saved.color==prefs.color);

@@ -18,6 +18,7 @@ $files = [ordered]@{
     'Skins/Evangelion.json' = Join-Path $root 'Skins\Evangelion.json'
     'Skins/Polar.json' = Join-Path $root 'Skins\Polar.json'
     'Skins/Tektronix.json' = Join-Path $root 'Skins\Tektronix.json'
+    'Skins/Frutiger Aero.json' = Join-Path $root 'Skins\Frutiger Aero.json'
     'START-HERE.txt' = Join-Path $root 'docs\START-HERE.txt'
     'SKINS.md' = Join-Path $root 'SKINS.md'
     'docs/evangelion.png' = Join-Path $root 'docs\evangelion.png'

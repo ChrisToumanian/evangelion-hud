@@ -3,6 +3,8 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include "map-symbols.hpp"
+#include "counter.hpp"
+#include "aero.hpp"
 #include <set>
 #include <atomic>
 #include <cstring>
@@ -821,7 +823,7 @@ struct Plot {
     float width,height,cx,cy,scale,u;
     Color hot;
     const Skin* theme=nullptr;
-    bool terminal=false;
+    bool terminal=false,aero=false;
     Color ice{144,216,246},signal{102,255,201},paper{239,249,250};
     std::vector<RectF> reserved;
     // A dense map uses the same two label sizes dozens of times per frame.
@@ -829,9 +831,10 @@ struct Plot {
     Plot(Graphics& graphics,const FullMapView& v):g(graphics),view(v),c(v.config),
         width(float(v.mapWidth)),height(float(v.mapHeight)),cx(width/2),cy(height/2),
         scale(float(cy/v.radius)),u(v.unit),hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)){
-        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal)){
+        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal || skin->aero)){
             terminal=skin->terminal;
-            if(!terminal)theme=skin;
+            aero=skin->aero;
+            if(!terminal && !aero)theme=skin;
             auto ink=[&](Skin::Ink i){
                 auto rgb=skin->colors[i];return Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb));
             };
@@ -854,8 +857,9 @@ struct Plot {
                bool right=false,bool mono=false,bool wrap=false){
         if(value.empty() || w<=0)return;
         auto face=c.language==Language::Japanese || c.language==Language::Korean || c.language==Language::Chinese?
-            c.locale().font:(theme || terminal)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
+            c.locale().font:(theme || terminal || aero)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
             mono?L"Consolas":L"Bahnschrift";
+        if(!wrap && mono && drawCounter(g,value,face,FontStyleRegular,size,x,y,w,right?2:0,ink))return;
         auto& font=fonts.try_emplace(std::make_pair(mono,size),face,size,FontStyleRegular,UnitPixel).first->second;
         StringFormat fmt;
         fmt.SetFormatFlags(wrap?StringFormatFlagsLineLimit:StringFormatFlagsNoWrap);
@@ -1398,7 +1402,11 @@ struct Plot {
         g.TranslateTransform(width+view.sideGap*u,0);
         g.ScaleTransform(u,u);
         float w=view.sideWidth,h=height/u;
-        if(view.widget && !terminal)box(-3,0,w+5,h,Color(255,5,14,21));
+        if(aero){
+            auto rgb=c.selectedSkin().colors[Skin::Dark];
+            hud::aero::body(g,{-3,.5f,w+5,h-1},9,Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb)),hot,true);
+            box(0,4,w,h-8,Color(155,0,35,93));
+        }else if(view.widget && !terminal)box(-3,0,w+5,h,Color(255,5,14,21));
         auto active=view.current();
         const bool air=view.featured==PollutionMap && view.pollution;
         auto id=active?active->type:air?PollutionMap:Count;
@@ -1406,7 +1414,9 @@ struct Plot {
         auto title=upper(c.tr(id!=Count?readingName(id):L"Regional map"));
         PointF ribbon[]={{0,0},{w,0},{w-9,21},{0,21}};
         SolidBrush ink(hot);
-        if(terminal){
+        if(aero){
+            line(2,21,w-1,21,ice,.7f);
+        }else if(terminal){
             line(0,1,w,1,hot,.7f);line(0,20,w,20,hot,.7f);
         }else if(theme){
             box(0,0,w,21,Color(255,46,23,8));
@@ -1416,12 +1426,12 @@ struct Plot {
         }else g.FillPolygon(&ink,ribbon,4);
         bool progress=active && id!=Juno && view.position>0;
         float room=w-17-(progress?39:0);
-        label(title,4,10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),(theme || terminal)?hot:Color(0,0,0));
+        label(title,aero?6:4,aero?12:10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),aero?paper:(theme || terminal)?hot:Color(0,0,0));
         if(progress){
             unsigned total=view.position+unsigned(std::count_if(view.targets.begin(),view.targets.end(),
                 [&](auto& t){return t.queued && t.type==id && (view.moving || view.inFrame(t));}));
             if(view.isScene(id))total=unsigned(std::min(view.subjects().size(),c.mapStopLimit()));
-            label(format(L"%02u/%02u",view.position,total),w-54,10,39,10.3f,(theme || terminal)?paper:Color(0,0,0),true,true);
+            label(format(L"%02u/%02u",view.position,total),w-54,aero?12:10,39,10.3f,aero?signal:(theme || terminal)?paper:Color(0,0,0),true,true);
         }
         float shift=(view.widget && h<310 && id==Aprs)?0:queueRows(w,id);
         const auto& place=c.place;
@@ -1487,10 +1497,11 @@ struct Plot {
                 y+=step;
                 continue;
             }
-            label(upper(c.tr(field.title)),theme?5:0,y+6,w-5,9.4f,theme?signal:ice,false,true);
+            if(aero)hud::aero::bead(g,7,y+6,3.2f,signal);
+            label(upper(c.tr(field.title)),aero?14:theme?5:0,y+6,w-(aero?18:5),9.4f,theme?signal:ice,false,true);
             float pad=unit.empty()?0:std::max(24.f,7.f*unit.size()+4);
             float size=std::min(16.f,std::max(10.f,(w-pad)*1.65f/std::max<size_t>(1,text.size())));
-            label(text,theme?4:0,y+step*.64f,w-pad-4,size,theme?paper:hot,false,true);
+            label(text,(theme||aero)?4:0,y+step*.64f,w-pad-4,size,(theme||aero)?paper:hot,false,true);
             if(pad)label(unit,w-pad,y+step*.64f,pad,10,signal,true,true);
             line(0,y+step-2,w,y+step-2,dim(ice,48));
             y+=step;
@@ -1540,8 +1551,15 @@ struct Plot {
         if(view.featured!=Planets && view.featured!=Juno)surround();
         g.Restore(saved);
         Pen border(dim(hot,156),1);
-        g.DrawRectangle(&border,0.f,0.f,width,height);
-        if(terminal){
+        if(!aero)g.DrawRectangle(&border,0.f,0.f,width,height);
+        if(aero){
+            GraphicsPath frame;
+            hud::aero::rounded(frame,{u,u,width-2*u,height-2*u},10*u);
+            Pen chrome(hot,1.65f*u);
+            g.DrawPath(&chrome,&frame);
+            if(!view.widget || width/u>=550)for(int i=0;i<3;++i)hud::aero::bead(g,(13+i*11)*u,11*u,3.8f*u,
+                i==0?Color(255,107,177):i==1?Color(255,199,41):signal);
+        }else if(terminal){
             for(float x=cx;x<width;x+=24*u)for(float pos:{x,width-x}){
                 line(pos,0,pos,4*u,ice,.55f*u);line(pos,height,pos,height-4*u,ice,.55f*u);
             }
@@ -1595,6 +1613,7 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
     const auto& b=v.base;
     if(!b.range || b.pixels.empty() || b.width!=v.mapWidth || b.height!=v.mapHeight)return;
     const double factor=v.radius/b.range;
+    bool glass=v.config.selectedSkin().aero && !b.airField;
     int64_t x0=int64_t((1-factor)*v.mapWidth*32768);
     int dx=int(factor*65536+.5);
     for(int y=first;y<last;++y){
@@ -1602,6 +1621,9 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
         auto src=b.pixels.data()+size_t(sy>>8)*b.width;
         auto row=dst.data()+size_t(v.top+y)*v.width+v.left;
         int64_t sx=x0;
+        // Tint the cached geography under the observations. Leave modeled
+        // pollution colors, weather overlays and warning layers untouched.
+        unsigned sky=glass?mixRgb(0x166ba0,0x013065,unsigned(255*y/v.mapHeight)):0;
         for(int x=0;x<v.mapWidth;++x,sx+=dx){
             int a=std::min(int(sx>>16),b.width-2);
             auto p=src+a;
@@ -1610,6 +1632,7 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
                 auto t=(sx>>8)&255;
                 row[x]=mixRgb(mixRgb(p[0],p[1],t),mixRgb(p[b.width],p[b.width+1],t),sy&255);
             }
+            if(glass)row[x]=mixRgb(row[x],sky,111);
         }
     }
     // A sparse screen of blue-white stipples follows modeled cloud cover.

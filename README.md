@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.17.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.17.0)** adds [Polar and Tektronix](#choose-a-skin). Switch between four built-in looks, set a primary color for each design and customize the screen saver’s clocks and background. [Preview the skins on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+**[Version 1.18.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.18.0)** adds [Frutiger Aero](#choose-a-skin) to the widget and screen saver. Clocks and counters now keep their digits aligned as the numbers change. [Preview the skins on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
 
 ## Choose what rotates
 
@@ -34,7 +34,7 @@ Open **Settings → Readings**. Choose a category on the left or scroll the enti
 
 ![A sample desktop with volume and antipode coordinates flanking the weather panel](docs/locked-bars.png)
 
-**Environment** has separate switches for satellite **Fire hotspots** and **Active fires**. The [active fire map](INSTRUMENTS.md#environment) shows nearby US incidents, acreage, reported containment and update times. **Air quality** adds a color-coded US AQI label. Turn on **Air pollution map** for a separate, full-width view of modeled air quality across 280 miles. All four skins show local and regional values. The examples below use simulated reports.
+**Environment** has separate switches for satellite **Fire hotspots** and **Active fires**. The [active fire map](INSTRUMENTS.md#environment) shows nearby US incidents, acreage, reported containment and update times. **Air quality** adds a color-coded US AQI label. Turn on **Air pollution map** for a separate, full-width view of modeled air quality across 280 miles. All skins show local and regional values. The examples below use simulated reports.
 
 ![Simulated wildfire with red caution frame and containment](docs/fire-alert.png) ![Simulated air quality reading with green Good label](docs/air-good.png)
 
@@ -121,12 +121,12 @@ Quit the previous version from its tray icon. Back up your edited files in the `
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.17.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.17.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.18.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.18.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `aae1436dc5be665ce1f2db82946a12e14fee263125ba3c9531aa1024d6bbbec7` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `b31a06a815c85619aea75cacfb36293fe05203d2fcc5c9cfaf4b4d882f03bf72` |
+| `norad-at-home.zip` | `a3a30c4bde76caeca537d2c8ad1a649df78e1c586dfa077e3ee057245e814193` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `b910ba703b29da588f30f4e48e35b3c009b0c53c75a6b8013d2ae85917d06210` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -161,7 +161,11 @@ Choose **Hold layout** to keep the summary visible while the list scrolls. Turn 
 
 ### Choose a skin
 
-In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar** or **Tektronix**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
+In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Tektronix** or **Frutiger Aero**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
+
+**Frutiger Aero** pairs glossy blue panels with lime meters, glass planets and a weather display with rolling hills. The screen saver adds bubbles and ribbons of light behind the clocks.
+
+![Frutiger Aero widget with sample Tokyo weather, flights, planets and the ISS](docs/frutiger-aero.png)
 
 **Polar** pairs a mint desktop with a navy screen saver, mint world clocks and an ivory UTC readout.
 
@@ -540,7 +544,7 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Package ` | Build the desktop EXE, Windows screen saver and portable ZIP with the four editable skins. To package a signed EXE afterward, run `.\tools\package.ps1` against the signed file in `dist`. Both programs in the archive use the same bytes. |
+| ` .\build.ps1 -Package ` | Build the desktop EXE, Windows screen saver and portable ZIP with all five editable skins. To package a signed EXE afterward, run `.\tools\package.ps1` against the signed file in `dist`. Both programs in the archive use the same bytes. |
 | ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, vessel filtering and telemetry, satellite positions and filtering, cache backoff, time bar controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --network ` | Check the active adapter and live public IP lookup without printing either address |

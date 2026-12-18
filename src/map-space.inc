@@ -271,6 +271,7 @@
         float sun=std::min(14*u,step*.75f);
         for(int k=5;k>=1;--k)disc(cx,cy,sun*(1+k*.17f),dim(hot,16));
         disc(cx,cy,sun,hot);disc(cx,cy,sun*.77f,Color(255,228,148));
+        if(aero)hud::aero::bead(g,cx,cy,sun,Color(255,211,76));
         const float sizes[]={3,4.5f,5,4,9,8,6,6};
         for(unsigned i=0;i<view.planets.size();++i){
             auto& p=view.planets[i].item;
@@ -280,6 +281,7 @@
             float b=std::min(sizes[i]*u,step*.37f);
             auto color=active?hot:i==2?signal:i==4 || i==5?Color(253,207,143):ice;
             disc(x,y,b+u,Color(4,14,24));disc(x,y,b,color);
+            if(aero)hud::aero::bead(g,x,y,b,i==3?Color(255,147,131):color);
             if(i==5){
                 auto s=g.Save();g.TranslateTransform(x,y);g.RotateTransform(-22.f);
                 Pen ring(color,.85f*u);g.DrawEllipse(&ring,-1.8f*b,-.5f*b,3.6f*b,b);g.Restore(s);

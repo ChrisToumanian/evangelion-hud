@@ -192,7 +192,7 @@ struct SaverStyle {
 
 // Skin indices are local to this run. Only the stable filename is persisted.
 struct Skin {
-    static constexpr size_t Default=0,Evangelion=1,Polar=2,Tektronix=3;
+    static constexpr size_t Default=0,Evangelion=1,Polar=2,Tektronix=3,FrutigerAero=4;
     enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
     enum Face {Title,Display,Body,Digits,Serif,FaceCount};
     enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
@@ -225,7 +225,7 @@ struct Skin {
         vector<std::pair<wstring,Cell>> cells;
     };
     std::map<Metric,Block> blocks;
-    bool tacticalMap=false,terminal=false;
+    bool tacticalMap=false,terminal=false,aero=false;
     SaverStyle screensaver;
     wstring key=L"default",name=L"Default";
     COLORREF colors[InkCount]={orange,RGB(255,231,164),RGB(110,242,186),RGB(181,220,255),RGB(23,9,2)};

@@ -5,6 +5,8 @@
 #include <type_traits>
 #include <gdiplus.h>
 #include "map-symbols.hpp"
+#include "counter.hpp"
+#include "aero.hpp"
 
 namespace hud {
 using namespace Gdiplus;
@@ -197,6 +199,7 @@ struct Painter {
         }
     }
     bool terminal() const {return skin && skin->terminal;}
+    bool aero() const {return skin && skin->aero;}
     Painter forReading(const Reading& r) const {
         Painter p=*this;
         if(r.lowSpace())p.hot=p.line=red;
@@ -238,6 +241,8 @@ struct Painter {
         Font face(family,size,style,UnitPixel);
         Font fallback(L"Segoe UI",size,FontStyleRegular,UnitPixel);
         auto* font=face.GetLastStatus()==Ok?&face:&fallback;
+        if(drawCounter(g,text,font==&face?family:L"Segoe UI",font==&face?style:FontStyleRegular,
+                       size,x,y,width,center?1:right?2:0,color))return;
         SolidBrush brush(color);
         StringFormat fmt(StringFormat::GenericTypographic());
         fmt.SetFormatFlags(StringFormatFlagsNoWrap|StringFormatFlagsNoClip);
@@ -424,7 +429,7 @@ struct Painter {
         StringFormat fmt(StringFormat::GenericTypographic());
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
         fmt.SetLineAlignment(StringAlignmentCenter);
-        SolidBrush ink(Color(205,151,208,224)),shadow(Color(214,4,14,22));
+        SolidBrush ink(aero()?Color(249,244,253,255):Color(205,151,208,224)),shadow(Color(214,4,14,22));
         unsigned placed=0;
         for(const auto& city:map.cities){
             float x=cx+city.x,y=cy+city.y;
@@ -734,6 +739,7 @@ struct Painter {
         }
         if(skin){
             if(skin->terminal)terminalFrame(width,height);
+            if(aero())aeroFrame(width,height);
             auto rail=g.Save();
             // The terminal uses its own two-row header, including its logo,
             // translation and separator. Keep the skin corner marks only.
