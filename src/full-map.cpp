@@ -5,6 +5,7 @@
 #include "map-symbols.hpp"
 #include "counter.hpp"
 #include "aero.hpp"
+#include "amp.hpp"
 #include <set>
 #include <atomic>
 #include <cstring>
@@ -823,7 +824,7 @@ struct Plot {
     float width,height,cx,cy,scale,u;
     Color hot;
     const Skin* theme=nullptr;
-    bool terminal=false,aero=false;
+    bool terminal=false,aero=false,amp=false;
     Color ice{144,216,246},signal{102,255,201},paper{239,249,250};
     std::vector<RectF> reserved;
     // A dense map uses the same two label sizes dozens of times per frame.
@@ -831,10 +832,11 @@ struct Plot {
     Plot(Graphics& graphics,const FullMapView& v):g(graphics),view(v),c(v.config),
         width(float(v.mapWidth)),height(float(v.mapHeight)),cx(width/2),cy(height/2),
         scale(float(cy/v.radius)),u(v.unit),hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)){
-        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal || skin->aero)){
+        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal || skin->aero || skin->amp)){
             terminal=skin->terminal;
             aero=skin->aero;
-            if(!terminal && !aero)theme=skin;
+            amp=skin->amp;
+            if(!terminal && !aero && !amp)theme=skin;
             auto ink=[&](Skin::Ink i){
                 auto rgb=skin->colors[i];return Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb));
             };
@@ -857,7 +859,7 @@ struct Plot {
                bool right=false,bool mono=false,bool wrap=false){
         if(value.empty() || w<=0)return;
         auto face=c.language==Language::Japanese || c.language==Language::Korean || c.language==Language::Chinese?
-            c.locale().font:(theme || terminal || aero)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
+            c.locale().font:(theme || terminal || aero || amp)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
             mono?L"Consolas":L"Bahnschrift";
         if(!wrap && mono && drawCounter(g,value,face,FontStyleRegular,size,x,y,w,right?2:0,ink))return;
         auto& font=fonts.try_emplace(std::make_pair(mono,size),face,size,FontStyleRegular,UnitPixel).first->second;
@@ -1385,7 +1387,7 @@ struct Plot {
         auto row=[&](int index,Metric id){
             float y=top+(index+.5f)*pitch+offset;
             auto name=upper(c.tr(readingName(id)));
-            auto ink=dim(ice,BYTE(std::clamp(235.f-52*(index+offset/pitch),90.f,255.f)));
+            auto ink=dim(amp?hot:ice,BYTE(std::clamp(235.f-52*(index+offset/pitch),90.f,255.f)));
             label(name,20,y,w-20,std::min(10.3f,213.f/std::max<size_t>(1,name.size())),ink);
         };
         if(offset>0)row(-1,current);
@@ -1402,7 +1404,12 @@ struct Plot {
         g.TranslateTransform(width+view.sideGap*u,0);
         g.ScaleTransform(u,u);
         float w=view.sideWidth,h=height/u;
-        if(aero){
+        if(amp){
+            deck::casework(g,-4,0,w+6,h);
+            deck::well(g,-2,22,w+2,h-25,Color(4,5,9));
+            g.TranslateTransform(3,0);
+            w-=8;
+        }else if(aero){
             auto rgb=c.selectedSkin().colors[Skin::Dark];
             hud::aero::body(g,{-3,.5f,w+5,h-1},9,Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb)),hot,true);
             box(0,4,w,h-8,Color(155,0,35,93));
@@ -1414,7 +1421,10 @@ struct Plot {
         auto title=upper(c.tr(id!=Count?readingName(id):L"Regional map"));
         PointF ribbon[]={{0,0},{w,0},{w-9,21},{0,21}};
         SolidBrush ink(hot);
-        if(aero){
+        if(amp){
+            deck::rail(g,-2,10,9);
+            deck::well(g,w-49,3,48,15,Color(3,4,7));
+        }else if(aero){
             line(2,21,w-1,21,ice,.7f);
         }else if(terminal){
             line(0,1,w,1,hot,.7f);line(0,20,w,20,hot,.7f);
@@ -1426,12 +1436,14 @@ struct Plot {
         }else g.FillPolygon(&ink,ribbon,4);
         bool progress=active && id!=Juno && view.position>0;
         float room=w-17-(progress?39:0);
-        label(title,aero?6:4,aero?12:10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),aero?paper:(theme || terminal)?hot:Color(0,0,0));
+        if(amp && !progress)deck::rail(g,w-48,10,46);
+        if(amp)room=w-60;
+        label(title,amp?10:aero?6:4,aero?12:10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),aero||amp?paper:(theme || terminal)?hot:Color(0,0,0));
         if(progress){
             unsigned total=view.position+unsigned(std::count_if(view.targets.begin(),view.targets.end(),
                 [&](auto& t){return t.queued && t.type==id && (view.moving || view.inFrame(t));}));
             if(view.isScene(id))total=unsigned(std::min(view.subjects().size(),c.mapStopLimit()));
-            label(format(L"%02u/%02u",view.position,total),w-54,aero?12:10,39,10.3f,aero?signal:(theme || terminal)?paper:Color(0,0,0),true,true);
+            label(format(L"%02u/%02u",view.position,total),w-(amp?48:54),aero?12:10,39,10.3f,amp?hot:aero?signal:(theme || terminal)?paper:Color(0,0,0),true,true);
         }
         float shift=(view.widget && h<310 && id==Aprs)?0:queueRows(w,id);
         const auto& place=c.place;
@@ -1446,6 +1458,7 @@ struct Plot {
         bool comment=note && !note->wideLines.empty();
         bool tight=view.widget && h<345;
         float nameSize=std::min(name.size()>16?13.5f:17.5f,w/8);
+        if(amp)box(-2,shift+(comment||tight?27:33),w+4,24,Color(23,45,169));
         if(theme && !comment){
             box(0,shift+28,2,26,signal);
             label(name,5,shift+41,w-5,nameSize,paper,false,false,true);
@@ -1551,8 +1564,12 @@ struct Plot {
         if(view.featured!=Planets && view.featured!=Juno)surround();
         g.Restore(saved);
         Pen border(dim(hot,156),1);
-        if(!aero)g.DrawRectangle(&border,0.f,0.f,width,height);
-        if(aero){
+        if(!aero && !amp)g.DrawRectangle(&border,0.f,0.f,width,height);
+        if(amp){
+            deck::bevel(g,0,0,width,height,Color(132,134,161),Color(61,64,98),2*u);
+            deck::bevel(g,2*u,2*u,width-4*u,height-4*u,Color(21,21,32),Color(113,115,148),u);
+            deck::rail(g,6*u,3*u,std::min(width*.22f,132*u));
+        }else if(aero){
             GraphicsPath frame;
             hud::aero::rounded(frame,{u,u,width-2*u,height-2*u},10*u);
             Pen chrome(hot,1.65f*u);

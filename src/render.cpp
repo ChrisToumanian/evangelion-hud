@@ -7,6 +7,7 @@
 #include "map-symbols.hpp"
 #include "counter.hpp"
 #include "aero.hpp"
+#include "amp.hpp"
 
 namespace hud {
 using namespace Gdiplus;
@@ -200,6 +201,7 @@ struct Painter {
     }
     bool terminal() const {return skin && skin->terminal;}
     bool aero() const {return skin && skin->aero;}
+    bool amp() const {return skin && skin->amp;}
     Painter forReading(const Reading& r) const {
         Painter p=*this;
         if(r.lowSpace())p.hot=p.line=red;
@@ -379,6 +381,7 @@ struct Painter {
                 GetDateFormatEx(L"en-US",0,&day.date,L"ddd",weekday,32,nullptr);
             CharUpperBuffW(weekday,DWORD(wcslen(weekday)));
             float y=39+18.f*i;
+            if(amp()){ampDay(int(i),y,weekday,day);continue;}
             if(skin){
                 type(weekday,9,y,28,12,mint,Skin::Title);
                 weatherIcon(day.code,45,y);
@@ -406,6 +409,7 @@ struct Painter {
         Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
                      reinterpret_cast<BYTE*>(map.pixels.data()));
         g.DrawImage(&patch,RectF(8,satellite?31.f:30.f,172+moreX,moreY+(satellite?94.f:108.f)));
+        if(amp())box(8,satellite?31.f:30.f,172+moreX,moreY+(satellite?94.f:108.f),faded(ink(Skin::Dark),99));
         return true;
     }
     void cityLabels(const MapLayer& map,bool satellite,const PointF* points=nullptr,size_t count=0){
@@ -740,6 +744,7 @@ struct Painter {
         if(skin){
             if(skin->terminal)terminalFrame(width,height);
             if(aero())aeroFrame(width,height);
+            if(amp())ampFrame(width,height);
             auto rail=g.Save();
             // The terminal uses its own two-row header, including its logo,
             // translation and separator. Keep the skin corner marks only.
@@ -881,7 +886,8 @@ struct Painter {
     void trackText(const wstring& text,int top,int right,float size,Color color){
         constexpr int left=77,height=16;
         const bool cjk=std::any_of(text.begin(),text.end(),[](wchar_t ch){return ch>=0x3000 && ch<=0xD7FF;});
-        const auto* family=cjk?(config.language==Language::English?L"Yu Gothic UI":config.locale().font):L"Bahnschrift";
+        const auto* family=cjk?(config.language==Language::English?L"Yu Gothic UI":config.locale().font):
+            amp()?skin->fonts[Skin::Digits].c_str():L"Bahnschrift";
         Font font(family,size,FontStyleRegular,UnitPixel);
         StringFormat fmt(StringFormat::GenericTypographic());
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
@@ -922,6 +928,7 @@ struct Painter {
         const auto& song=model.sample.song;
         auto saved=g.Save();
         if(l.bands)g.TranslateTransform(0,-221);
+        if(amp()){ampPlayer();g.Restore(saved);return;}
         if(skin)bandArt();
         else for(float y:{231.f,273.f})stroke(l.left(),y,l.right(),y,faded(ice,100),.7f);
         stroke(69,235,69,269,faded(ice,105),.8f);
@@ -1094,6 +1101,11 @@ struct Painter {
         const auto steps=report.scrollSteps();
         const bool timed=std::any_of(pt.fields.begin(),pt.fields.end(),[](const auto& f){return f.instant!=0;});
         const auto time=pt.utc && !timed?config.timeLabel(pt.utc):wstring{};
+        if(amp()){
+            deck::casework(g,x-1,55,width+2,165);
+            deck::well(g,x+2,57,width-4,161,ink(Skin::Dark));
+            x+=5;width-=10;
+        }
         label(config.tr(report.title),x,65,width-(time.empty()?0:37),11,hot,false,L"Bahnschrift",true);
         label(time,x+width-36,65,36,10,mint,true,L"Consolas",true);
         stroke(x,74,x+width,74,faded(line,165));

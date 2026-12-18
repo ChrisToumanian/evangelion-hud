@@ -192,7 +192,7 @@ struct SaverStyle {
 
 // Skin indices are local to this run. Only the stable filename is persisted.
 struct Skin {
-    static constexpr size_t Default=0,Evangelion=1,Polar=2,Tektronix=3,FrutigerAero=4;
+    static constexpr size_t Default=0,Evangelion=1,Polar=2,Tektronix=3,FrutigerAero=4,Amp=5;
     enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
     enum Face {Title,Display,Body,Digits,Serif,FaceCount};
     enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
@@ -225,7 +225,7 @@ struct Skin {
         vector<std::pair<wstring,Cell>> cells;
     };
     std::map<Metric,Block> blocks;
-    bool tacticalMap=false,terminal=false,aero=false;
+    bool tacticalMap=false,terminal=false,aero=false,amp=false;
     SaverStyle screensaver;
     wstring key=L"default",name=L"Default";
     COLORREF colors[InkCount]={orange,RGB(255,231,164),RGB(110,242,186),RGB(181,220,255),RGB(23,9,2)};
@@ -312,6 +312,7 @@ struct WeatherData {
     Tick fetched=0; // UTC seconds, so cache ages survive a reboot.
     vector<ForecastDay> days{};
     std::string source{};
+    int currentCode=-1;
 };
 struct WeatherCache {
     static constexpr Tick hour=3600;
@@ -669,6 +670,7 @@ struct Sample : std::array<Reading,Count> {
     SystemSummary info;
     vector<ForecastDay> week;
     bool cachedWeek=false,weatherUnavailable=false;
+    int weatherCode=-1;
 };
 void traffic(Reading& r,double bytes,bool down);
 struct Sampler {

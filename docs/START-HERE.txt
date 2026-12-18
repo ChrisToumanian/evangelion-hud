@@ -54,7 +54,8 @@ mouse or press Esc to leave. You can also start it manually from the tray.
 
 SKINS
 Select a skin in General to apply its primary color. Choose color overrides
-it and Reset restores it. Choose Default, Evangelion, Polar, Tektronix or Frutiger Aero.
+it and Reset restores it. Choose Default, Evangelion, Polar, Tektronix,
+Frutiger Aero or Amp.
 Edit the matching JSON file in Skins to change the clock fonts, sizes,
 colors and screen saver background.
 Restart both programs. Missing or invalid files use built-in defaults.

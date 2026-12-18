@@ -43,8 +43,8 @@
             const auto* message=barGroup(id)==Temperatures?L"No compatible sensors":
                 id==LaunchBar?L"NO UPCOMING MATCHES":id==Adapter?L"AWAITING DATA":L"No reports";
             if(skin)bandArt();else for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
-            label(config.tr(readingName(id)),l.left()+3,252,125,13,ice,false,L"Bahnschrift",true);
-            label(config.tr(message),145,252,l.right()-148,12,hot,true,L"Bahnschrift",true);
+            label(config.tr(readingName(id)),l.left()+(amp()?8:3),252,125,13,ice,false,L"Bahnschrift",true);
+            label(config.tr(message),145,252,l.right()-(amp()?153:148),12,hot,true,L"Bahnschrift",true);
             return;
         }
         auto it=model.instruments.find(id);if(it==model.instruments.end())return;
@@ -52,15 +52,22 @@
         if(l.bands)g.TranslateTransform(0,-221);
         auto& v=it->second;
         if(skin)bandArt();else for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
-        if(skin)type(config.tr(channel(id).name),l.left()+(aero()?7:3),243,107,13,aero()?ink(Skin::Paper):hot,Skin::Title);
+        float inset=amp()?8:aero()?7:3;
+        if(skin)type(config.tr(channel(id).name),l.left()+inset,243,107,amp()?11:13,aero()||amp()?ink(Skin::Paper):hot,Skin::Title);
         else label(config.tr(channel(id).name),l.left()+3,242,107,12,ice,false,L"Bahnschrift",true);
         wstring value=v.headline+L" "+v.unit,text=v.caption;
         if(!v.points.empty()){
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
         if(id==Position && !v.offline)value=v.headline;
-        if(skin)type(value,l.left()+(aero()?7:3),262,108,17,v.warning && id!=AirQuality?red:ink(Skin::Paper),Skin::Body);
+        if(skin)type(value,l.left()+inset,amp()?259:262,108,amp()?15:17,v.warning && id!=AirQuality?red:amp()?hot:ink(Skin::Paper),amp()?Skin::Digits:Skin::Body);
         else label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
+        if(amp()){
+            // Keep right-aligned details and charts inside the sunken bezel.
+            g.TranslateTransform(129,0);
+            g.ScaleTransform(1-6.f/(l.right()-129),1);
+            g.TranslateTransform(-129,0);
+        }
         if((id==Antipode || id==Locator) && v.fields.size()>=2){
             for(int i=0;i<2;++i){
                 const auto& f=v.fields[i];

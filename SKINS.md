@@ -1,6 +1,6 @@
 # Make a NORAD@home skin
 
-Choose **Settings → General → Skin**. All five designs are built into the executable. **Default** keeps the original HUD. **Evangelion** is the working example of a JSON skin, with original vector graphics and typography inspired by [sudoStef’s reference compilation](https://www.youtube.com/watch?v=k0oQr7ZVtBQ).
+Choose **Settings → General → Skin**. All six designs are built into the executable. **Default** keeps the original HUD. **Evangelion** is the working example of a JSON skin, with original vector graphics and typography inspired by [sudoStef’s reference compilation](https://www.youtube.com/watch?v=k0oQr7ZVtBQ).
 
 ![Sample desktop with two full-width maps and two split instruments](docs/evangelion.png)
 
@@ -11,7 +11,13 @@ Choose **Settings → General → Skin**. All five designs are built into the ex
 3. Change `layouts` → `Flight grid` from `"track"` to `"stack"`. Remove the `Flight grid` entry under `blocks` to use the standard stacked fields. Or keep the wide map and edit just the `TRACK` dial.
 4. Quit the tray app, start it again and choose **My Console**. The app remembers the filename. If that file disappears or does not load, it falls back to **Default**.
 
-The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json), [Tektronix.json](Skins/Tektronix.json) and [Frutiger Aero.json](Skins/Frutiger%20Aero.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
+The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json), [Tektronix.json](Skins/Tektronix.json), [Frutiger Aero.json](Skins/Frutiger%20Aero.json) and [Amp.json](Skins/Amp.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
+
+## Amp
+
+Keep `"style": "amp"` for beveled panels, silver keys and the playlist layout. Set `primary` for the LCD and level meters, `guide` for unit labels and `dark` for the recessed displays. The four lamps beside the weather digits use `art.readout`. Their staggered pulses stop when you turn off **Fade between readings**. The screen saver draws the city labels and clocks directly on the background. It uses square LCD segments for `seven-segment`. Set the clock font to an installed typeface to replace them.
+
+The sliders show up to ten recent samples of the displayed percentage, oldest on the left. The strip graphs use the existing history. Now Playing shows recent speaker peaks when the audio meter is available. The player keys and small faders beneath the weather are decorative.
 
 ## Frutiger Aero
 

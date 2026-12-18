@@ -4,6 +4,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include "aero.hpp"
+#include "amp.hpp"
 #include <cmath>
 #include <chrono>
 #include <condition_variable>
@@ -184,7 +185,9 @@ struct ClockFace {
     }
 };
 
-void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const SaverStyle& style){
+void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const Config& config){
+    const auto& style=config.saverStyle();
+    const bool amp=config.selectedSkin().amp;
     // Use the same Windows time-zone rules as the World clocks reader,
     // including DST. This also works with every reading switched off.
     Series cards;Config universal;universal.useUtc=true;
@@ -214,7 +217,7 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const SaverStyle& styl
         auto face=main?center:city;
         const float normal=size*(main?1.26f:.83f);
         const float labelRatio=main?.32f:.43f;
-        const float room=spacing*(main && pairs?1.15f:.92f);
+        const float room=amp?spacing*.84f:spacing*(main && pairs?1.15f:.92f);
         float length=face?0.f:-.23f;
         for(auto ch:value)length+=ch==L':'?(face?face->colon:.30f):(face?face->step:.72f);
         float height=std::min(normal*text.size,room/length);
@@ -227,7 +230,9 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const SaverStyle& styl
         float cy=empty?y:std::min(y,h*.126f-.55f*height);
         float x=cx-length*height*.5f;
         SolidBrush ink(Color(0xff000000u|text.color));
+        float baseline=cy-.55f*height-gap-em*.5f;
         if(face)face->draw(g,ink,value,x,cy,height);
+        else if(amp)deck::lcd(g,value,cx-room/2,cy,room,height,Color(0xff000000u|text.color),1,false);
         else for(auto ch:value){
             if(ch==L':'){
                 for(float pos:{.3f,.7f})g.FillEllipse(&ink,x+.012f*height,cy+(pos-.56f)*height,.116f*height,.116f*height);
@@ -237,7 +242,6 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const SaverStyle& styl
             }
         }
         Font font(labelFont,em,FontStyleRegular,UnitPixel);
-        float baseline=cy-.55f*height-gap-em*.5f;
         for(size_t i=0;i<label.size();++i)
             g.DrawString(&label[i],1,&font,PointF(cx+(float(i)-(label.size()-1)*.5f)*em*.79f,baseline),&fmt,&letters);
     };
@@ -271,7 +275,7 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     auto packed=fit(m.layout,source.grid,w,h,f);
     if(config.selectedSkin().aero)aero::sky(g,float(w),float(h),Color(GetRValue(config.color),GetGValue(config.color),GetBValue(config.color)));
-    clockRow(g,w,h,utc,packed.height==0,config.saverStyle());
+    clockRow(g,w,h,utc,packed.height==0,config);
     if(!packed.height)return {float(h),float(h)};
     const float centeredTop=h*.513f-packed.height/2;
     const float floor=centeredTop+packed.height+.016f*h;
@@ -630,7 +634,7 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
             if(!widget){
                 g.SetSmoothingMode(SmoothingModeAntiAlias);
                 if(config.selectedSkin().aero)aero::sky(g,float(width),height*.76f,Color(GetRValue(config.color),GetGValue(config.color),GetBValue(config.color)));
-                clockRow(g,width,int(height*.78f),utc,false,config.saverStyle());
+                clockRow(g,width,int(height*.78f),utc,false,config);
             }
             if(survey.bars){
                 // Render just one lane. Page through any excess strips without

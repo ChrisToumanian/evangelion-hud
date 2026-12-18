@@ -136,6 +136,7 @@
         if(layer==Skin::PanelArt)if(auto b=block())marks(b->art,layer,x,y,width,height);
     }
     void bandArt(float top=229){
+        if(amp())ampBand(top);
         if(aero())aero::body(g,{l.left()+.4f,top+1,l.right()-l.left()-.8f,44},10,ink(Skin::Dark),hot,true);
         art(Skin::BarArt,l.left(),top,l.right()-l.left(),46);
     }
@@ -154,6 +155,7 @@
         g.Restore(saved);
     }
     void scope(float cx,float cy,float radius){
+        if(amp()){ampScope(cx,cy,radius);return;}
         if(aero()){aeroScope(cx,cy,radius);return;}
         if(skin->terminal){terminalScope(cx,cy,radius);return;}
         auto saved=g.Save();
@@ -191,6 +193,7 @@
     // Size the two ends of the header using the fonts that will actually
     // draw them. The old fixed chip width wasted most of a wide map's rail.
     void masthead(const wstring& title,const wstring& tag,Color tagColor,const wchar_t* family,float size){
+        if(amp()){ampHeader(title,tag,tagColor);return;}
         if(aero()){aeroHeader(title,tag,tagColor);return;}
         if(skin->terminal){terminalHeader(title,tag,tagColor);return;}
         auto f=skin->title;
@@ -227,6 +230,7 @@
         masthead(r.title,tag,ice,skin->fonts[Skin::Digits].c_str(),11.4f);
         if(skin->terminal){terminalReadout(r,weather);return;}
         if(aero()){aeroReadout(r,weather);return;}
+        if(amp()){ampReadout(r,weather);return;}
         if(weather)type(config.place.name,9,38,170,13,mint,Skin::Body,2);
         art(Skin::ReadoutArt,0,0,188,165);
         auto number=skin->number;
@@ -341,6 +345,7 @@
             auto clip=g.Save();
             g.SetClip(rect,CombineModeIntersect);
             const float x=rect.X,y=rect.Y,w=rect.Width,b=x+w;
+            if(amp()){ampCard(x,y,w,i,d,true);g.Restore(clip);return;}
             if(aero()){
                 aeroBank(x,y,w,i,d,true);
                 g.Restore(clip);return;
@@ -392,8 +397,10 @@
     }
 #include "terminal-paint.inc"
 #include "aero-paint.inc"
+#include "amp-paint.inc"
     void sidePanel(Skin::Arrangement mode,float x,float y,float w,int i,Card d){
         if(aero()){aeroBank(x,y,w,i,d);return;}
+        if(amp()){ampCard(x,y,w,i,d,false);return;}
         if(skin->terminal){terminalCell(x,y,w,i,d);return;}
         if(mode==Skin::Stack || mode==Skin::Track || mode==Skin::Vector){
             sideCell(x,y,w,d.title,d.value,d.unit,d.alert,d.percent);
@@ -493,6 +500,7 @@
     }
     void capacity(const Reading& r,bool secondary){
         if(aero()){aeroMeter(r,secondary);return;}
+        if(amp()){ampMeter(r,secondary);return;}
         if(skin->terminal){terminalMeter(r,secondary);return;}
         const float x=l.left(),right=l.right();
         bandArt(8);
@@ -513,6 +521,7 @@
     }
     void telemetry(Metric source){
         if(aero()){aeroTrace(source);return;}
+        if(amp()){ampTrace(source);return;}
         if(skin->terminal){terminalTrace(source);return;}
         const auto& r=model.sample[source];
         bandArt();
@@ -544,7 +553,8 @@
             float y=232+i*8.f;
             polygon({{edge,y+4},{edge+5,y},{edge+5,y+4},{edge,y+8}},red);
         }
-        x+=s.urgent?8:aero()?7:2;right-=s.urgent?8:aero()?7:2;
+        float pad=s.urgent?8:(aero()||amp())?7:2;
+        x+=pad;right-=pad;
         if(aero()&&!s.urgent)head=ink(Skin::Paper);
         type(config.tr(s.urgent?L"CAUTION":L"LAUNCH"),x,241,60,14,head,Skin::Title);
         type(s.provider,x+62,241,97,11.5f,head,Skin::Body);
@@ -594,7 +604,7 @@
     void networkBank(){
         const auto& a=model.sample.adapter;
         bandArt();
-        float left=l.left()+(aero()?5:0),right=l.right()-(aero()?4:0);
+        float left=l.left()+(amp()?6:aero()?5:0),right=l.right()-(amp()?6:aero()?4:0);
         type(config.tr(L"ADAPTER"),left+2,242,81,13,aero()?ink(Skin::Paper):hot,Skin::Title);
         type(a.name,left+2,255,81,11,ink(Skin::Paper),Skin::Body);
         type(a.speed,left+2,267,81,10,mint,Skin::Digits);
@@ -607,6 +617,7 @@
         }
     }
     void clockCell(const wstring& title,const wstring& text,float x,float w,int slot,bool clock){
+        if(amp()){ampClock(title,text,x,w,slot,clock);return;}
         if(aero()){
             if(!slot)bandArt();
             else stroke(x,236,x,268,faded(ice,145),.8f);

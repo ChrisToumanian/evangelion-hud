@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.18.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.18.0)** adds [Frutiger Aero](#choose-a-skin) to the widget and screen saver. Clocks and counters now keep their digits aligned as the numbers change. [Preview the skins on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+**[Version 1.19.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.19.0)** adds [Amp](#choose-a-skin), a classic Winamp-inspired skin for the widget and screen saver. [Watch the extended skin preview on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
 
 ## Choose what rotates
 
@@ -121,12 +121,12 @@ Quit the previous version from its tray icon. Back up your edited files in the `
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.18.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.18.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.19.0](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.19.0) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `a3a30c4bde76caeca537d2c8ad1a649df78e1c586dfa077e3ee057245e814193` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `b910ba703b29da588f30f4e48e35b3c009b0c53c75a6b8013d2ae85917d06210` |
+| `norad-at-home.zip` | `ac09225f8359c70475f596759bd4c59cc1d250696882f9c07fe3579705dc6395` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `440cdd1fde8b2d872ef1b037f21991a6d6657971a05e5f32c500cd32bb3a1a9d` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -161,7 +161,11 @@ Choose **Hold layout** to keep the summary visible while the list scrolls. Turn 
 
 ### Choose a skin
 
-In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Tektronix** or **Frutiger Aero**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
+In **Settings → General → Skin**, choose **Default**, **Evangelion**, **Polar**, **Tektronix**, **Frutiger Aero** or **Amp**. The choice applies to the desktop and screensaver and saves automatically. Your readings, locks and feed settings carry over. Selecting a skin applies its primary color. Use **Choose color** for a saved override or **Reset** to restore the skin’s color.
+
+**[Amp](Skins/Amp.json)** borrows the look of classic Winamp. The equalizer shows recent usage from left to right, the seven-day forecast looks like a playlist, and Now Playing displays the track and recent output levels when available. The silver buttons are decorative. The widget stays click-through.
+
+![Amp with sample Tokyo weather, a ten-slider usage meter and Now Playing](docs/amp.png)
 
 **Frutiger Aero** pairs glossy blue panels with lime meters, glass planets and a weather display with rolling hills. The screen saver adds bubbles and ribbons of light behind the clocks.
 
@@ -544,7 +548,7 @@ The build script compiles the manifest, icon and credits with `windres`, compile
 | Command | Purpose |
 | --- | --- |
 | ` .\build.ps1 ` | Build without tests |
-| ` .\build.ps1 -Package ` | Build the desktop EXE, Windows screen saver and portable ZIP with all five editable skins. To package a signed EXE afterward, run `.\tools\package.ps1` against the signed file in `dist`. Both programs in the archive use the same bytes. |
+| ` .\build.ps1 -Package ` | Build the desktop EXE, Windows screen saver and portable ZIP with all six editable skins. To package a signed EXE afterward, run `.\tools\package.ps1` against the signed file in `dist`. Both programs in the archive use the same bytes. |
 | ` .\build.ps1 -Test ` | Check Settings visibility, startup shortcuts in a test folder, all seven languages, saved preferences, placement, drive rotation, network formatting, aircraft timing, vessel filtering and telemetry, satellite positions and filtering, cache backoff, time bar controls, sensor rotation, music rotation and scrolling, launch alerts, forecast parsing and transparent rendering offline |
 | ` .\build.ps1 -TestWeather ` | Also test Tokyo lookup and forecast retrieval over HTTPS |
 | ` .\build\tests.exe --network ` | Check the active adapter and live public IP lookup without printing either address |

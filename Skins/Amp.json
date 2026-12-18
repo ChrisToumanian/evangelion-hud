@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "Amp",
+  "style": "amp",
+  "colors": {
+    "primary": "#20FA38",
+    "paper": "#E6EDFA",
+    "guide": "#FFE168",
+    "signal": "#A2CFEB",
+    "dark": "#05060A"
+  },
+  "fonts": {
+    "title": "Tahoma",
+    "body": "Tahoma",
+    "digits": "Consolas",
+    "display": "Consolas",
+    "serif": "Tahoma"
+  },
+  "screensaver": {
+    "background": "#090A12",
+    "clock": { "font": "seven-segment", "color": "#27FF48", "size": 0.98 },
+    "utc": { "color": "#BBFF57", "size": 1.09 },
+    "labels": { "font": "Tahoma", "color": "#E6EBF8", "size": 1.08 }
+  },
+  "layouts": {
+    "*": "stack",
+    "Flight grid": "track",
+    "Marine traffic": "track",
+    "Satellite grid": "track",
+    "Earthquakes": "vector"
+  },
+  "art": {
+    "readout": [
+      { "shape": "rect", "points": [13,54,3,5], "ink": "guide", "stroke": 0, "motion": "pulse", "period": 4 },
+      { "shape": "rect", "points": [13,64,3,5], "ink": "guide", "stroke": 0, "motion": "pulse", "period": 4, "offset": 3 },
+      { "shape": "rect", "points": [13,74,3,5], "ink": "guide", "stroke": 0, "motion": "pulse", "period": 4, "offset": 2 },
+      { "shape": "rect", "points": [13,84,3,5], "ink": "guide", "stroke": 0, "motion": "pulse", "period": 4, "offset": 1 }
+    ]
+  },
+  "fields": {
+    "number": { "x": 20, "y": 71, "width": 111, "size": 48, "font": "digits", "ink": "primary", "align": 1 },
+    "unit": { "x": 133, "y": 79, "width": 42, "size": 22, "font": "title", "ink": "primary" }
+  }
+}

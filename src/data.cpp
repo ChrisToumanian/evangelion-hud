@@ -366,6 +366,7 @@ Report parseWeather(const string& body){
     double lo=numberAt("temperature_2m_min",0),hi=numberAt("temperature_2m_max",0);
     if(std::abs(temp)>110 || std::abs(lo)>110 || std::abs(hi)>110 || hi<lo || code<0 || code>99)return r;
     r.weather={temp,lo,hi,chance(0),sky(int(code)),utcSeconds()};
+    r.weather.currentCode=int(code);
     r.weather.source=body;
     const auto& dates=daily.get("time");
     if(dates.is<picojson::array>()){
@@ -700,7 +701,7 @@ Report forecast(Place p){
 }
 void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc){
     auto& r=out[Weather];
-    r={};out.week.clear();out.cachedWeek=false;
+    r={};out.week.clear();out.cachedWeek=false;out.weatherCode=-1;
     if(!c.wantsWeather() || !data.fetched || utc<data.fetched)return;
     const auto age=utc-data.fetched;
     if(c.on(Weekly) && age<24*WeatherCache::hour){
@@ -709,6 +710,7 @@ void applyWeather(Sample& out,const WeatherData& data,const Config& c,Tick utc){
     }
     if(!c.on(Weather)||age>=2*WeatherCache::hour)return;
     r.title=L"WEATHER";r.shortName=L"WX";
+    out.weatherCode=data.currentCode;
     r.value=c.degrees(data.temp);r.digits=std::to_wstring(int(r.value));
     r.unit=c.temperatureUnit();
     r.detail=data.sky;
