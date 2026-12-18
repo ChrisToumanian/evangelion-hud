@@ -900,6 +900,71 @@ static int testFullMap(){
         only.collect(local,options,utc+7300,7301000);only.paint(pixels,7301000);
         CHECK(!only.clouds && !only.pollution && !only.base.airField && only.featured==Count);
     }
+    // The first visible grid edge can be horizontal or vertical. On both
+    // surfaces the whole cloud layer should already be gone at that point.
+    for(auto size:{std::pair{3440,1440},std::pair{1600,400},std::pair{400,700}}){
+        FullMapView v;v.widget=size.first!=3440;v.resize(size.first,size.second,3,400);
+        auto grid=std::make_shared<AirField>();grid->values.fill(100);
+        v.clouds=grid;
+        double edge=std::min(84.,140.*v.mapHeight/v.mapWidth);
+        float prior=1;
+        for(int step=1;step<=105;++step){
+            v.radius=edge*step*.01;
+            float opacity=v.cloudOpacity();
+            CHECK(opacity<=prior && opacity>=0);
+            if(step<=50)CHECK(opacity==.5f);
+            if(step==76)CHECK(std::abs(opacity-.25f)<.001f);
+            if(step>=97)CHECK(opacity==0);
+            prior=opacity;
+        }
+    }
+    {
+        FullMapView v;v.resize(960,540,0);
+        auto grid=std::make_shared<AirField>();grid->values.fill(100);
+        vector<uint32_t> clean,weather;
+        v.home=v.radius=110;
+        v.paint(clean,1000);
+        v.clouds=grid;v.paint(weather,1100);
+        CHECK(clean==weather);
+        // Even a fully painted rain tile leaves its sides and corners clear.
+        v.radar.assign(256*256,0xff00aaff);v.radarRange=55;
+        v.paint(weather,1200);
+        int lit=0,half=v.mapHeight/4;
+        for(int y=-half;y<half;++y)for(int x=-half;x<half;++x){
+            size_t i=size_t(v.top+v.mapHeight/2+y)*v.width+v.left+v.mapWidth/2+x;
+            if(x*x+y*y>=half*half)CHECK(clean[i]==weather[i]);
+            if(x*x+y*y<half*half/4 && clean[i]!=weather[i])++lit;
+        }
+        CHECK(lit>half*half/3);
+        v.radar.clear();v.radarRange=0;
+        v.home=v.radius=12;
+        v.paint(weather,1300);v.clouds.reset();v.paint(clean,1400);
+        CHECK(clean!=weather);
+    }
+    // The equatorial guide follows Jupiter's axis. Synthetic moons sit
+    // far outside the sampled box so the old range rings would stand out.
+    {
+        Config options;options.fullMap=true;options.setAllReadings(false);options.setReading(Juno,true);
+        Model sky;auto& j=sky.instruments[Juno];j.kind=Instrument::Jovian;
+        j.jovian=std::make_shared<JovianView>();
+        auto& planet=*j.jovian;planet.radius=10;
+        planet.moons={{{-110,-45},{-100,45},{100,-45},{110,45}}};
+        FullMapView v;v.resize(1280,720,0);
+        vector<uint32_t> pixels;
+        for(float angle:{0.f,90.f}){
+            planet.northAngle=angle;
+            v.collect(sky,options,utc,1000);v.paint(pixels,1000);
+            CHECK(v.featured==Juno);
+            int reachX=0,reachY=0;
+            for(int y=-120;y<=120;++y)for(int x=-120;x<=120;++x){
+                size_t i=size_t(v.top+v.mapHeight/2+y)*v.width+v.left+v.mapWidth/2+x;
+                if((pixels[i]&0xffffff)==0x02070e)continue;
+                reachX=std::max(reachX,std::abs(x));reachY=std::max(reachY,std::abs(y));
+            }
+            if(angle==0)CHECK(reachX>1.9*reachY && reachY>20 && reachX<105);
+            else CHECK(reachY>1.9*reachX && reachX>20 && reachY<105);
+        }
+    }
     // Do not poll hidden ordinary feeds. Reserve one upcoming card on
     // the same queue that Layout consumes, and keep alert sources live.
     {

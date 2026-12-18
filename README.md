@@ -20,7 +20,7 @@ Choose a location and the readings you care about. Each feed has its own update 
 
 [Watch the 38-second demo](docs/demo.gif) to see the station tracker, star chart, moving time bar, flight telemetry and launch alerts with sample data. The previews use a dark backdrop for readability. On the desktop, the spaces around and between the instruments are transparent.
 
-**[Version 1.21.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.1)** fits the full-size map to your nearest highlights and adds subtle state and country boundaries. The white and turquoise flight display is now called [Jet](Skins/Jet.json). [Preview all six alternate skins](https://www.zipfx.net/norad-at-home.html#skins).
+**[Version 1.21.2](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.2)** gives Jupiter a single equatorial guide and fades cloud cover out before the edge of the forecast grid comes into view. [Preview all six alternate skins](https://www.zipfx.net/norad-at-home.html#skins).
 
 ## Choose what rotates
 
@@ -122,12 +122,12 @@ Quit the previous version from its tray icon. Back up your edited files in the `
 
 The portable build targets **Windows 10 and 11 on Intel and AMD x64 PCs**. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can emulate x64 apps, but this build hasn't been tested on Arm. [Windows in S mode](https://support.microsoft.com/en-us/windows/experience/platform-variants/switching-out-of-s-mode-in-windows) requires Microsoft Store apps. [Managed PCs](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/feature-availability) may restrict which apps can run.
 
-**Verify your download.** The ZIP from [GitHub v1.21.1](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.1) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
+**Verify your download.** The ZIP from [GitHub v1.21.2](https://github.com/ChrisToumanian/norad-at-home/releases/tag/v1.21.2) and [ZIPFX](https://www.zipfx.net/downloads/norad-at-home.zip) contains two signed, timestamped programs. After extracting the ZIP, right-click either file and choose **Properties → Digital Signatures**. Select **Christopher Toumanian** and open **Details**. [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may still warn about new downloads.
 
 | File | SHA-256 |
 | --- | --- |
-| `norad-at-home.zip` | `8fcc8a39f6a01efbf39558ee89ea66bc9bef9d6597435ad91ff89a4e0884ba4e` |
-| `norad-at-home.exe` and `NORAD@home.scr` | `952cf2d90b1c90a7d653a63fa8eff3e1975a6ffdb4fae8e0eee98569d228a64d` |
+| `norad-at-home.zip` | `844769734f13dafbf21a7db67eb875401d33209592dfb3f64f72dcc7645585f8` |
+| `norad-at-home.exe` and `NORAD@home.scr` | `4fb1e5cdc50ef1e4cc357bf28b9d077c286703fe9a7b126a7352b2c835b664ed` |
 
 1. Extract the ZIP into a folder you can write to. Keep the two programs and the `Skins` folder together. If you only want the widget, download the EXE instead. If you downloaded source code, [build it first](#build-from-source).
 2. Double-click the executable. There is no installer. Look in the **upper-left corner of your desktop**. Minimize any windows covering it.
@@ -499,12 +499,12 @@ Choose these views independently under **Settings → Readings → Space**.
 
 - **Space stations** keeps the ISS and Tiangong on the regular, city-centered map. Its separate card follows one station at a time.
 - **Orbitals** shows a wide view of Earth with both station tracks. Solid lines show recent positions. Dashes and an arrow show the predicted path. Both stop at the visible horizon. The sidebar measures distance and bearing from your city. If your saved settings predate Orbitals, it starts with the same setting as Space stations.
-- **Juno dashboard** shows Jupiter and its four Galilean moons. When spacecraft tracking is available, a marker shows Juno or an arrow points toward it beyond the frame.
+- **Juno dashboard** shows Jupiter and its four Galilean moons. In the full-size view, a single thin oval shows the tilt of Jupiter's equator. A small scale below the planet measures distance in Jupiter radii (Rj). When spacecraft tracking is available, a marker shows Juno or an arrow points toward it beyond the frame.
 - **Planets** shows the eight planets around the Sun. The angles follow current positions. Distances and planet sizes are schematic.
 
 Enable **Star chart** to see constellations, bright stars, the Sun, Moon and planets in the space around Earth. The sky updates once a minute using the selected location and current time. The stars follow the direction of the map camera, so Earth hides part of the sky. These layers add no network requests.
 
-**Air pollution map** gets its own turn with a full-color hexagonal grid. When the grid doesn’t fit the full map, it fades into the terrain along a circular edge. Cities inside the overlay show estimated AQI. **Weather radar** adds subtle clouds and rain throughout the tour where data is available. **Active fires** keeps red location markers and available US perimeter outlines in view. **Fire hotspots** uses red squares for satellite detections. These can include non-fire heat sources, and wildfire outlines can be incomplete or delayed. Other contacts stay dimmed until their turn.
+**Air pollution map** gets its own turn with a full-color hexagonal grid. When the grid doesn’t fit the full map, it fades into the terrain along a circular edge. Cities inside the overlay show estimated AQI. **Weather radar** adds faint local clouds and rain. As you zoom out, clouds fade away before the forecast grid ends. The radar layer softens near the limits of its own coverage. **Active fires** keeps red location markers and available US perimeter outlines in view. **Fire hotspots** uses red squares for satellite detections. These can include non-fire heat sources, and wildfire outlines can be incomplete or delayed. Other contacts stay dimmed until their turn.
 
 Airports, mountain peaks and fire lookouts stay in the background and never take a turn in the sidebar. Cell towers start off on a new setup.
 

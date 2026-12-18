@@ -90,6 +90,7 @@ struct FullMapView {
     bool hasPaths=false;
     int orbitInterval=0;
     float worldFade() const;
+    float cloudOpacity() const;
     void prepareSpace();
     bool animating() const {return moving || fade<1 || tracking || orbitInterval;}
     int frameInterval() const;

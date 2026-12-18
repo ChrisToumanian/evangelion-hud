@@ -306,22 +306,31 @@
         float mx=m.radius*3,my=mx;
         for(auto p:m.moons){mx=std::max(mx,std::abs(p.x));my=std::max(my,std::abs(p.y));}
         float zoom=.92f*std::min(spaceX/mx,spaceY/my);
-        float r=m.radius*zoom;
-        float outer=std::min(spaceX,spaceY);
-        dial(outer);
-        for(int k=5;k<=25 && k*r<outer-4*u;k+=5){
-            float d=k*r;
-            circle(cx,cy,d,dim(ice,55),.7f*u);
-            if(r>4*u)label(format(L"%d Rj",k),cx+4*u,cy-d,44*u,9*u,dim(ice,163),false,true);
-        }
-        circle(cx,cy,outer,dim(ice,50),.75f*u);
-        // The tick scale and every moon use the same projected Jupiter radius.
-        for(int k=1;k*r<spaceX && k<60;++k)for(int sign:{-1,1}){
-            float x=cx+sign*k*r,h=(k%5?1.4f:3.5f)*u;
-            line(x,cy-h,x,cy+h,dim(ice,140),u*.75f);
+        const float projected=m.radius*zoom;
+        // Keep the planet legible on a one-cell widget. As with the moon
+        // symbols, the minimum glyph size never changes projected positions.
+        const float r=std::max(4.5f*u,projected);
+        const Color sky(2,7,14);
+        box(0,0,width,height,sky);
+        // Preserve distance information without drawing paths through the moons.
+        // The ruler uses their projection scale, in Jupiter radii.
+        int units=5*projected<=spaceX?5:1;
+        float half=units*projected*.5f,y=height-10*u;
+        if(half>=8*u && height>90*u){
+            auto ink=dim(ice,144);
+            line(cx-half,y,cx+half,y,ink,.8f*u);
+            for(int side:{-1,1})line(cx+side*half,y-2*u,cx+side*half,y+2*u,ink,u);
+            label(format(L"%d Rj",units),cx+half+4*u,y,35*u,9*u,ink,false,true);
         }
         auto saved=g.Save();
         g.TranslateTransform(cx,cy);g.RotateTransform(m.northAngle);
+        // One schematic equatorial guide, hidden behind the oblate disc.
+        // Its opening is exaggerated slightly so it reads at widget sizes.
+        float a=2.05f*r,b=.28f*r;
+        Pen equator(dim(ice,148),std::max(.72f,u*.88f));
+        g.DrawEllipse(&equator,-a,-b,2*a,2*b);
+        SolidBrush mask(sky);
+        g.FillEllipse(&mask,-r,-.93f*r,2*r,1.86f*r);
         SolidBrush fill(dim(hot,103));Pen rim(hot,u);
         g.FillEllipse(&fill,-r,-.93f*r,2*r,1.86f*r);
         for(float h:{-.65f,-.28f,.25f,.6f}){
@@ -333,9 +342,10 @@
         const wchar_t* moons[]={L"Io",L"Europa",L"Ganymede",L"Callisto"};
         for(int i=0;i<4;++i){
             auto p=m.moons[i];
-            float x=cx+p.x*zoom,y=cy+p.y*zoom,b=(i==2?4:3)*u;
+            float x=cx+p.x*zoom,y=cy+p.y*zoom;
+            float b=std::min((i==2?4:3)*u,r*(i==2?.33f:.27f));
             if(!p.hidden){
-                disc(x,y,b+u,Color(2,7,14));disc(x,y,b,ice);
+                disc(x,y,b+std::min(u,b*.42f),sky);disc(x,y,b,ice);
             }
             names.push_back({x,y,p.hidden?r:b,upper(c.tr(moons[i])),p.hidden?dim(ice,130):ice,
                              p.hidden?L"":format(L"%.2f Rj",std::hypot(p.x,p.y)/m.radius)});

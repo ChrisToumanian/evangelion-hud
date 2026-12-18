@@ -699,6 +699,15 @@ int FullMapView::frameInterval()const{
     return orbitInterval?orbitInterval:33333;
 }
 
+float FullMapView::cloudOpacity()const{
+    if(!clouds || mapHeight<=0)return 0;
+    // The forecast grid spans 280 x 168 miles. Whichever axis gets
+    // closest to its data limit first controls the entire layer.
+    const double horizontal=2*radius*mapWidth/(mapHeight*double(AirField::span));
+    const double vertical=2*radius/((AirField::rows-1)*AirField::spacing);
+    return .5f*smooth((.96-std::max(horizontal,vertical))/.40);
+}
+
 float FullMapView::worldFade()const{
     return smooth((radius-spaceStart)/1800.);
 }
@@ -1342,7 +1351,7 @@ struct Plot {
         if(std::any_of(view.targets.begin(),view.targets.end(),[&](auto& t){
             return (t.type==Marine || t.type==CruiseShips) && view.extent(t)<=view.radius*1.1;
         }))addCredit(L"AISHub contributors · aishub.net");
-        if(view.clouds)addCredit(L"Open-Meteo");
+        if(view.cloudOpacity()>0)addCredit(L"Open-Meteo");
         if(!view.radar.empty() && view.radarRange>0)addCredit(L"RainViewer");
         if(!view.cables.empty())addCredit(L"TeleGeography");
         if(view.widget && w<550){
@@ -1697,8 +1706,8 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
         }
     }
     // A sparse screen of blue-white stipples follows modeled cloud cover.
-    // Stop at the measured grid extent, even on an ultrawide display.
-    if(v.clouds){
+    // Fade out before a forecast edge enters the frame, even on ultrawides.
+    if(float opacity=v.cloudOpacity()){
         float miles=float(2*v.radius/v.mapHeight);
         int w=v.mapWidth/2,h=v.mapHeight/2;
         int dx=std::min(w,int((AirField::span/2)/miles));
@@ -1709,7 +1718,7 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
             if(y!=sy && y!=first-h && y!=-dy)continue;
             for(int x=-dx+dx%4;x<dx;x+=4){
                 float cover=v.clouds->sample(x*miles,-sy*miles);
-                unsigned strength=unsigned(cover*.28f);
+                unsigned strength=unsigned(cover*(.28f*opacity)+.5f);
                 if(!strength)continue;
                 int n=std::min(4,dx-x);
                 for(int j=0;j<std::min({sy+3-y,dy-y,last-h-y});++j){
@@ -1726,16 +1735,24 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
     // RainViewer's latest local tile spans four times the reader radius.
     // Blend its premultiplied colors underneath traffic and place labels.
     if(v.radarRange>0 && !v.radar.empty()){
-        constexpr unsigned strength=82;
         const float half=float(v.radarRange/v.radius)*v.mapHeight*.5f;
+        const float pixel=1/half;
         int w=v.mapWidth/2,h=v.mapHeight/2;
         const int dx=std::min(w,int(half)),dy=std::min(h,int(half));
         for(int y=std::max(-dy,first-h);y<std::min(dy,last-h);++y){
             auto row=dst.data()+size_t(v.top+y+h)*v.width+v.left+w;
-            const auto src=v.radar.data()+int((y/half+1)*128)*256;
+            const float ry=y*pixel;
+            const auto src=v.radar.data()+std::clamp(int((ry+1)*128),0,255)*256;
             for(int x=-dx;x<dx;++x){
-                auto px=src[int((x/half+1)*128)];
+                const float rx=x*pixel;
+                auto px=src[std::clamp(int((rx+1)*128),0,255)];
                 if(px>>24){
+                    // Radar has its own coverage. Keep nearby returns visible
+                    // as the surrounding square tile recedes into the map.
+                    const float d2=rx*rx+ry*ry;
+                    if(d2>=.96f*.96f)continue;
+                    const unsigned strength=d2<=.74f*.74f?82u:
+                        unsigned(82*smooth((.96f*.96f-d2)/(.96f*.96f-.74f*.74f)));
                     const auto alpha=((px>>24)*strength)>>8;
                     row[x]=mixRgb(row[x],0,alpha)+mixRgb(0,px,strength);
                 }
