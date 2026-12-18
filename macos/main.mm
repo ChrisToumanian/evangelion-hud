@@ -2,6 +2,8 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #include <curl/curl.h>
+#import <ServiceManagement/ServiceManagement.h>
+#include <cassert>
 
 namespace hud {int previews();}
 CGImageRef snapshot(hud::Engine::Image,bool);
@@ -28,6 +30,8 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
 @implementation Controller {
     NSStatusItem* status;
     HUDWindow* window;
+    CALayer* canvas;
+    int testStage;
     dispatch_queue_t renderer;
     std::unique_ptr<hud::Engine> engine;
     hud::Config config;
@@ -41,7 +45,15 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     CGFloat density;
 }
 - (void)applicationDidFinishLaunching:(NSNotification*)notification {
-    hud::loadConfig(hud::settingsPath(false),config);
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--smoke"]){
+        // Exercise the real menu, window and saver without any external feeds.
+        testStage=1;
+        config.setAllReadings(false);
+        for(auto metric:{hud::Clock,hud::LocalDate,hud::Ram,hud::Cpu,hud::SystemInfo,hud::GraphBar})config.setReading(metric,true);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            if(testStage)abort();
+        });
+    }else hud::loadConfig(hud::settingsPath(false),config);
     status=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     status.button.title=@"N@";
     status.button.toolTip=@"NORAD@home";
@@ -54,7 +66,10 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     window.releasedWhenClosed=NO;
     window.hasShadow=NO;
     window.contentView.wantsLayer=YES;
-    window.contentView.layer.contentsGravity=kCAGravityResize;
+    // Own a sublayer so AppKit can redraw its backing layer at any time.
+    canvas=[CALayer layer];
+    canvas.contentsGravity=kCAGravityResize;
+    [window.contentView.layer addSublayer:canvas];
     [self configure];
     __weak Controller* app=self;
     monitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown|NSEventMaskLeftMouseDown|
@@ -82,9 +97,10 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     window.level=saver?NSScreenSaverWindowLevel:CGWindowLevelForKey(kCGDesktopWindowLevelKey)+1;
     window.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorStationary|
                               NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorFullScreenAuxiliary;
-    window.contentView.layer.contentsScale=density;
+    canvas.contentsScale=density;
     window.alphaValue=saver?1:config.brightness/100.;
     [timer invalidate];
+    if(hidden && !saver)return;
     // Idle layouts only wake once a second. Faster ticks never trigger new network requests.
     BOOL moving=saver || config.fullMap || (config.animate && config.theme());
     timer=[NSTimer timerWithTimeInterval:moving?.04:1 target:self selector:@selector(tickTimer:) userInfo:nil repeats:YES];
@@ -93,7 +109,7 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
 - (void)startSaver {
     saver=YES;origin=NSEvent.mouseLocation;
     [self configure];
-    window.contentView.layer.contents=nil;
+    canvas.contents=nil;
     [window setFrame:display display:YES];
     [NSApp activateIgnoringOtherApps:YES];
     [window makeKeyAndOrderFront:nil];
@@ -117,13 +133,34 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     [timer invalidate];
     if(monitor)[NSEvent removeMonitor:monitor];
 }
+// A GUI smoke run must exercise the window server, including an actual
+// switch to full screen and back, in addition to the offline PNG tests.
+- (void)checkWindow {
+    assert(window.isVisible && canvas.contents && !CGRectIsEmpty(canvas.bounds));
+    if(testStage==1){
+        assert(window.ignoresMouseEvents && !window.opaque);
+        [self menuNeedsUpdate:status.menu];
+        assert(status.menu.numberOfItems>6);
+        testStage=2;
+        [self startSaver];
+    }else if(testStage==2){
+        assert(!window.ignoresMouseEvents && window.opaque && NSEqualRects(window.frame,display));
+        testStage=3;
+        [self leaveSaver];
+    }else{
+        assert(window.ignoresMouseEvents && !saver);
+        testStage=0;
+        fprintf(stderr,"Passed AppKit menu, widget, screen saver and return to desktop.\n");
+        [NSApp terminate:nil];
+    }
+}
 - (void)tickTimer:(NSTimer*)sender {[self tick];}
 - (void)tick {
     if(saver){
         NSPoint mouse=NSEvent.mouseLocation;
         if(hypot(mouse.x-origin.x,mouse.y-origin.y)>3){[self leaveSaver];return;}
     }
-    if(busy || (!saver && hidden))return;
+    if(busy || (!saver && hidden) || display.size.width<64 || display.size.height<64)return;
     busy=YES;
     const auto serial=revision;
     const bool full=saver,changed=dirty,hold=held,randomize=shuffle;
@@ -158,9 +195,11 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
                     }
                     if(!NSEqualRects(rect,window.frame))[window setFrame:rect display:NO];
                     [CATransaction begin];[CATransaction setDisableActions:YES];
-                    window.contentView.layer.contents=(__bridge id)image;
+                    canvas.frame=window.contentView.bounds;
+                    canvas.contents=(__bridge id)image;
                     [CATransaction commit];
                     if(!window.visible)[window orderFrontRegardless];
+                    if(testStage)[self checkWindow];
                 }
                 if(image)CGImageRelease(image);
                 if(dirty && (!hidden||saver))[self tick];
@@ -251,6 +290,7 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     for(int i=0;i<hud::ModeCount;++i)
         item(mode,label(config.tr(hud::modes[i])),config.mode==i,^{config.selectMode(hud::Mode(i));[self save];});
     auto readings=submenu(root,label(config.tr(L"Readings")));
+    auto pinned=submenu(readings,@"Lock readings");
     item(readings,@"Enable all",false,^{config.setAllReadings(true);[self save];});
     item(readings,@"Clear all",false,^{config.setAllReadings(false);[self save];});
     [readings addItem:NSMenuItem.separatorItem];
@@ -267,6 +307,15 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
                 if(on && metric<hud::EndMetric)reveal=metric;
                 [self save];
             });
+            if(hud::macSupported(metric) && config.readingOn(metric)){
+                item(pinned,entry.title,config.locks[metric],^{
+                    auto fit=hud::fitGrid({L"",{0,0,int(display.size.width),int(display.size.height)},96,true},config);
+                    if(config.toggleLock(metric,fit.capacity(),fit.columns*fit.lanes())){
+                        if(config.locks[metric] && metric<hud::EndMetric)reveal=metric;
+                        [self save];
+                    }else NSBeep();
+                });
+            }
             if(!hud::macSupported(metric)){
                 entry.title=[entry.title stringByAppendingString:@" (unavailable)"];
                 entry.state=NSControlStateValueOff;entry.action=nil;
@@ -281,6 +330,14 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     }
     toggle(root,L"Full size map",&hud::Config::fullMap);
     NSMenu* options=submenu(root,label(config.tr(L"Settings")));
+    auto login=SMAppService.mainAppService;
+    BOOL enabled=login.status==SMAppServiceStatusEnabled || login.status==SMAppServiceStatusRequiresApproval;
+    item(options,@"Open at login",enabled,^{
+        NSError* error=nil;
+        BOOL ok=enabled?[login unregisterAndReturnError:&error]:[login registerAndReturnError:&error];
+        if(!ok && error)[[NSAlert alertWithError:error] runModal];
+        else if(login.status==SMAppServiceStatusRequiresApproval)[SMAppService openSystemSettingsLoginItems];
+    });
     auto city=item(options,searching?@"Searching…":[@"Location · " stringByAppendingString:label(config.place.name)],false,^{[self location];});
     if(searching)city.action=nil;
     auto appearance=submenu(options,label(config.tr(L"Appearance")));
@@ -319,6 +376,10 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     toggle(options,L"Show public IP",&hud::Config::publicIp);
     toggle(options,L"Government aircraft only",&hud::Config::governmentAircraftOnly);
     toggle(options,L"Hide stationary vessels",&hud::Config::hideStationary);
+    toggle(options,L"Air traffic map",&hud::Config::aircraftMap);
+    toggle(options,L"Marine traffic map",&hud::Config::marineMap);
+    toggle(options,L"Satellite map",&hud::Config::satelliteMap);
+    toggle(options,L"Prioritize alerts",&hud::Config::priority);
     toggle(options,L"Hide Starlink",&hud::Config::hideStarlink);
     toggle(options,L"Hide NORAD satellites",&hud::Config::hideNorad);
     toggle(options,L"SpaceX only",&hud::Config::spaceXOnly);

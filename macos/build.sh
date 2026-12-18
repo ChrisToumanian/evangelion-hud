@@ -8,6 +8,13 @@ resources="$app/Contents/Resources"
 mkdir -p "$resources" "$app/Contents/MacOS" build/obj
 cp macos/Info.plist "$app/Contents/"
 cp -R Skins "$resources/"
+# Reuse the Windows artwork without checking in a second set of icons.
+mkdir -p build/NORAD.iconset
+for size in 16 32 128 256 512; do
+    sips -s format png -z "$size" "$size" src/hud.ico --out "build/NORAD.iconset/icon_${size}x${size}.png" >/dev/null
+    sips -s format png -z "$((size*2))" "$((size*2))" src/hud.ico --out "build/NORAD.iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns build/NORAD.iconset -o "$resources/NORAD.icns"
 cp third_party/maps/*.bin third_party/energy/plants.bin third_party/stations/catalog.bin "$resources/"
 cp third_party/sgp4/LICENSE "$resources/SGP4.txt"
 cp LICENSE "$resources/"
@@ -28,11 +35,12 @@ export -f compile
 printf '%s\n' "${sources[@]}" | xargs -P 4 -n 1 /bin/bash -c 'compile "$1"' _
 for file in "${sources[@]}"; do objects+=("build/obj/$(basename "$file").o"); done
 exe="$app/Contents/MacOS/NORAD"
-clang++ "${objects[@]}" -o "$exe" -framework Cocoa -framework QuartzCore -framework CoreText -framework IOKit -framework ImageIO -framework CoreAudio -lcurl -lxml2
+clang++ "${objects[@]}" -o "$exe" -framework Cocoa -framework QuartzCore -framework ServiceManagement -framework CoreText -framework IOKit -framework ImageIO -framework CoreAudio -lcurl -lxml2
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ ${1:-} = --test ]]; then
     mkdir -p build/previews
     "$exe" --test
+    "$exe" --smoke
 fi
 ditto -c -k --keepParent "$app" build/NORAD-at-home-mac.zip

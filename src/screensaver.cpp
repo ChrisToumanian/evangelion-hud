@@ -192,7 +192,7 @@ struct ClockFace {
 void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const Config& config){
     const auto& style=config.saverStyle();
     const bool amp=config.selectedSkin().amp;
-    // Use the same Windows time-zone rules as the World clocks reader,
+    // Use the same system time-zone rules as the World clocks reader,
     // including DST. This also works with every reading switched off.
     Series cards;Config universal;universal.useUtc=true;
     clocks(cards,universal,utc);

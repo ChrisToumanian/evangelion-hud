@@ -55,6 +55,8 @@ int previews(){
         traffic.mapPlanes.push_back(plane);
     }
     m.air.accept(std::move(traffic),c.place,now);
+    // Give the sample history graph a full timeline.
+    for(int i=0;i<29;++i)m.history[Ram].push_back(45+5*std::sin(i*.28)+3*std::cos(i*.7));
     clocks(m.instruments,c,utc);
     ephemeris(m.instruments,c.place,utc);
     m.instruments[StarChart]=starChart(c.place,utc);
@@ -74,7 +76,16 @@ int previews(){
         m.arrange(c);
         screen.render(m,c);
         auto name="widget-"+std::to_string(i);
-        save(name.c_str(),{screen.pixels,screen.grid.width(),screen.grid.visibleHeight()},false);
+        const int w=screen.grid.width(),h=screen.grid.visibleHeight();
+        save(name.c_str(),{screen.pixels,w,h},false);
+        // Also show what these transparent pixels look like against a desktop.
+        vector<uint32_t> desktop(w*h);
+        for(int j=0;j<w*h;++j){
+            auto p=screen.pixels[j];
+            auto shade=[&](unsigned channel){return channel*(255-(p>>24))/255;};
+            desktop[j]=(p&0xffffff)+(shade(12)<<16)+(shade(16)<<8)+shade(25);
+        }
+        save(("desktop-"+std::to_string(i)).c_str(),{desktop.data(),w,h},true);
     }
     c.skin=0;c.color=c.skinPrimary();
     c.fullMap=true;

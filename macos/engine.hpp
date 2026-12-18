@@ -35,7 +35,10 @@ struct Engine {
     std::future<wstring> ipTask;
     Tick nextFlight=0;
     wstring addressFor;
-    const wstring prefix=settingsPath(false).substr(0,settingsPath(false).size()-5);
+    const wstring prefix=[]{
+        auto file=settingsPath(false);
+        return file.substr(0,file.find_last_of(L'.'));
+    }();
     const wstring weatherPath=prefix+L".weather.json";
     const wstring orbitPath=prefix+L".satellites.csv";
     const wstring budget=prefix+L".adsb";
@@ -97,7 +100,11 @@ struct Engine {
         }
         auto& sat=model.satellites;
         sat.select(c.place,c.hideStarlink,c.hideNorad);
-        if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
+        if(ready(satelliteTask)){
+            auto result=satelliteTask.get();
+            if(result.hideStarlink==c.hideStarlink && result.hideNorad==c.hideNorad)
+                sat.accept(std::move(result),now);
+        }
         bool pass=c.on(Iss)||wants(HamPass)||wants(TrainsSky)||wants(TotalSats)||wants(CrewStations)||wants(Orbitals);
         bool due=pass && (!sat.sky.computed||utc>=sat.sky.computed+1800);
         if((wants(Satellites)||due) && !satelliteTask.valid() && (utc>=sat.nextAt || utc<sat.sky.computed))
@@ -151,7 +158,10 @@ struct Engine {
         bool sample=!sampled || now-sampled>=1000;
         bool redraw=changed || sample || !painted;
         if(redraw){
+            auto previous=model.layout.grid;
             model.layout.grid=grid;
+            if(previous.columns==grid.columns && previous.rows==grid.rows)
+                model.layout.grid.stacks=previous.stacks;
             if(!full && !c.fullMap)wall.reset();
             else if(!wall || wall->widget==full){
                 wall=std::make_unique<SaverFrame>();
@@ -164,7 +174,7 @@ struct Engine {
                 auto copy=model;
                 if(!wall->render(copy,c,full?width:grid.width(),full?height:grid.height(),model.viewUtc,now))return {};
             }else{
-                if(!desktop.resize(grid))return {};
+                if(!desktop.resize(model.layout.grid))return {};
                 desktop.motion.live=c.animate;
                 desktop.render(model,c);
             }
@@ -174,7 +184,7 @@ struct Engine {
             wall->mapType=wall->survey.featured;
         }else{
             auto& motion=wall?wall->motion:desktop.motion;
-            if(!c.animate || motion.tracks.empty() || now-painted<40)return {};
+            if(c.fullMap || !c.animate || motion.tracks.empty() || now-painted<40)return {};
             if(wall)motion.restore(wall->pixels.data(),wall->width);
             else motion.restore(desktop.pixels,grid.width());
         }
