@@ -26,7 +26,17 @@ std::string path(std::wstring_view name){
     std::replace(p.begin(),p.end(),'\\','/');
     return p;
 }
+// The GUI test exercises a cold start without touching real feeds or preferences.
+static bool smokeTest(){
+    static bool testing=[NSProcessInfo.processInfo.arguments containsObject:@"--smoke"];
+    return testing;
+}
 static NSString* support(){
+    if(smokeTest()){
+        static NSString* scratch=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [NSFileManager.defaultManager createDirectoryAtPath:scratch withIntermediateDirectories:YES attributes:nil error:nil];
+        return scratch;
+    }
     NSFileManager* fs=NSFileManager.defaultManager;
     NSURL* home=[fs URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask
                   appropriateForURL:nil create:YES error:nil];
@@ -89,6 +99,7 @@ struct Response {
     }
 };
 std::string download(const wchar_t* host,const std::wstring& suffix,size_t limit,bool schedule,unsigned* retry){
+    if(smokeTest())return {};
     // Keep the same provider allowlist, timeout bounds and no-redirect rule.
     auto url="https://"+utf8(host)+utf8(suffix);
     Response response{limit,{}};

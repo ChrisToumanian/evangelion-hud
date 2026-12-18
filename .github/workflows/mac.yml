@@ -17,6 +17,12 @@ jobs:
           persist-credentials: false
       - name: Compile and test on Apple silicon
         run: bash macos/build.sh --test
+      - name: Trace a failed GUI run
+        if: failure()
+        run: |
+          if [[ -x build/NORAD@home.app/Contents/MacOS/NORAD ]]; then
+            lldb -b -o run -k 'thread backtrace all -c 14' -- build/NORAD@home.app/Contents/MacOS/NORAD --smoke
+          fi
       - name: Try one live forecast for the default city
         continue-on-error: true
         run: build/NORAD@home.app/Contents/MacOS/NORAD --check-weather

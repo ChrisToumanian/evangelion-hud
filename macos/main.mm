@@ -48,8 +48,7 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     if([NSProcessInfo.processInfo.arguments containsObject:@"--smoke"]){
         // Exercise the real menu, window and saver without any external feeds.
         testStage=1;
-        config.setAllReadings(false);
-        for(auto metric:{hud::Clock,hud::LocalDate,hud::Ram,hud::Cpu,hud::SystemInfo,hud::GraphBar})config.setReading(metric,true);
+        fprintf(stderr,"Starting with default readings and offline feeds.\n");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{
             if(testStage)abort();
         });
@@ -142,15 +141,31 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
         [self menuNeedsUpdate:status.menu];
         assert(status.menu.numberOfItems>6);
         testStage=2;
-        [self startSaver];
+        fprintf(stderr,"Switching on Full size map from the running app.\n");
+        [self invoke:[status.menu itemWithTitle:@"Full size map"]];
+        assert(config.fullMap);
     }else if(testStage==2){
-        assert(!window.ignoresMouseEvents && window.opaque && NSEqualRects(window.frame,display));
+        assert(engine->wall && engine->wall->widget && engine->wall->survey.mapWidth>0);
+        fprintf(stderr,"Received widget map. Waiting for a refreshed frame.\n");
         testStage=3;
+    }else if(testStage==3){
+        testStage=4;
+        [self startSaver];
+    }else if(testStage==4){
+        assert(!window.ignoresMouseEvents && window.opaque && NSEqualRects(window.frame,display));
+        assert(config.fullMap && engine->wall && !engine->wall->widget);
+        fprintf(stderr,"Received screen saver map.\n");
+        testStage=5;
         [self leaveSaver];
+    }else if(testStage==5){
+        assert(engine->wall && engine->wall->widget);
+        testStage=6;
+        config.fullMap=false;
+        [self save];
     }else{
         assert(window.ignoresMouseEvents && !saver);
         testStage=0;
-        fprintf(stderr,"Passed AppKit menu, widget, screen saver and return to desktop.\n");
+        fprintf(stderr,"Passed AppKit menu, full size widget map, screen saver map and return to desktop.\n");
         [NSApp terminate:nil];
     }
 }
