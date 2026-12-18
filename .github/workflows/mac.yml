@@ -1,11 +1,11 @@
-name: Mac test build
+name: Mac build and tests
 on:
   push:
-    branches: [feature/macos]
+    branches: [main, feature/macos]
 permissions:
   contents: read
 concurrency:
-  group: mac-testing
+  group: mac-testing-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   mac:

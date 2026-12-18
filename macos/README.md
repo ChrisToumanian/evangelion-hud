@@ -1,14 +1,16 @@
 # NORAD@home on macOS
 
-The `feature/macos` branch is a test port for macOS 13 or later. The universal app includes Apple silicon and Intel code. The Windows release continues to come from `main`.
+The universal app runs on Apple silicon and Intel Macs with macOS 13 or later.
 
-## Try a build
+## Install
 
-1. Sign in to GitHub and open [Mac test builds](https://github.com/ChrisToumanian/norad-at-home/actions/workflows/mac.yml?query=branch%3Afeature%2Fmacos). Choose a successful run and download **NORAD-at-home-mac** under **Artifacts**. The builds expire after 14 days.
-2. Expand the download, then open the inner `NORAD-at-home-mac.zip`. Move **NORAD@home.app** into Applications. The previews and checksum can stay in Downloads.
+1. [Download for Mac](https://www.zipfx.net/downloads/norad-at-home-mac.zip) from ZIPFX or choose the Mac package from [GitHub Releases](https://github.com/ChrisToumanian/norad-at-home/releases/latest).
+2. Open the download and move **NORAD@home.app** to Applications. To upgrade, quit the previous app from **N@** before replacing it.
 3. Open the app and look for **N@** in the menu bar. The widget starts near the upper-left corner. It allows clicks to pass through to the desktop. Click **N@ → Settings…** to open the settings window. The menu also lets you start the screen saver, show or hide the widget, hold or shuffle the layout, and quit.
 
-Test builds use an ad hoc signature. They do not yet have an Apple Developer ID signature or Apple notarization. macOS may decline to open the download. You can build a copy from source below. See [Apple’s guidance on downloaded apps](https://support.apple.com/en-us/102445) before deciding whether to open a downloaded build.
+The Mac app uses an ad hoc signature. This release has no Apple Developer ID signature or Apple notarization. macOS may decline to open the download. You can build a copy from source below. See [Apple’s guidance on downloaded apps](https://support.apple.com/en-us/102445) before deciding whether to open a downloaded build.
+
+The SHA-256 for the v1.22.0 Mac download is `7ae28f6904371977694b1546b035061375df3091da08d45bc67d58bd03216655`.
 
 ## Settings
 
@@ -40,7 +42,7 @@ Settings and caches live in `~/Library/Application Support/NORAD@home/`. Put edi
 Install the [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) if needed with `xcode-select --install`. A recent Xcode toolchain with the macOS SDK works too. No third-party package manager is needed.
 
 ```sh
-git clone --branch feature/macos --single-branch https://github.com/ChrisToumanian/norad-at-home.git
+git clone https://github.com/ChrisToumanian/norad-at-home.git
 cd norad-at-home
 bash macos/build.sh --test
 open build/NORAD@home.app
