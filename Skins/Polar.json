@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Polar",
+  "colors": { "primary": "#5BE7D0" },
+  "screensaver": {
+    "background": "#091629",
+    "clock": { "font": "Bahnschrift", "size": 1.25, "color": "#76F7D9" },
+    "utc": { "font": "Consolas", "size": 1.35, "color": "#FFE4AC" },
+    "labels": { "font": "Segoe UI", "size": 1.2, "color": "#95CDF7" }
+  }
+}

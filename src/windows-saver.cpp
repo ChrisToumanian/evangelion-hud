@@ -125,7 +125,10 @@ struct Preview {
             auto dc=BeginPaint(w,&ps);
             RECT r{};GetClientRect(w,&r);
             if(!p->frame.pixels.empty())p->frame.present(dc,r,GetTickCount64());
-            else FillRect(dc,&r,HBRUSH(GetStockObject(BLACK_BRUSH)));
+            else{
+                SetDCBrushColor(dc,p->config.saverStyle().backdrop());
+                FillRect(dc,&r,HBRUSH(GetStockObject(DC_BRUSH)));
+            }
             EndPaint(w,&ps);return 0;
         }
         case WM_DESTROY:KillTimer(w,1);PostQuitMessage(0);return 0;
@@ -143,7 +146,7 @@ int runPreview(HINSTANCE module,HWND parent){
     Preview preview;
     preview.parent=parent;
     auto& c=preview.config;
-    if(!loadConfig(settingsPath(false),c))loadConfig(settingsPath(true),c);
+    if(!loadConfig(settingsPath(false),c) && !loadConfig(settingsPath(true),c))c.color=c.skinPrimary();
     c.setAllReadings(false);
     for(auto id:{StarChart,Planets,Moon,Sun})c.setReading(id,true);
     auto child=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_NOPARENTNOTIFY,wc.lpszClassName,L"",

@@ -820,16 +820,17 @@ void Settings::action(int id,int code){
         tab=id-Appearance;build();SetFocus(GetDlgItem(window,id));return;
     }
     // Windows also sends SELENDOK when the user clicks the current item.
-    // Don't reset a mode while browsing the open list or cancelling it.
-    if(id==ModePick && code==CBN_SELCHANGE && SendDlgItemMessageW(window,id,CB_GETDROPPEDSTATE,0,0))return;
-    if(code==CBN_SELCHANGE || (id==ModePick && code==CBN_SELENDOK)){
+    // Wait for a committed choice before resetting a mode or a skin color.
+    const bool preset=id==ModePick || id==SkinPick;
+    if(preset && code==CBN_SELCHANGE && SendDlgItemMessageW(window,id,CB_GETDROPPEDSTATE,0,0))return;
+    if(code==CBN_SELCHANGE || (preset && code==CBN_SELENDOK)){
         int selected=int(SendDlgItemMessageW(window,id,CB_GETCURSEL,0,0));
         if(selected<0)return;
         switch(id){
         case ModePick:lockLimit=false;if(selected<ModeCount)cfg->selectMode(Mode(selected));break;
         case SkinPick:
             if(size_t(selected)>=skins().size())return;
-            cfg->skin=size_t(selected);break;
+            cfg->skin=size_t(selected);cfg->color=cfg->skinPrimary();break;
         case LanguagePick:
             if(selected>=int(std::size(locales))||selected==int(cfg->language))return;
             cfg->language=Language(selected);
@@ -863,7 +864,7 @@ void Settings::action(int id,int code){
             if(!ChooseColorW(&c))return;
             cfg->color=c.rgbResult;break;
         }
-        case DefaultColor:cfg->color=orange;break;
+        case DefaultColor:cfg->color=cfg->skinPrimary();break;
         case Startup:{
             const bool requested=!runAtStartup;
             const bool changed=startup.setEnabled(requested);

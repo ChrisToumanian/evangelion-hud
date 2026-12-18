@@ -1,6 +1,6 @@
 # Make a NORAD@home skin
 
-Choose **Settings → General → Skin**. Both built-in choices travel inside the executable. **Default** keeps the original HUD. **Evangelion** is the working example of a JSON skin, with original vector graphics and typography inspired by [sudoStef’s reference compilation](https://www.youtube.com/watch?v=k0oQr7ZVtBQ).
+Choose **Settings → General → Skin**. All four designs are built into the executable. **Default** keeps the original HUD. **Evangelion** is the working example of a JSON skin, with original vector graphics and typography inspired by [sudoStef’s reference compilation](https://www.youtube.com/watch?v=k0oQr7ZVtBQ).
 
 ![Sample desktop with two full-width maps and two split instruments](docs/evangelion.png)
 
@@ -11,7 +11,40 @@ Choose **Settings → General → Skin**. Both built-in choices travel inside th
 3. Change `layouts` → `Flight grid` from `"track"` to `"stack"`. Remove the `Flight grid` entry under `blocks` to use the standard stacked fields. Or keep the wide map and edit just the `TRACK` dial.
 4. Quit the tray app, start it again and choose **My Console**. The app remembers the filename. If that file disappears or does not load, it falls back to **Default**.
 
-The ZIP includes `Skins\Evangelion.json`. Edit that file directly, keep its name and the `Evangelion` display name, then restart the widget and screen saver. Both use the same file. A missing or invalid file falls back to the embedded Evangelion skin. Save a backup before replacing the folder with a newer ZIP.
+The ZIP includes [Default.json](Skins/Default.json), [Evangelion.json](Skins/Evangelion.json), [Polar.json](Skins/Polar.json) and [Tektronix.json](Skins/Tektronix.json). Edit a file in place, keeping its filename and display name, then restart the widget and screen saver. A missing or invalid file falls back to the corresponding built-in design. **Default** keeps the native layout and accepts only the primary color and screen saver overrides. Make a backup before extracting a newer ZIP.
+
+## Vector terminal
+
+Copy [Tektronix.json](Skins/Tektronix.json) to use `"style": "terminal"` in a new skin. This enables the wireframe weather landscape, numbered telemetry channels, fine plot grids and transparent map outlines. The widget uses the primary color for its phosphor tint and a faded red accent for selections and warnings. The screen saver background and clocks are independent. The air pollution map uses plotted dots whose size and intensity increase with AQI.
+
+## Screen saver clocks and background
+
+A skin can style the clocks over both the curved wall and **Full size map**. Choose **Polar** in General to try the following settings with a navy background, mint city clocks and a larger ivory UTC clock. To keep an existing layout, copy just the `screensaver` object into that skin.
+
+```json
+{
+  "version": 1,
+  "name": "Polar",
+  "colors": { "primary": "#5BE7D0" },
+  "screensaver": {
+    "background": "#091629",
+    "clock": { "font": "Bahnschrift", "size": 1.25, "color": "#76F7D9" },
+    "utc": { "font": "Consolas", "size": 1.35, "color": "#FFE4AC" },
+    "labels": { "font": "Segoe UI", "size": 1.2, "color": "#95CDF7" }
+  }
+}
+```
+
+| Property | What it controls |
+| --- | --- |
+| `background` | Solid `#RRGGBB` backdrop behind the readings, in the reflection area and on other monitors. The desktop widget stays transparent. |
+| `clock` | Clock digits. Use an installed Windows font family or `"seven-segment"` for the built-in LED strokes. |
+| `utc` | Overrides for the center clock. Omit this object to apply the clock options to every time. |
+| `labels` | The city names and UTC caption above the digits. Choose an installed font family. |
+
+Each text object accepts an optional `font`, `size` and `color`. Size multiplies the normal size for that part of the clock row, from 0.5 to 2. A value of 1.25 is 25% larger, subject to the available space. Even proportional fonts keep fixed digit slots. Use `#RRGGBB` colors and allow enough contrast with the background. Brightness and glow affect the readings. The solid background keeps its specified color.
+
+Missing fonts fall back to seven-segment digits and Bahnschrift labels. Skins without these settings keep the red clocks on black. The clock row is independent of the desktop time bar and the World clocks reading.
 
 ## Full size map
 
@@ -72,7 +105,7 @@ A normal panel uses 188 × 165 logical units. A separate side bank uses 91 × 41
 - Under `blocks`, give a reading its own optional `art` layer and `cells`. Use English field keys such as `ALTITUDE`, `GND SPEED`, `VERT SPEED` or `TRACK`. For an independent sensor beside a block, use the sensor's English name, such as `Download`. Omitted fields use that reading's layout. Missing measurements consume no row.
 - Each authored cell supplies `caption`, `value` and `suffix` for the label, measurement and unit. Set `x`, vertical center `y`, `width`, font `size` (7–112), `font` and `ink`. Alignment is 0 for left, 1 for center and 2 for right. Coordinates start at the top left. The renderer adapts horizontal anchors to the available space and clips the cell. Optional `bearing` draws a compass for numeric degrees, with a radius of 3–20.
 - The root `fields` object sets common `title`, `number`, `unit`, `caption`, `value` and `suffix` positions. Root `fonts` maps `title`, `body`, `display`, `digits` and `serif` to installed Windows families. The app uses a fallback for missing fonts and East Asian characters.
-- Root `colors` uses `#RRGGBB` for `primary`, `paper`, `guide`, `signal` and `dark`. A non-default primary color in General overrides the skin's primary. Reset the swatch to see the skin's own primary. Alerts retain their warning colors.
+- Root `colors` uses `#RRGGBB` for `primary`, `paper`, `guide`, `signal` and `dark`. Selecting a skin loads its primary color into General and applies it to the readings. **Choose color** overrides it across restarts. **Reset** or selecting the skin again restores its primary. Alerts retain their warning colors.
 
 ### Draw vectors and motion
 

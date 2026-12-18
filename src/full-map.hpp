@@ -3,6 +3,13 @@
 #include <future>
 
 namespace hud {
+// Interpolate packed RGB without a per-channel loop. Weight runs from 0 to 256.
+inline unsigned mixRgb(unsigned a,unsigned b,unsigned t){
+    constexpr unsigned rb=0xff00ff;
+    return ((((a&rb)*(256-t)+(b&rb)*t)>>8)&rb) |
+           ((((a&0xff00)*(256-t)+(b&0xff00)*t)>>8)&0xff00);
+}
+
 // Owned entirely by the screensaver worker. Geographic offsets in miles,
 // clockwise from true north, share the atlas' azimuthal projection.
 struct FullMapView {

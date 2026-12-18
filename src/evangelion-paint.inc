@@ -153,6 +153,7 @@
         g.Restore(saved);
     }
     void scope(float cx,float cy,float radius){
+        if(skin->terminal){terminalScope(cx,cy,radius);return;}
         auto saved=g.Save();
         g.SetClip(RectF(8,cy-radius-2,172+moreX,2*radius+4),CombineModeIntersect);
         art(Skin::PlotArt,8,cy-radius-2,172+moreX,2*radius+4);
@@ -188,6 +189,7 @@
     // Size the two ends of the header using the fonts that will actually
     // draw them. The old fixed chip width wasted most of a wide map's rail.
     void masthead(const wstring& title,const wstring& tag,Color tagColor,const wchar_t* family,float size){
+        if(skin->terminal){terminalHeader(title,tag,tagColor);return;}
         auto f=skin->title;
         const float end=179+moreX,gap=5;
         const float heading=textWidth(title,f.size,skin->fonts[f.font].c_str(),faceStyle(f.font));
@@ -220,6 +222,7 @@
     void readout(const Reading& r,bool weather){
         auto tag=weather?wstring(config.tr(L"WX")):!r.volumeName.empty()?r.volumeName:r.decoration;
         masthead(r.title,tag,ice,skin->fonts[Skin::Digits].c_str(),11.4f);
+        if(skin->terminal){terminalReadout(r,weather);return;}
         if(weather)type(config.place.name,9,38,170,13,mint,Skin::Body,2);
         art(Skin::ReadoutArt,0,0,188,165);
         auto number=skin->number;
@@ -379,7 +382,9 @@
             }
         });
     }
+#include "terminal-paint.inc"
     void sidePanel(Skin::Arrangement mode,float x,float y,float w,int i,Card d){
+        if(skin->terminal){terminalCell(x,y,w,i,d);return;}
         if(mode==Skin::Stack || mode==Skin::Track || mode==Skin::Vector){
             sideCell(x,y,w,d.title,d.value,d.unit,d.alert,d.percent);
             return;
@@ -477,6 +482,7 @@
         }
     }
     void capacity(const Reading& r,bool secondary){
+        if(skin->terminal){terminalMeter(r,secondary);return;}
         const float x=l.left(),right=l.right();
         bandArt(8);
         type(secondary?r.title:config.tr(L"SYSTEM STATUS"),x+1,24,92,15,hot,Skin::Title);
@@ -495,6 +501,7 @@
         type(r.digits+L"%",right-65,36,64,22,ink(Skin::Paper),Skin::Display,2);
     }
     void telemetry(Metric source){
+        if(skin->terminal){terminalTrace(source);return;}
         const auto& r=model.sample[source];
         bandArt();
         const float x=l.left(),end=l.right()-2;
@@ -620,6 +627,13 @@
         }
     }
     void clockCell(const wstring& title,const wstring& text,float x,float w,int slot,bool clock){
+        if(skin->terminal){
+            if(!slot)bandArt();
+            else stroke(x,237,x,268,mint,.55f);
+            type(title,x+4,242,w-9,10,hot,Skin::Body);
+            type(text,x+4,260,w-9,clock?17:14,clock?red:ink(Skin::Paper),Skin::Digits,2);
+            return;
+        }
         // Three cut-corner plates form one continuous clock when all fields are on.
         if(!slot)bandArt();
         const float a=x+1,b=x+w-1;

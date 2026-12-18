@@ -1,12 +1,20 @@
 # NORAD@home skins
 
-Choose **Settings → General → Skin** in version 1.12.0 or later. Default and Evangelion are built in.
+Choose **Settings → General → Skin** to switch between four built-in designs in v1.17.0.
+
+[**Default**](Default.json) keeps the original desktop layout. All four files let you set the primary color and [style the full-screen clocks and background](../SKINS.md#screen-saver-clocks-and-background). Select a skin to apply its primary color. **Choose color** saves an override and **Reset** restores the skin color.
 
 [**Evangelion**](Evangelion.json) is the editable example inspired by *Neon Genesis Evangelion*. The preview uses simulated readings in the normal desktop widget.
 
 ![Evangelion desktop widget](../docs/skins.gif)
 
-In the ZIP, `Skins\Evangelion.json` overrides the built-in Evangelion design for both the widget and Windows screen saver. Restart both to reload changes. Remove the file to restore the built-in design.
+[**Polar**](Polar.json) pairs mint readings with a navy screen saver and a larger ivory UTC clock.
+
+[**Tektronix**](Tektronix.json) uses transparent vector plots, green phosphor lettering and faded red LEDs inspired by vintage graphics terminals.
+
+[Compare all three alternatives on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+
+In the ZIP, edit the matching file in the Skins folder beside the app. Restart both to reload changes. Remove the file to restore the built-in design.
 
 ## Start a new skin
 

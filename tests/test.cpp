@@ -20,9 +20,32 @@ static int testSkins(){
         "fields":{"number":{"font":"serif","ink":"paper","x":17}},
         "art":{"plot":[{"shape":"line","points":[0,6,30,12],"ink":"guide","motion":"pulse","offset":2}]}})",custom));
     CHECK(custom.colors[Skin::Primary]==RGB(85,136,255) && custom.number.x==17);
+    CHECK(custom.screensaver.background==0 && custom.screensaver.clock.font==L"seven-segment");
+    CHECK(custom.screensaver.clock.color==0xf42922 && custom.screensaver.utc.color==0xff342b);
+    Skin night;
+    CHECK(parseSkin(R"({"version":1,"name":"Night","screensaver":{"background":"#042448",
+        "clock":{"font":"Consolas","size":1.3,"color":"#4bd1f0"},"utc":{"color":"#FAB072"},
+        "labels":{"size":0.8,"font":"Segoe UI","color":"#9beaff"}}})",night));
+    const auto& style=night.screensaver;
+    CHECK(style.background==0x042448 && style.backdrop()==RGB(4,36,72));
+    CHECK(style.clock.color==0x4bd1f0 && style.utc.color==0xfab072 && style.utc.size==1.3f);
+    CHECK(style.clock.font==L"Consolas" && style.utc.font==style.clock.font);
+    CHECK(style.labels.font==L"Segoe UI" && style.labels.color==0x9beaff && style.labels.size==.8f);
+    CHECK(parseSkin(R"({"version":1,"name":"Day","screensaver":{"clock":{"color":"#000000"},
+        "utc":{"font":"Arial","size":2},"labels":{"size":0.5},"background":"#ffffff"}})",night));
+    CHECK(style.utc.color==0 && style.utc.size==2 && style.clock.size==1 && style.labels.size==.5f);
     CHECK(custom.layouts[Aircraft][0]==Skin::Vector && custom.layouts[Aircraft][1]==Skin::Plate);
     CHECK(custom.layouts[Moon][0]==Skin::Levels && custom.art[Skin::PlotArt][0].motion==Skin::Mark::Pulse);
-    for(auto bad:{R"({"version":1,"name":"Broken"}suffix)",R"({"version":1,"name":"X","art":2})",
+    for(auto bad:{R"({"version":1,"name":"X","screensaver":false})",
+                  R"({"version":1,"name":"X","screensaver":{"clock":null}})",
+                  R"({"version":1,"name":"X","screensaver":{"background":"#ffa"}})",
+                  R"({"version":1,"name":"X","screensaver":{"clock":{"color":"#crimson"}}})",
+                  R"({"version":1,"name":"X","screensaver":{"clock":{"size":0.49}}})",
+                  R"({"version":1,"name":"X","screensaver":{"utc":{"size":2.1}}})",
+                  R"({"version":1,"name":"X","screensaver":{"utc":{"font":""}}})",
+                  R"({"version":1,"name":"X","screensaver":{"clock":{"font":"x\ny"}}})",
+                  R"({"version":1,"name":"X","screensaver":{"labels":{"size":"1"}}})",
+                  R"({"version":1,"name":"Broken"}suffix)",R"({"version":1,"name":"X","art":2})",
                   R"({"version":1,"name":"X","fields":{"number":{"font":"body","ink":"guide","size":999}}})",
                   R"({"version":1,"name":"X","layouts":{"*":["orbit"]}})",
                   R"({"version":1,"name":"X","colors":{"primary":"#12345X"}})",
@@ -31,7 +54,16 @@ static int testSkins(){
         CHECK(!parseSkin(bad,custom));
     CHECK(!parseSkin(std::string(65537,' '),custom) && !parseSkin(std::string(1000,'['),custom));
     CHECK(custom.name==L"Vector");
-    CHECK(skins().size()>=2 && !skins()[Skin::Evangelion].art[Skin::PanelArt].empty());
+    CHECK(skins().size()>=4);
+    auto& polar=skins()[Skin::Polar];
+    auto& tek=skins()[Skin::Tektronix];
+    CHECK(polar.key==L"Polar.json" && polar.colors[Skin::Primary]==RGB(91,231,208));
+    CHECK(polar.screensaver.background==0x091629 && polar.screensaver.clock.font==L"Bahnschrift");
+    CHECK(tek.key==L"Tektronix.json" && tek.terminal && !polar.terminal);
+    CHECK(tek.colors[Skin::Primary]==RGB(88,198,147) && tek.screensaver.background==0x020e09);
+    CHECK(tek.screensaver.clock.font==L"seven-segment" && tek.screensaver.clock.color==0xc77769);
+    CHECK(skins()[Skin::Evangelion].screensaver.background==0 && !skins()[Skin::Evangelion].terminal);
+    CHECK(!skins()[Skin::Evangelion].art[Skin::PanelArt].empty());
     CHECK(skins()[Skin::Evangelion].layouts[Aircraft][0]==Skin::Track);
     CHECK(skins()[Skin::Evangelion].blocks.at(Aircraft).cells.size()==4);
     CHECK(!parseSkin(R"({"version":1,"name":"Bad","blocks":{"Moon":{"cells":{"PHASE":null}}}})",custom));
@@ -48,6 +80,18 @@ static int testSkins(){
     };
     auto original=paint();
     CHECK(!l.widePlot && l.sideCount()==4 && !c.theme());
+    c.skin=Skin::Tektronix;c.color=c.skinPrimary();
+    auto tube=paint();
+    CHECK(tube!=original && !l.widePlot && l.sideCount()==4);
+    bool green=false,mutedRed=false;
+    for(auto pixel:tube){
+        unsigned a=pixel>>24,r=pixel>>16&255,g=pixel>>8&255,b=pixel&255;
+        CHECK(std::max({r,g,b})<=a);
+        if(g>140 && g>b && b>r)green=true;
+        if(r>140 && r>g && g>b)mutedRed=true;
+    }
+    CHECK(green && mutedRed);
+    c.color=orange;
     c.skin=Skin::Evangelion;
     auto full=paint();
     CHECK(full!=original && l.widePlot && l.sideCount()==4 && l.mainLeft()==l.left());
@@ -604,8 +648,8 @@ static int testFullMap(){
             demo.arrange(desk);
             auto w=grid.width(),h=grid.height();
             vector<uint32_t> plain;
-            for(auto style:{Skin::Default,Skin::Evangelion}){
-                desk.skin=style;
+            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Tektronix}){
+                desk.skin=style;desk.color=desk.skinPrimary();
                 SaverFrame widget;widget.widget=true;
                 CHECK(widget.render(demo,desk,w,h,utc,1000));
                 auto& v=widget.survey;
@@ -622,7 +666,16 @@ static int testFullMap(){
                 CHECK(widget.mapType==Aircraft && v.targets[v.focus].item.airPriority==AirPriority::Fire);
                 CHECK(std::any_of(v.header.begin(),v.header.end(),[](unsigned p){return p>>24;}));
                 if(!style)plain=widget.pixels;
-                else CHECK(widget.pixels!=plain && desk.theme()->tacticalMap);
+                else CHECK(widget.pixels!=plain);
+                if(style==Skin::Evangelion)CHECK(desk.theme()->tacticalMap);
+                if(style==Skin::Tektronix){
+                    auto begin=widget.pixels.begin()+v.header.size();
+                    CHECK(std::count(begin,widget.pixels.end(),0u)>(widget.pixels.end()-begin)/3);
+                    for(auto it=begin;it!=widget.pixels.end();++it){
+                        auto p=*it;
+                        CHECK(std::max({p>>16&255,p>>8&255,p&255})<=p>>24);
+                    }
+                }
                 desk.setReading(Clock,false);
                 CHECK(widget.render(demo,desk,w,h,utc+1,2000));
                 CHECK(!v.bars && v.top==v.left);
@@ -1060,10 +1113,19 @@ static int testHiddenSettings(){
             selector=FindWindowExW(dialog.window,selector,L"COMBOBOX",nullptr);
             CHECK(selector);
         }while(SendMessageW(selector,CB_FINDSTRINGEXACT,-1,LPARAM(L"Evangelion"))!=1);
-        for(int i:{1,0}){
+        auto resetColor=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Reset");
+        CHECK(resetColor);
+        for(int i:{1,2,3,0}){
+            config.color=RGB(42,151,161);
             SendMessageW(selector,CB_SETCURSEL,i,0);
             dialog.action(GetDlgCtrlID(selector),CBN_SELCHANGE);
-            CHECK(config.skin==size_t(i));
+            CHECK(config.skin==size_t(i) && config.color==skins()[i].colors[Skin::Primary]);
+            config.color=RGB(42,151,161);
+            dialog.action(GetDlgCtrlID(resetColor),BN_CLICKED);
+            CHECK(config.color==config.skinPrimary());
+            config.color=RGB(42,151,161);
+            dialog.action(GetDlgCtrlID(selector),CBN_SELENDOK);
+            CHECK(config.color==config.skinPrimary());
         }
         CHECK(!FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Let clicks pass through the HUD"));
         auto shuffle=FindWindowExW(dialog.window,nullptr,L"BUTTON",L"Shuffle sections");
@@ -3099,6 +3161,29 @@ int main(int argc,char** argv){
         CHECK(loadConfig(path,restored) && !restored.wantsWeather());
     }
     CHECK(c.skin==Skin::Default && c.language==Language::English && c.decorativeJapanese);
+    {
+        Config prefs,saved;
+        for(auto idx:{Skin::Polar,Skin::Tektronix}){
+            prefs.skin=idx;prefs.color=prefs.skinPrimary();
+            CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
+            CHECK(saved.skin==idx && saved.color==prefs.color);
+        }
+        prefs.skin=Skin::Evangelion;
+        for(auto color:{prefs.skinPrimary(),orange,RGB(36,129,215)}){
+            prefs.color=color;
+            CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
+            CHECK(saved.skin==prefs.skin && saved.color==color);
+        }
+        // Old settings used orange for the skin default. Automatic swatches
+        // should follow edits to a skin file even after a previous save.
+        for(bool legacy:{true,false}){
+            auto file=_wfopen(path.c_str(),L"wb");CHECK(file);
+            fprintf(file,R"({"skin":"evangelion","primaryBGR":%lu%s})",legacy?orange:RGB(45,123,65),
+                    legacy?"":R"(,"useSkinPrimary":true)");
+            fclose(file);
+            CHECK(loadConfig(path,saved) && saved.color==prefs.skinPrimary());
+        }
+    }
     CHECK(languageFromCode(L"unsupported")==Language::English);
     for(auto& locale:locales){
         Config prefs;

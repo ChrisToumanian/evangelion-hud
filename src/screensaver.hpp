@@ -74,7 +74,8 @@ struct ScreenSaver {
     bool liveMotion=false,ticking=false,ready=false;
     SaverImage image;
     std::unique_ptr<SaverRenderer> renderer;
-    bool open(HWND host,const RECT& work,Model& model,bool hidden);
+    COLORREF background=0;
+    bool open(HWND host,const RECT& work,Model& model,bool hidden,const SaverStyle& style);
     void close(Model& model);
     void update(const Model& model,const Config& settings);
     void presentNext();

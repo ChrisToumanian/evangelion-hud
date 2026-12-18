@@ -18,12 +18,13 @@ bool parseSkin(const string& json,Skin& result){
     auto it=json.begin()+start;
     if(wide(json).empty() || !parse(root,it,json.end()).empty() || !root.is<object>() ||
        num(root,"version",0)!=1 || json.find_first_not_of(" \r\n\t",it-json.begin())!=string::npos)return false;
-    for(auto key:{"colors","fonts","fields","art","layouts","blocks"}){
+    for(auto key:{"colors","fonts","fields","art","layouts","blocks","screensaver"}){
         if(!root.contains(key))root.get<object>()[key]=Json(object{});
         if(!root.get(key).is<object>())return false;
     }
     Skin s;
     s.name=str(root,"name");
+    s.terminal=str(root,"style")==L"terminal";
     s.tacticalMap=str(root,"mapStyle")==L"tactical" ||
         (!root.contains("mapStyle") && s.name==L"Evangelion");
     if(s.name.empty() || s.name.size()>32 || s.name.find_first_of(L"\r\n\t&")!=wstring::npos)return false;
@@ -55,11 +56,40 @@ bool parseSkin(const string& json,Skin& result){
         auto id=reader(wide(item.first));
         if(id!=Count)s.layouts[id]=choices;
     }
+    auto readColor=[](const Json& obj,const char* key,uint32_t& rgb){
+        if(!obj.contains(key))return true;
+        auto color=str(obj,key);
+        if(color.size()!=7 || color[0]!='#' || color.find_first_not_of(L"0123456789ABCDEFabcdef",1)!=wstring::npos)return false;
+        rgb=wcstoul(color.c_str()+1,nullptr,16);
+        return true;
+    };
+    const auto& saver=root.get("screensaver");
+    auto clockText=[&](const char* key,SaverStyle::Text& text){
+        if(!saver.contains(key))return true;
+        const auto& obj=saver.get(key);
+        if(!obj.is<object>() || !readColor(obj,"color",text.color))return false;
+        if(obj.contains("font")){
+            text.font=str(obj,"font");
+            if(text.font.empty() || text.font.size()>=LF_FACESIZE ||
+               std::any_of(text.font.begin(),text.font.end(),[](wchar_t ch){return ch<32;}))return false;
+        }
+        if(obj.contains("size")){
+            auto scale=num(obj,"size",0);
+            if(scale<.5 || scale>2)return false;
+            text.size=float(scale);
+        }
+        return true;
+    };
+    // UTC inherits only explicit clock choices, retaining its own default red.
+    auto& style=s.screensaver;
+    if(!readColor(saver,"background",style.background) ||
+       !clockText("clock",style.clock) || !clockText("clock",style.utc) ||
+       !clockText("utc",style.utc) || !clockText("labels",style.labels))return false;
+
     const auto& palette=root.get("colors");
     for(int i=0;i<Skin::InkCount;i++)if(palette.contains(inks[i])){
-        auto color=str(palette,inks[i]);
-        if(color.size()!=7 || color[0]!='#' || color.find_first_not_of(L"0123456789ABCDEFabcdef",1)!=wstring::npos)return false;
-        auto rgb=wcstoul(color.c_str()+1,nullptr,16);
+        uint32_t rgb;
+        if(!readColor(palette,inks[i],rgb))return false;
         s.colors[i]=RGB(rgb>>16,rgb>>8,rgb);
     }
     const auto& fonts=root.get("fonts");
@@ -166,13 +196,20 @@ bool parseSkin(const string& json,Skin& result){
 const vector<Skin>& skins(){
     static const auto list=[](){
         vector<Skin> items(1);
-        Skin eva;
-        if(auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(8),RT_RCDATA)){
-            auto data=static_cast<const char*>(LockResource(LoadResource(nullptr,res)));
-            if(data)parseSkin(string(data,SizeofResource(nullptr,res)),eva);
-        }
-        eva.name=L"Evangelion";eva.key=L"evangelion";
-        items.push_back(std::move(eva));
+        auto builtin=[&](int id,const wchar_t* name,const wchar_t* key){
+            Skin item;
+            if(auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA)){
+                auto data=static_cast<const char*>(LockResource(LoadResource(nullptr,res)));
+                if(data)parseSkin(string(data,SizeofResource(nullptr,res)),item);
+            }
+            item.name=name;item.key=key;
+            items.push_back(std::move(item));
+        };
+        builtin(8,L"Evangelion",L"evangelion");
+        // Keep the filenames as keys so existing portable settings still match.
+        builtin(10,L"Polar",L"Polar.json");
+        builtin(11,L"Tektronix",L"Tektronix.json");
+        const size_t included=items.size();
         const auto path=settingsPath(false);
         const auto folder=path.substr(0,path.find_last_of(L"\\/")+1)+L"Skins";
         auto attrs=GetFileAttributesW(folder.c_str());
@@ -182,7 +219,7 @@ const vector<Skin>& skins(){
         if(search==INVALID_HANDLE_VALUE)return items;
         int inspected=0;
         do{
-            if(++inspected>128 || items.size()>=34)break;
+            if(++inspected>128)break;
             wstring name=file.cFileName;
             if((file.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) ||
                file.nFileSizeHigh || file.nFileSizeLow>65536 || name.size()>110)continue;
@@ -192,11 +229,22 @@ const vector<Skin>& skins(){
             size_t n=fread(bytes.data(),1,bytes.size(),f);fclose(f);
             Skin custom;
             if(n!=bytes.size() || !parseSkin(bytes,custom))continue;
-            // The portable kit exposes the built-in example for editing. A bad
-            // or missing file leaves the embedded skin and its saved key intact.
-            if(!_wcsicmp(name.c_str(),L"Evangelion.json") && !_wcsicmp(custom.name.c_str(),L"Evangelion")){
-                custom.key=L"evangelion";items[Skin::Evangelion]=std::move(custom);continue;
+            // A matching filename and display name override an embedded skin.
+            auto original=std::find_if(items.begin(),items.begin()+included,[&](const Skin& s){
+                return !_wcsicmp(s.name.c_str(),custom.name.c_str()) &&
+                       !_wcsicmp((s.name+L".json").c_str(),name.c_str());
+            });
+            if(original!=items.begin()+included){
+                if(original==items.begin()){
+                    // Default retains the native desktop renderer.
+                    original->colors[Skin::Primary]=custom.colors[Skin::Primary];
+                    original->screensaver=std::move(custom.screensaver);
+                }else{
+                    custom.key=original->key;*original=std::move(custom);
+                }
+                continue;
             }
+            if(items.size()>=included+32)continue;
             if(std::any_of(items.begin(),items.end(),[&](const Skin& s){return !_wcsicmp(s.name.c_str(),custom.name.c_str());}))continue;
             custom.key=name;
             items.push_back(std::move(custom));

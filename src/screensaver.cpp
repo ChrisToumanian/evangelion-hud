@@ -1,5 +1,6 @@
 #include "screensaver.hpp"
 #include "instruments.hpp"
+#include "phosphor.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <cmath>
@@ -137,28 +138,50 @@ void digit(Graphics& g,int number,float x,float y,float h,Brush& ink){
     segment(0,0,0,false);segment(1,a,0,true);segment(2,a,b,true);
     segment(3,0,h,false);segment(4,0,b,true);segment(5,0,0,true);segment(6,0,b,false);
 }
-void ledTime(Graphics& g,const wstring& label,const wstring& value,float cx,float cy,float size,bool center){
-    SolidBrush ink(center?Color(255,52,43):Color(244,41,34));
-    float length=0;
-    for(auto ch:value)length+=ch==L':'?.30f:.72f;
-    float x=cx-(length-.23f)*size*.5f;
-    for(auto ch:value){
-        if(ch==L':'){
-            for(float pos:{.3f,.7f})g.FillEllipse(&ink,x+.012f*size,cy+(pos-.56f)*size,.116f*size,.116f*size);
-            x+=.30f*size;
-        }else if(ch>=L'0' && ch<=L'9'){
-            digit(g,ch-L'0',x,cy-size*.5f,size,ink);x+=.72f*size;
+// Measure the whole alphabet once per face, independent of the current time.
+// Equal digit advances keep proportional fonts steady across second changes.
+struct ClockFace {
+    GraphicsPath glyph[11];
+    RectF bounds[11];
+    float height=0,step=0,colon=0;
+    bool load(const wstring& name){
+        FontFamily family(name.c_str());
+        if(family.GetLastStatus()!=Ok || !family.IsStyleAvailable(FontStyleRegular))return false;
+        for(int i=0;i<11;++i){
+            wchar_t ch=wchar_t(L'0'+i); // ':' follows '9'.
+            auto& box=bounds[i];
+            // Overlapping contours are solid in fonts such as Bahnschrift.
+            glyph[i].SetFillMode(FillModeWinding);
+            if(glyph[i].AddString(&ch,1,&family,FontStyleRegular,100.f,PointF(0,0),
+                                  StringFormat::GenericTypographic())!=Ok ||
+               glyph[i].GetBounds(&box)!=Ok || box.Width<=0 || box.Height<=0)return false;
+            if(i<10){
+                height=std::max(height,box.Height);
+                step=std::max(step,box.Width);
+            }
+        }
+        step=step/height+.105f;
+        colon=std::max(step*.48f,bounds[10].Width/height+.09f);
+        return true;
+    }
+    void draw(Graphics& g,Brush& ink,const wstring& value,float x,float cy,float size){
+        for(auto ch:value){
+            if(ch<L'0'||ch>L':')continue;
+            int i=ch-L'0';
+            float advance=(i==10?colon:step)*size;
+            const auto& box=bounds[i];
+            auto state=g.Save();
+            g.TranslateTransform(x+advance*.5f,cy);
+            g.ScaleTransform(size/height,size/height);
+            g.TranslateTransform(-box.X-box.Width*.5f,-box.Y-box.Height*.5f);
+            g.FillPath(&ink,&glyph[i]);
+            g.Restore(state);
+            x+=advance;
         }
     }
-    float em=size*(center?.32f:.43f);
-    Font font(L"Bahnschrift",em,FontStyleRegular,UnitPixel);
-    SolidBrush letters(Color(255,111,95));
-    StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
-    float step=em*.79f;
-    for(size_t i=0;i<label.size();++i)
-        g.DrawString(&label[i],1,&font,PointF(cx+(float(i)-(label.size()-1)*.5f)*step,cy-size*.99f),&fmt,&letters);
-}
-void clockRow(Graphics& g,int w,int h,Tick utc,bool empty){
+};
+
+void clockRow(Graphics& g,int w,int h,Tick utc,bool empty,const SaverStyle& style){
     // Use the same Windows time-zone rules as the World clocks reader,
     // including DST. This also works with every reading switched off.
     Series cards;Config universal;universal.useUtc=true;
@@ -171,7 +194,51 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty){
     float spacing=w*.91f/(2*pairs+1);
     float size=std::min(h*(empty?.054f:.030f),spacing*.16f);
     float y=h*(empty?.5f:.104f);
-    ledTime(g,L"UTC",zulu,w*.5f,y,size*1.26f,true);
+    auto load=[](std::optional<ClockFace>& face,const wstring& name)->ClockFace*{
+        if(name==L"seven-segment")return nullptr;
+        return face.emplace().load(name)?&*face:nullptr;
+    };
+    std::optional<ClockFace> cityFace,utcFace;
+    auto city=load(cityFace,style.clock.font);
+    auto center=style.utc.font==style.clock.font?city:load(utcFace,style.utc.font);
+    FontFamily family(style.labels.font.c_str());
+    const wchar_t* labelFont=family.GetLastStatus()==Ok && family.IsStyleAvailable(FontStyleRegular)?
+        style.labels.font.c_str():L"Bahnschrift";
+    StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
+    SolidBrush letters(Color(0xff000000u|style.labels.color));
+    auto draw=[&](const wstring& label,const wstring& value,float cx,bool main){
+        const auto& text=main?style.utc:style.clock;
+        auto face=main?center:city;
+        const float normal=size*(main?1.26f:.83f);
+        const float labelRatio=main?.32f:.43f;
+        const float room=spacing*(main && pairs?1.15f:.92f);
+        float length=face?0.f:-.23f;
+        for(auto ch:value)length+=ch==L':'?(face?face->colon:.30f):(face?face->step:.72f);
+        float height=std::min(normal*text.size,room/length);
+        float em=std::min(normal*labelRatio*style.labels.size,room/(.79f*label.size()+.3f));
+        // Bound the complete stack between the curved top edge and the first
+        // lane. Increasing a label alone should not move the time if it fits.
+        float gap=normal*(.44f-.5f*labelRatio);
+        float fit=std::min(1.f,h*(empty?.86f:main?.121f:.082f)/(1.10f*height+gap+em));
+        height*=fit;gap*=fit;em*=fit;
+        float cy=empty?y:std::min(y,h*.126f-.55f*height);
+        float x=cx-length*height*.5f;
+        SolidBrush ink(Color(0xff000000u|text.color));
+        if(face)face->draw(g,ink,value,x,cy,height);
+        else for(auto ch:value){
+            if(ch==L':'){
+                for(float pos:{.3f,.7f})g.FillEllipse(&ink,x+.012f*height,cy+(pos-.56f)*height,.116f*height,.116f*height);
+                x+=.30f*height;
+            }else if(ch>=L'0' && ch<=L'9'){
+                digit(g,ch-L'0',x,cy-height*.5f,height,ink);x+=.72f*height;
+            }
+        }
+        Font font(labelFont,em,FontStyleRegular,UnitPixel);
+        float baseline=cy-.55f*height-gap-em*.5f;
+        for(size_t i=0;i<label.size();++i)
+            g.DrawString(&label[i],1,&font,PointF(cx+(float(i)-(label.size()-1)*.5f)*em*.79f,baseline),&fmt,&letters);
+    };
+    draw(L"UTC",zulu,w*.5f,true);
     const wchar_t* west[]={L"São Paulo",L"New York",L"Los Angeles"};
     const wchar_t* east[]={L"London",L"Tokyo",L"Sydney"};
     for(int i=0;i<pairs;i++)for(int side:{-1,1}){
@@ -180,7 +247,7 @@ void clockRow(Graphics& g,int w,int h,Tick utc,bool empty){
         if(found==cities.end())continue;
         wstring title=name;CharUpperBuffW(title.data(),DWORD(title.size()));
         float cx=w*.5f+side*spacing*(i+1.11f);
-        ledTime(g,title,found->subtitle.substr(0,5),cx,y,size*.83f,false);
+        draw(title,found->subtitle.substr(0,5),cx,false);
     }
 }
 
@@ -194,13 +261,13 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
                    reinterpret_cast<BYTE*>(source.pixels));
     Bitmap wall(w,h,w*4,PixelFormat32bppRGB,reinterpret_cast<BYTE*>(f.flat.data()));
     Graphics g(&wall);
-    g.SetPageUnit(UnitPixel);g.Clear(Color(0,0,0));
+    g.SetPageUnit(UnitPixel);g.Clear(Color(0xff000000u|config.saverStyle().background));
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(config.theme()?TextRenderingHintAntiAlias:TextRenderingHintAntiAliasGridFit);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     auto packed=fit(m.layout,source.grid,w,h,f);
-    clockRow(g,w,h,utc,packed.height==0);
+    clockRow(g,w,h,utc,packed.height==0,config.saverStyle());
     if(!packed.height)return {float(h),float(h)};
     const float centeredTop=h*.513f-packed.height/2;
     const float floor=centeredTop+packed.height+.016f*h;
@@ -285,7 +352,7 @@ WallEdges compose(SaverFrame& f,const Model& m,const Config& config,const Panel&
 
 // Downsample the light field before blurring. The same small texture
 // supplies the diffuse glow and the softer, vertically compressed reflection.
-void bloom(SaverFrame& f){
+void bloom(SaverFrame& f,unsigned background){
     int w=f.width/4,h=f.height/4;
     auto& a=f.blur;auto& b=f.soft;
     a.resize(size_t(w)*h);b.resize(a.size());
@@ -297,12 +364,18 @@ void bloom(SaverFrame& f){
         }
         a[y*w+x]=(r/16<<16)|(g/16<<8)|blue/16;
     }
-    auto pass=[](const uint32_t* input,uint32_t* out,int n,int stride){
+    auto pass=[background](const uint32_t* input,uint32_t* out,int n,int stride){
         unsigned r=0,g=0,b=0;
         for(int i=-2;i<n;i++){
             if(i+2<n){auto c=input[(i+2)*stride];r+=c>>16;g+=(c>>8)&255;b+=c&255;}
             if(i>=3){auto c=input[(i-3)*stride];r-=c>>16;g-=(c>>8)&255;b-=c&255;}
-            if(i>=0)out[i*stride]=(r/5<<16)|(g/5<<8)|b/5;
+            if(i<0)continue;
+            // A constant backdrop must remain constant at the blur boundary.
+            if(background && (i<2 || i+2>=n)){
+                unsigned pad=unsigned(i<2?2-i:i+3-n);
+                out[i*stride]=((r+pad*(background>>16))/5<<16) |
+                    ((g+pad*((background>>8)&255))/5<<8) | (b+pad*(background&255))/5;
+            }else out[i*stride]=(r/5<<16)|(g/5<<8)|b/5;
         }
     };
     for(int y=0;y<h;y++)pass(&a[y*w],&b[y*w],w,1);
@@ -310,7 +383,7 @@ void bloom(SaverFrame& f){
 }
 // Recover fine strokes softened by scaling the tiles and then bending the
 // wall. Keep the original light field for the glow and floor scattering.
-void sharpen(SaverFrame& f){
+void sharpen(SaverFrame& f,unsigned background){
     int w=f.width,h=f.height;
     // Reuse a row of the bloom scratch buffer. It always holds at least w pixels.
     auto above=f.soft.data();
@@ -321,7 +394,7 @@ void sharpen(SaverFrame& f){
         for(int x=1;x<w-1;x++){
             unsigned core=row[x],up=above[x],prev=left;
             above[x]=left=core;
-            if(!(core&0xffffff))continue;
+            if((core&0xffffff)==background)continue;
             unsigned out=0;
             for(int shift:{0,8,16}){
                 auto channel=[shift](unsigned p){return int((p>>shift)&255);};
@@ -333,16 +406,11 @@ void sharpen(SaverFrame& f){
         }
     }
 }
-inline unsigned mix(unsigned a,unsigned b,unsigned t){
-    constexpr unsigned rb=0xff00ff;
-    return ((((a&rb)*(256-t)+(b&rb)*t)>>8)&rb) |
-           ((((a&0xff00)*(256-t)+(b&0xff00)*t)>>8)&0xff00);
-}
 inline unsigned sample(const uint32_t* data,int stride,int x,int y){
     const auto p=data+(y>>8)*stride+(x>>8);
-    return mix(mix(p[0],p[1],x&255),mix(p[stride],p[stride+1],x&255),y&255);
+    return mixRgb(mixRgb(p[0],p[1],x&255),mixRgb(p[stride],p[stride+1],x&255),y&255);
 }
-void project(SaverFrame& f,int brightness,WallEdges edges){
+void project(SaverFrame& f,int brightness,WallEdges edges,unsigned background){
     int w=f.width,h=f.height;
     // Inverse projection of a shallow arc, tangent to the center display.
     // Precompute the angle, elevation scale and horizon once per column.
@@ -363,14 +431,27 @@ void project(SaverFrame& f,int brightness,WallEdges edges){
         auto& c=columns[x];
         int sy=std::min(c.y>>8,(h-1)*256-1);c.y+=c.dy;
         int sx=c.x;
-        unsigned color=0;
+        unsigned color=background;
         if(sy<floorY){
             unsigned core=sample(f.flat.data(),w,sx,sy);
             unsigned haze=sample(f.blur.data(),w/4,std::clamp((sx-384)/4,0,(w/4-1)*256-1),
                                  std::clamp((sy-384)/4,0,(h/4-1)*256-1));
-            for(int shift:{0,8,16}){
-                auto lit=((core>>shift)&255u)*282+((haze>>shift)&255u)*107;
-                color|=(std::min(255u,lit>>8)*light>>8)<<shift;
+            if(!background){
+                for(int shift:{0,8,16}){
+                    auto lit=((core>>shift)&255u)*282+((haze>>shift)&255u)*107;
+                    color|=(std::min(255u,lit>>8)*light>>8)<<shift;
+                }
+            }else if(core!=background || haze!=background){
+                // Glow comes from the readings. Do not amplify, dim or reflect
+                // the solid backdrop itself. Dark lettering works on light skins.
+                unsigned lit=0;
+                for(int shift:{0,8,16}){
+                    int base=(background>>shift)&255;
+                    int halo=int((haze>>shift)&255)-base;
+                    int v=int((core>>shift)&255)+halo*107/256;
+                    lit|=unsigned(std::clamp(v,0,255))<<shift;
+                }
+                color=mixRgb(background,lit,light);
             }
         }else{
             float depth=(sy-floorY)/(h*256*.135f);
@@ -380,9 +461,9 @@ void project(SaverFrame& f,int brightness,WallEdges edges){
                 unsigned diffuse=sample(f.blur.data(),w/4,std::clamp((rx-384)/4,0,(w/4-1)*256-1),(ry-384)/4);
                 unsigned detail=sample(f.flat.data(),w,rx,ry);
                 // Keep the near edge bright and legible. Scatter the light
-                // progressively and ease it into black toward the viewer.
-                auto mirror=mix(detail,diffuse,unsigned(77+145*depth));
-                color=mix(0,mirror,unsigned(light*.76f*(1-depth*depth)*(1-.68f*depth)));
+                // progressively and ease it into the backdrop toward the viewer.
+                auto mirror=mixRgb(detail,diffuse,unsigned(77+145*depth));
+                color=mixRgb(background,mirror,unsigned(light*.76f*(1-depth*depth)*(1-.68f*depth)));
             }
         }
         f.pixels[y*w+x]=color;
@@ -539,10 +620,13 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
         {
             Bitmap header(width,survey.top,width*4,widget?PixelFormat32bppPARGB:PixelFormat32bppRGB,
                           reinterpret_cast<BYTE*>(survey.header.data()));
-            Graphics g(&header);g.Clear(widget?Color(0,0,0,0):Color(0,0,0));
+            Graphics g(&header);g.Clear(widget?Color(0,0,0,0):Color(0xff000000u|config.saverStyle().background));
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-            if(!widget)clockRow(g,width,int(height*.78f),utc,false);
+            if(!widget){
+                g.SetSmoothingMode(SmoothingModeAntiAlias);
+                clockRow(g,width,int(height*.78f),utc,false,config.saverStyle());
+            }
             if(survey.bars){
                 // Render just one lane. Page through any excess strips without
                 // moving the map or changing the regular desktop layout.
@@ -598,9 +682,16 @@ bool SaverFrame::render(Model& model,const Config& config,int w,int h,Tick utc,T
     atlas.render(model,config,nullptr,false,featured==Count?nullptr:&visible,featured);
     flat.resize(size_t(width)*height);pixels.resize(flat.size());
     auto edges=compose(*this,model,config,feature,utc);
-    bloom(*this);
-    sharpen(*this);
-    project(*this,config.brightness,edges);
+    const auto bg=config.saverStyle().background;
+    if(config.selectedSkin().terminal && edges.bottom<height){
+        // The clocks have their own skin colors. Tint the assembled instruments
+        // once, including the large feature drawn directly onto the wall.
+        size_t start=size_t(height/8)*width;
+        phosphor(flat.data()+start,flat.size()-start,config.color,bg);
+    }
+    bloom(*this,bg);
+    sharpen(*this,bg);
+    project(*this,config.brightness,edges,bg);
     return true;
 }
 
@@ -763,7 +854,7 @@ bool WidgetMap::take(){return renderer && renderer->take(image);}
 ScreenSaver::ScreenSaver()=default;
 ScreenSaver::~ScreenSaver()=default;
 
-bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden){
+bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden,const SaverStyle& style){
     if(window)return false;
     MONITORINFO monitor{sizeof(MONITORINFO),{},{},0};
     if(!GetMonitorInfoW(MonitorFromRect(&work,MONITOR_DEFAULTTOPRIMARY),&monitor))return false;
@@ -771,7 +862,7 @@ bool ScreenSaver::open(HWND host,const RECT& work,Model& model,bool hidden){
     wc.hInstance=GetModuleHandleW(nullptr);
     wc.lpszClassName=L"NORAD@home.Screensaver";wc.lpfnWndProc=proc;
     if(!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
-    owner=host;wasHidden=hidden;leaving=false;
+    owner=host;wasHidden=hidden;leaving=false;background=style.backdrop();
     GetCursorPos(&mouse);
     int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN);
     display=monitor.rcMonitor;
@@ -857,6 +948,8 @@ void SaverImage::present(HDC dc,const RECT& r,Tick now){
 
 void ScreenSaver::update(const Model& model,const Config& settings){
     if(!window || leaving)return;
+    auto fill=settings.saverStyle().backdrop();
+    if(fill!=background){background=fill;InvalidateRect(window,nullptr,FALSE);}
     try{
         if(!renderer)renderer=std::make_unique<SaverRenderer>(window);
         renderer->submit(model,settings,display,liveMotion);
@@ -909,7 +1002,8 @@ LRESULT CALLBACK ScreenSaver::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             s->image.present(dc,r,motionTime());
             ExcludeClipRect(dc,r.left,r.top,r.right,r.bottom);
         }
-        FillRect(dc,&ps.rcPaint,HBRUSH(GetStockObject(BLACK_BRUSH)));
+        SetDCBrushColor(dc,s->background);
+        FillRect(dc,&ps.rcPaint,HBRUSH(GetStockObject(DC_BRUSH)));
         EndPaint(w,&ps);return 0;
     }
     case WM_MOUSEMOVE:{

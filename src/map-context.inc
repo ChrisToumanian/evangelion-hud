@@ -183,7 +183,7 @@ struct Context {
         }
     }
     void draw(Graphics& g,const GraphicsPath& land,vector<uint32_t>& pixels){
-        if(!relief.empty() && land.GetPointCount()){
+        if(!map.outlines && !relief.empty() && land.GetPointCount()){
             int h=std::clamp(miles,10,wall?220:100);
             int w=std::clamp(int(h*double(halfWidth)/halfHeight),10,wall?490:192);
             vector<uint32_t> reliefPixels(w*h);

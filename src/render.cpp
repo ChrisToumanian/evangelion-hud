@@ -1,5 +1,6 @@
 #include "instruments.hpp"
 #include "screensaver.hpp"
+#include "phosphor.hpp"
 #include <objidl.h>
 #include <type_traits>
 #include <gdiplus.h>
@@ -192,13 +193,10 @@ struct Painter {
         line(c.color==orange?Color(255,116,26):hot),model(m),config(c),l(panel),origin(offset){
         skin=c.theme();
         if(skin){
-            if(c.color==orange){
-                auto v=skin->colors[Skin::Primary];
-                hot=Color(GetRValue(v),GetGValue(v),GetBValue(v));
-            }
             line=hot;ice=ink(Skin::Signal);mint=ink(Skin::Guide);
         }
     }
+    bool terminal() const {return skin && skin->terminal;}
     Painter forReading(const Reading& r) const {
         Painter p=*this;
         if(r.lowSpace())p.hot=p.line=red;
@@ -211,6 +209,7 @@ struct Painter {
         SolidBrush brush(color);g.FillRectangle(&brush,x,y,w,h);
     }
     const wchar_t* resolveFace(const wstring& text,const wchar_t* family,int& style) const {
+        if(skin && skin->terminal && !wcscmp(family,L"Segoe UI"))family=skin->fonts[Skin::Body].c_str();
         if(skin && !wcscmp(family,L"Bahnschrift"))family=skin->fonts[Skin::Body].c_str();
         if(skin && !wcscmp(family,L"Consolas"))family=skin->fonts[Skin::Digits].c_str();
         if(wcscmp(family,L"Yu Gothic") &&
@@ -246,7 +245,7 @@ struct Painter {
         fmt.SetAlignment(center?StringAlignmentCenter:right?StringAlignmentFar:StringAlignmentNear);
         fmt.SetLineAlignment(StringAlignmentCenter);
         RectF rect(x,y-size,width,2*size);
-        if(fitText || (config.language!=Language::English && text.size()>=4)){
+        if(fitText || (skin && skin->terminal) || (config.language!=Language::English && text.size()>=4)){
             RectF bounds;
             g.MeasureString(text.c_str(),int(text.size()),font,PointF(0,0),&fmt,&bounds);
             // Reserve ink overhang and pixel rounding at fractional display scales.
@@ -398,7 +397,7 @@ struct Painter {
         }
     }
     bool backdrop(MapLayer& map,int miles,bool satellite,const Place* center=nullptr){
-        if(!map.prepare(center?*center:config.place,miles,surface.size,satellite,int(moreX)))return false;
+        if(!map.prepare(center?*center:config.place,miles,surface.size,satellite,int(moreX),{},0,0,false,terminal()))return false;
         Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
                      reinterpret_cast<BYTE*>(map.pixels.data()));
         g.DrawImage(&patch,RectF(8,satellite?31.f:30.f,172+moreX,moreY+(satellite?94.f:108.f)));
@@ -421,7 +420,7 @@ struct Painter {
             if(r.X<9 || r.Y<cy-half+1 || r.GetRight()>179+moreX || r.GetBottom()>cy+half-1)return false;
             return std::none_of(busy.begin(),busy.end(),[&](const RectF& b){return b.IntersectsWith(r);});
         };
-        Font font(L"Bahnschrift",8.6f,FontStyleRegular,UnitPixel);
+        Font font(skin && skin->terminal?skin->fonts[Skin::Body].c_str():L"Bahnschrift",8.6f,FontStyleRegular,UnitPixel);
         StringFormat fmt(StringFormat::GenericTypographic());
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
         fmt.SetLineAlignment(StringAlignmentCenter);
@@ -545,7 +544,7 @@ struct Painter {
                 // Keep the caption away from the selected marker and time.
                 bool high=points[selected].Y>116+moreY;
                 float x=high?23.f:9.f,y=high?36.f:130+moreY,span=(high?105.f:123.f)+moreX;
-                box(x,y-6.5f,span,13,Color(217,2,13,20));
+                if(!terminal())box(x,y-6.5f,span,13,Color(217,2,13,20));
                 label(text,x+2,y,span-4,10,plane.priority>=AirPriority::FireService?hot:ice,
                       false,L"Bahnschrift",true);
             }
@@ -559,11 +558,11 @@ struct Painter {
             }
             auto saved=g.Save();
             g.TranslateTransform(points[i].X,points[i].Y);
-            Color tint=active?ice:hot;
+            Color tint=active?(terminal()?red:ice):hot;
             if(active){
                 SolidBrush shade(Color(192,12,22,30));
-                g.FillEllipse(&shade,-8.f,-8.f,16.f,16.f);
-                Pen outline(ice,1.1f);
+                if(!terminal())g.FillEllipse(&shade,-8.f,-8.f,16.f,16.f);
+                Pen outline(tint,1.1f);
                 g.DrawEllipse(&outline,-8.f,-8.f,16.f,16.f);
             }
             // Keep reported positions fixed even in a tight cluster.
@@ -682,7 +681,7 @@ struct Painter {
             auto saved=g.Save();
             g.TranslateTransform(points[i].X,points[i].Y);
             bool selected=i==active;
-            auto tint=selected?ice:hot;
+            auto tint=selected?(terminal()?red:ice):hot;
             bool dense=false;
             for(size_t j=0;j<points.size();++j)if(i!=j){
                 float dx=points[i].X-points[j].X,dy=points[i].Y-points[j].Y;
@@ -690,8 +689,8 @@ struct Painter {
             }
             if(selected){
                 SolidBrush shade(Color(220,12,22,30));
-                g.FillEllipse(&shade,-8.f,-8.f,16.f,16.f);
-                Pen outline(ice,1.1f);
+                if(!terminal())g.FillEllipse(&shade,-8.f,-8.f,16.f,16.f);
+                Pen outline(tint,1.1f);
                 g.DrawEllipse(&outline,-8.f,-8.f,16.f,16.f);
             }
             if(dense && !selected){
@@ -734,6 +733,7 @@ struct Painter {
             if(it!=model.instruments.end() && it->second.caution(model.viewUtc))edge=red;
         }
         if(skin){
+            if(skin->terminal)terminalFrame(width,height);
             auto rail=g.Save();
             // The terminal uses its own two-row header, including its logo,
             // translation and separator. Keep the skin corner marks only.
@@ -1315,6 +1315,8 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output,bool deskto
             g.Restore(saved);
         }
     }
+    if((desktopShadow || stripRow) && c.selectedSkin().terminal)
+        phosphor(output,size_t(grid.width())*grid.height(),c.color);
     if(!desktopShadow){scrollTitles(GetTickCount64(),output);return;}
     // A small separable alpha blur creates contrast only underneath lit strokes.
     const int rad=std::max(1,size/160), span=2*rad+1;

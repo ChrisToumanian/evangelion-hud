@@ -80,6 +80,7 @@ wstring restorePreferences(const wstring& portable,const wstring& local,Config& 
         if(file!=local && !local.empty() && CopyFileW(old.c_str(),local.c_str(),TRUE))return local;
         return file;
     }
+    c.color=c.skinPrimary();
     return portable;
 }
 static bool loadObject(const wstring& path,Json& obj){
@@ -162,7 +163,12 @@ bool loadConfig(const wstring& path, Config& c){
     if(savedCount<=Adapter && (c.on(Rx)||c.on(Tx)))c.mask|=bit(Adapter);
     if(savedCount<=Marine && c.on(Aircraft))c.mask|=bit(Marine);
     flag("publicIp",c.publicIp);
-    c.color=integer("primaryBGR",c.color,0,0xffffff);
+    // Earlier settings used orange as a sentinel. Keep literal orange available
+    // as a user override and follow edits to the skin when no override is set.
+    c.color=integer("primaryBGR",c.skinPrimary(),0,0xffffff);
+    bool useSkinPrimary=c.color==orange;
+    flag("useSkinPrimary",useSkinPrimary);
+    if(useSkinPrimary)c.color=c.skinPrimary();
     c.brightness=integer("brightness",100,20,100);
     c.corner=integer("corner",0,0,3);
     c.scale=integer("scale",defaultScale,75,200);
@@ -270,6 +276,7 @@ bool saveConfig(const wstring& path,const Config& c){
     obj["decorativeJapanese"]=Json(c.decorativeJapanese);
     obj["readings"]=Json(double(c.mask));obj["readingCount"]=Json(double(Count));
     obj["primaryBGR"]=Json(double(c.color));
+    obj["useSkinPrimary"]=Json(c.color==c.skinPrimary());
     obj["brightness"]=Json(double(c.brightness));obj["corner"]=Json(double(c.corner));
     obj["scale"]=Json(double(c.scale));obj["margin"]=Json(double(c.margin));
     obj["columns"]=Json(double(c.columns));obj["rows"]=Json(double(c.rows));

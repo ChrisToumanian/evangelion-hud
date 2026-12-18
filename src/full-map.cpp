@@ -1,4 +1,5 @@
 #include "full-map.hpp"
+#include "phosphor.hpp"
 #include <objidl.h>
 #include <gdiplus.h>
 #include "map-symbols.hpp"
@@ -764,14 +765,14 @@ void FullMapView::prepareGlobe(){
         globeActive=false;return;
     }
     const int diameter=2*std::max(4,int(std::min(mapWidth,mapHeight)*.45));
-    bool reset=!globeActive || globe.atlas.width!=diameter;
+    bool reset=!globeActive || globe.atlas.width!=diameter || globe.atlas.outlines!=config.selectedSkin().terminal;
     if(!reset && current()){
         const auto& fix=current()->plotted;
         reset=globe.project(fix.east,fix.north).z<0;
     }
     if(reset){
         globe.orient(config.place,stations);
-        globeActive=globe.atlas.prepare(globe.center,6218,320,false,0,{},diameter,diameter,true);
+        globeActive=globe.atlas.prepare(globe.center,6218,320,false,0,{},diameter,diameter,true,config.selectedSkin().terminal);
         chartAt=0;
     }
 }
@@ -820,6 +821,7 @@ struct Plot {
     float width,height,cx,cy,scale,u;
     Color hot;
     const Skin* theme=nullptr;
+    bool terminal=false;
     Color ice{144,216,246},signal{102,255,201},paper{239,249,250};
     std::vector<RectF> reserved;
     // A dense map uses the same two label sizes dozens of times per frame.
@@ -827,13 +829,13 @@ struct Plot {
     Plot(Graphics& graphics,const FullMapView& v):g(graphics),view(v),c(v.config),
         width(float(v.mapWidth)),height(float(v.mapHeight)),cx(width/2),cy(height/2),
         scale(float(cy/v.radius)),u(v.unit),hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)){
-        if(auto skin=c.theme();skin && skin->tacticalMap){
-            theme=skin;
+        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal)){
+            terminal=skin->terminal;
+            if(!terminal)theme=skin;
             auto ink=[&](Skin::Ink i){
                 auto rgb=skin->colors[i];return Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb));
             };
             ice=ink(Skin::Signal);signal=ink(Skin::Guide);paper=ink(Skin::Paper);
-            if(c.color==orange)hot=ink(Skin::Primary);
         }
     }
     Color layer(Metric type,Color ink,int alpha=255)const{
@@ -852,7 +854,7 @@ struct Plot {
                bool right=false,bool mono=false,bool wrap=false){
         if(value.empty() || w<=0)return;
         auto face=c.language==Language::Japanese || c.language==Language::Korean || c.language==Language::Chinese?
-            c.locale().font:theme?theme->fonts[mono?Skin::Digits:Skin::Body].c_str():
+            c.locale().font:(theme || terminal)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
             mono?L"Consolas":L"Bahnschrift";
         auto& font=fonts.try_emplace(std::make_pair(mono,size),face,size,FontStyleRegular,UnitPixel).first->second;
         StringFormat fmt;
@@ -1018,10 +1020,15 @@ struct Plot {
             reserved.push_back(r);
             if(tier==2){
                 line(x+side*13*u,y,x+side*gap,r.Y+h*.5f,color,1.2f*u);
+                if(terminal){
+                    line(r.X,r.Y+h-1,r.X+w,r.Y+h-1,color,u);
+                    label(value,r.X+2*u,r.Y+h*.5f,w-4*u,size,color,false,true);
+                    return true;
+                }
                 box(r.X,r.Y,w,h,color);
                 label(value,r.X+2*u,r.Y+h*.5f,w-4*u,size,Color(color.GetA(),0,9,14),false,true);
             }else{
-                box(r.X,r.Y,w,h,Color(tier==1?color.GetA()*188/225:188,3,12,18));
+                if(!terminal)box(r.X,r.Y,w,h,Color(tier==1?color.GetA()*188/225:188,3,12,18));
                 label(value,r.X+u,r.Y+h*.5f,w-2*u,size,color,false,true);
             }
             return true;
@@ -1096,7 +1103,7 @@ struct Plot {
             if(clear())break;
         }
         reserved.push_back(rect);
-        box(rect.X,rect.Y,w,h,Color(228,2,15,22));
+        if(!terminal)box(rect.X,rect.Y,w,h,Color(228,2,15,22));
         brackets(rect.X,rect.Y,w,h,3*u,u,dim(signal,175));
         fmt.SetAlignment(StringAlignmentCenter);
         fmt.SetLineAlignment(StringAlignmentCenter);
@@ -1149,7 +1156,7 @@ struct Plot {
         locationLabel(location);
         const float zoom=view.base.height?float(view.base.range/view.radius)*height/view.base.height:1;
         size_t anchors=reserved.size();
-        Color accent=onMap && points[selected].type==CrewStations?
+        Color accent=terminal?highlight(Color(255,61,49)):onMap && points[selected].type==CrewStations?
                      stationInk(points[selected].item.trackId):highlight(hot);
         for(int z=0;z<3;++z){
             reserved.resize(anchors);
@@ -1391,7 +1398,7 @@ struct Plot {
         g.TranslateTransform(width+view.sideGap*u,0);
         g.ScaleTransform(u,u);
         float w=view.sideWidth,h=height/u;
-        if(view.widget)box(-3,0,w+5,h,Color(255,5,14,21));
+        if(view.widget && !terminal)box(-3,0,w+5,h,Color(255,5,14,21));
         auto active=view.current();
         const bool air=view.featured==PollutionMap && view.pollution;
         auto id=active?active->type:air?PollutionMap:Count;
@@ -1399,7 +1406,9 @@ struct Plot {
         auto title=upper(c.tr(id!=Count?readingName(id):L"Regional map"));
         PointF ribbon[]={{0,0},{w,0},{w-9,21},{0,21}};
         SolidBrush ink(hot);
-        if(theme){
+        if(terminal){
+            line(0,1,w,1,hot,.7f);line(0,20,w,20,hot,.7f);
+        }else if(theme){
             box(0,0,w,21,Color(255,46,23,8));
             box(0,0,2,21,hot);
             line(2,20,w-11,20,hot);line(w-11,20,w,12,hot);
@@ -1407,12 +1416,12 @@ struct Plot {
         }else g.FillPolygon(&ink,ribbon,4);
         bool progress=active && id!=Juno && view.position>0;
         float room=w-17-(progress?39:0);
-        label(title,4,10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),theme?hot:Color(0,0,0));
+        label(title,4,10,room,std::clamp(room*1.65f/std::max<size_t>(1,title.size()),8.7f,12.f),(theme || terminal)?hot:Color(0,0,0));
         if(progress){
             unsigned total=view.position+unsigned(std::count_if(view.targets.begin(),view.targets.end(),
                 [&](auto& t){return t.queued && t.type==id && (view.moving || view.inFrame(t));}));
             if(view.isScene(id))total=unsigned(std::min(view.subjects().size(),c.mapStopLimit()));
-            label(format(L"%02u/%02u",view.position,total),w-54,10,39,10.3f,theme?paper:Color(0,0,0),true,true);
+            label(format(L"%02u/%02u",view.position,total),w-54,10,39,10.3f,(theme || terminal)?paper:Color(0,0,0),true,true);
         }
         float shift=(view.widget && h<310 && id==Aprs)?0:queueRows(w,id);
         const auto& place=c.place;
@@ -1532,7 +1541,14 @@ struct Plot {
         g.Restore(saved);
         Pen border(dim(hot,156),1);
         g.DrawRectangle(&border,0.f,0.f,width,height);
-        if(theme){
+        if(terminal){
+            for(float x=cx;x<width;x+=24*u)for(float pos:{x,width-x}){
+                line(pos,0,pos,4*u,ice,.55f*u);line(pos,height,pos,height-4*u,ice,.55f*u);
+            }
+            for(float y=cy;y<height;y+=24*u)for(float pos:{y,height-y}){
+                line(0,pos,4*u,pos,ice,.55f*u);line(width,pos,width-4*u,pos,ice,.55f*u);
+            }
+        }else if(theme){
             float d=10*u;
             for(int i:{0,1})for(int j:{0,1}){
                 float x=i*width,y=j*height,a=(1-2*i)*d,b=(1-2*j)*d;
@@ -1565,7 +1581,7 @@ void drawOrbitals(Gdiplus::Graphics& g,Surface& surface,const Model& model,const
     g.ScaleTransform(.5f,.5f);
     g.SetClip(Gdiplus::RectF(0,0,float(v.mapWidth),float(v.mapHeight)),Gdiplus::CombineModeIntersect);
     auto& atlas=v.globe.atlas;
-    Gdiplus::Bitmap globe(atlas.width,atlas.height,atlas.width*4,PixelFormat32bppRGB,
+    Gdiplus::Bitmap globe(atlas.width,atlas.height,atlas.width*4,atlas.outlines?PixelFormat32bppPARGB:PixelFormat32bppRGB,
                           reinterpret_cast<BYTE*>(atlas.pixels.data()));
     g.DrawImage(&globe,(v.mapWidth-atlas.width)/2,(v.mapHeight-atlas.height)/2,atlas.width,atlas.height);
     Plot plot(g,v);
@@ -1579,11 +1595,6 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
     const auto& b=v.base;
     if(!b.range || b.pixels.empty() || b.width!=v.mapWidth || b.height!=v.mapHeight)return;
     const double factor=v.radius/b.range;
-    auto blend=[](uint32_t a,uint32_t b,unsigned t){
-        constexpr unsigned mask=0xff00ff;
-        return ((((a&mask)*(256-t)+(b&mask)*t)>>8)&mask)|
-               ((((a&0xff00)*(256-t)+(b&0xff00)*t)>>8)&0xff00);
-    };
     int64_t x0=int64_t((1-factor)*v.mapWidth*32768);
     int dx=int(factor*65536+.5);
     for(int y=first;y<last;++y){
@@ -1597,7 +1608,7 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
             if(p[0]==p[1] && p[0]==p[b.width] && p[0]==p[b.width+1])row[x]=p[0];
             else{
                 auto t=(sx>>8)&255;
-                row[x]=blend(blend(p[0],p[1],t),blend(p[b.width],p[b.width+1],t),sy&255);
+                row[x]=mixRgb(mixRgb(p[0],p[1],t),mixRgb(p[b.width],p[b.width+1],t),sy&255);
             }
         }
     }
@@ -1619,11 +1630,11 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
                 int n=std::min(4,dx-x);
                 for(int j=0;j<std::min({sy+3-y,dy-y,last-h-y});++j){
                     auto p=row+j*v.width+x;
-                    for(int k=0;k<n;++k)p[k]=blend(p[k],0x9bbacf,strength);
+                    for(int k=0;k<n;++k)p[k]=mixRgb(p[k],0x9bbacf,strength);
                 }
                 if(y==sy && cover>=30 && n==4){
                     auto& px=row[x+((y/3)&1)*2];
-                    px=blend(px,0xc4ddff,strength*2);
+                    px=mixRgb(px,0xc4ddff,strength*2);
                 }
             }
         }
@@ -1642,7 +1653,7 @@ static void terrainRows(const FullMapView& v,vector<uint32_t>& dst,int first,int
                 auto px=src[int((x/half+1)*128)];
                 if(px>>24){
                     const auto alpha=((px>>24)*strength)>>8;
-                    row[x]=blend(row[x],0,alpha)+blend(0,px,strength);
+                    row[x]=mixRgb(row[x],0,alpha)+mixRgb(0,px,strength);
                 }
             }
         }
@@ -1726,9 +1737,10 @@ void FullMapView::prepareTerrain(bool aheadOnly){
     int step=level(radius);
     auto air=featured==PollutionMap && !moving?pollution:nullptr;
     int range=air?int(std::ceil(radius)):scale(step);
+    const bool wire=config.selectedSkin().terminal;
     auto matches=[&](const MapLayer& b){
         return b.width==mapWidth && b.height==mapHeight && b.lat==config.place.lat &&
-               b.lon==config.place.lon && b.range==range && b.airField==air;
+               b.lon==config.place.lon && b.range==range && b.airField==air && b.outlines==wire;
     };
     if(!aheadOnly){
         if(matches(base))return;
@@ -1736,7 +1748,7 @@ void FullMapView::prepareTerrain(bool aheadOnly){
             auto ready=preparing.get();
             if(matches(ready))base=std::move(ready);
         }
-        if(!matches(base))base.prepare(config.place,range,320,false,0,air,mapWidth,mapHeight);
+        if(!matches(base))base.prepare(config.place,range,320,false,0,air,mapWidth,mapHeight,false,wire);
         return;
     }
 
@@ -1764,9 +1776,9 @@ void FullMapView::prepareTerrain(bool aheadOnly){
     }
     nextRange=ahead;nextAir=overlay;
     try{
-        preparing=std::async(std::launch::async,[p=config.place,w=mapWidth,h=mapHeight,ahead,overlay]{
+        preparing=std::async(std::launch::async,[p=config.place,w=mapWidth,h=mapHeight,ahead,overlay,wire]{
             MapLayer next;
-            try{next.prepare(p,ahead,320,false,0,overlay,w,h);}catch(...){next.range=0;}
+            try{next.prepare(p,ahead,320,false,0,overlay,w,h,false,wire);}catch(...){next.range=0;}
             return next;
         });
     }catch(const std::system_error&){ /* The synchronous path still works. */ }
@@ -1785,7 +1797,8 @@ void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
     }
     pixels.resize(size_t(width)*height);
     std::copy(header.begin(),header.end(),pixels.begin());
-    std::fill(pixels.begin()+header.size(),pixels.end(),0);
+    const auto bg=widget?0u:config.saverStyle().background;
+    std::fill(pixels.begin()+header.size(),pixels.end(),bg);
     if(globeActive){
         auto& image=globe.atlas;
         int x=left+(mapWidth-image.width)/2,y=top+(mapHeight-image.height)/2;
@@ -1804,6 +1817,8 @@ void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
         g.TranslateTransform(float(left),float(top));
         Plot(g,*this).draw(now);
     }
+    const bool terminal=config.selectedSkin().terminal;
+    if(terminal)phosphor(pixels.data()+header.size(),size_t(width)*mapHeight,config.color,bg,true);
     // GDI+ serializes some work across graphics contexts. Launch the next
     // atlas only after the live frame releases its drawing context, leaving
     // the interval before presentation free for the projection worker.
@@ -1814,13 +1829,13 @@ void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
     for(int y=floor;y<height;++y){
         int row=top+mapHeight-1-2*(y-floor);
         if(row<top)break;
-        unsigned alpha=unsigned(88.*(height-y)/(height-floor));
+        unsigned alpha=unsigned(88.*(height-y-1)/std::max(1,height-floor-1));
         for(int x=0;x<width;++x){
             uint32_t p=pixels[size_t(row)*width+x];
-            pixels[size_t(y)*width+x]=(((p&0xff00ff)*alpha>>8)&0xff00ff)|(((p&0xff00)*alpha>>8)&0xff00);
+            pixels[size_t(y)*width+x]=mixRgb(bg,p,alpha);
         }
     }
-    if(widget){
+    if(widget && !terminal){
         // UpdateLayeredWindow requires premultiplied BGRA. Keep the
         // desktop visible through the plot, with clear space around it.
         for(int y=top;y<top+mapHeight;++y){
@@ -1833,9 +1848,9 @@ void FullMapView::paint(vector<uint32_t>& pixels,Tick now){
                        (((rgb&0xff00)*(opacity+1)>>8)&0xff00);
             }
         }
-    }else if(config.brightness<100){
+    }else if(!widget && config.brightness<100){
         unsigned gain=unsigned(std::clamp(config.brightness,20,100)*2.56);
-        for(auto& p:pixels)p=(((p&0xff00ff)*gain>>8)&0xff00ff)|(((p&0xff00)*gain>>8)&0xff00);
+        for(auto& p:pixels)p=mixRgb(bg,p,gain);
     }
     // Crossfade the old plot into the new projection. The clocks and top
     // strips keep running. Retain the extra frame only during the dissolve.

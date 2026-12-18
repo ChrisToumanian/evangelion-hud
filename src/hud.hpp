@@ -181,9 +181,18 @@ struct Place {
     }
 };
 bool validPlug(const wstring& ip);
+// Screen saver colors use the frame buffer's 0xRRGGBB order.
+struct SaverStyle {
+    struct Text {wstring font;float size;uint32_t color;};
+    Text clock{L"seven-segment",1,0xf42922},utc{L"seven-segment",1,0xff342b},
+         labels{L"Bahnschrift",1,0xff6f5f};
+    uint32_t background=0;
+    COLORREF backdrop() const {return RGB(background>>16,background>>8,background);}
+};
+
 // Skin indices are local to this run. Only the stable filename is persisted.
 struct Skin {
-    static constexpr size_t Default=0,Evangelion=1;
+    static constexpr size_t Default=0,Evangelion=1,Polar=2,Tektronix=3;
     enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
     enum Face {Title,Display,Body,Digits,Serif,FaceCount};
     enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
@@ -216,7 +225,8 @@ struct Skin {
         vector<std::pair<wstring,Cell>> cells;
     };
     std::map<Metric,Block> blocks;
-    bool tacticalMap=false;
+    bool tacticalMap=false,terminal=false;
+    SaverStyle screensaver;
     wstring key=L"default",name=L"Default";
     COLORREF colors[InkCount]={orange,RGB(255,231,164),RGB(110,242,186),RGB(181,220,255),RGB(23,9,2)};
     wstring fonts[FaceCount]={L"Arial Narrow",L"Impact",L"Bahnschrift",L"Consolas",L"Times New Roman"};
@@ -233,6 +243,12 @@ constexpr size_t mapHighlightLimit=8, mapFeedLimit=64;
 struct Config {
     size_t skin=Skin::Default;
     const Skin* theme() const {return skin && skin<skins().size()?&skins()[skin]:nullptr;}
+    const Skin& selectedSkin() const {
+        const auto& list=skins();
+        return list[skin<list.size()?skin:Skin::Default];
+    }
+    const SaverStyle& saverStyle() const {return selectedSkin().screensaver;}
+    COLORREF skinPrimary() const {return selectedSkin().colors[Skin::Primary];}
     double energyRate=0;
     wstring plugIp;
     unsigned mask=defaults;
@@ -835,9 +851,10 @@ struct MapLayer {
     vector<uint32_t> pixels;
     int width=0,height=0,range=0;
     double lat=0,lon=0;
+    bool outlines=false;
     std::shared_ptr<const AirField> airField;
     bool prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth=0,
-                 std::shared_ptr<const AirField> air={},int viewW=0,int viewH=0,bool globe=false);
+                 std::shared_ptr<const AirField> air={},int viewW=0,int viewH=0,bool globe=false,bool wire=false);
 };
 // Small animated accents live above the sampled image. Coordinates are
 // physical pixels in the desktop DIB or in the unprojected screensaver wall.

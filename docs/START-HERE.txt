@@ -53,8 +53,11 @@ The selected monitor shows the wall. Other monitors go black. Move the
 mouse or press Esc to leave. You can also start it manually from the tray.
 
 SKINS
-Edit Skins\Evangelion.json and restart both programs. Select Evangelion in
-General. If the file is missing or invalid, the built-in version still works.
+Select a skin in General to apply its primary color. Choose color overrides
+it and Reset restores it. Choose Default, Evangelion, Polar or Tektronix.
+Edit the matching JSON file in Skins to change the clock fonts, sizes,
+colors and screen saver background.
+Restart both programs. Missing or invalid files use built-in defaults.
 Keep a backup of your changes before extracting a newer ZIP. See SKINS.md
 for how to make a separate skin.
 

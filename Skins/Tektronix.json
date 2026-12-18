@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Tektronix",
+  "style": "terminal",
+  "colors": {
+    "primary": "#58C693",
+    "paper": "#87E4B6",
+    "guide": "#46AE80",
+    "signal": "#66C99A",
+    "dark": "#03130D"
+  },
+  "screensaver": {
+    "background": "#020E09",
+    "clock": { "font": "seven-segment", "size": 1, "color": "#C77769" },
+    "utc": { "color": "#D78170" },
+    "labels": { "font": "Consolas", "size": 1.05, "color": "#C78372" }
+  },
+  "fonts": {
+    "title": "Consolas",
+    "display": "Lucida Console",
+    "body": "Consolas",
+    "digits": "Consolas",
+    "serif": "Courier New"
+  },
+  "fields": {
+    "title": { "x": 6, "y": 13, "width": 130, "size": 12, "font": "title", "ink": "primary", "align": 0 },
+    "number": { "x": 5, "y": 75, "width": 122, "size": 56, "font": "display", "ink": "paper", "align": 1 },
+    "unit": { "x": 124, "y": 82, "width": 55, "size": 20, "font": "digits", "ink": "primary", "align": 0 }
+  },
+  "art": {
+    "bar": [
+      { "shape": "line", "points": [1,1,291,1], "stroke": 0.55, "ink": "guide", "opacity": 0.65 }
+    ]
+  }
+}

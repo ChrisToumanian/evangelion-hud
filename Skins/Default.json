@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Default",
+  "colors": { "primary": "#FF871C" },
+  "screensaver": {
+    "background": "#000000",
+    "clock": { "font": "seven-segment", "size": 1, "color": "#F42922" },
+    "utc": { "color": "#FF342B" },
+    "labels": { "font": "Bahnschrift", "size": 1, "color": "#FF6F5F" }
+  }
+}

@@ -30,10 +30,10 @@
                 }else path.emplace_back(x+2+(width-4)*i/std::max<size_t>(1,values.size()-1),y+height-(2+a*(height-4)));
             }
             if(path.empty())return;
-            if(skin)for(auto pt:path)stroke(pt.X,pt.Y,pt.X,y+height,faded(color,90),.85f);
+            if(skin && !terminal())for(auto pt:path)stroke(pt.X,pt.Y,pt.X,y+height,faded(color,90),.85f);
             Pen pen(color,1.3f);
             if(path.size()>1)g.DrawLines(&pen,path.data(),int(path.size()));
-            SolidBrush head(color);g.FillEllipse(&head,path.back().X-2,path.back().Y-2,4.f,4.f);
+            SolidBrush head(terminal()?red:color);g.FillEllipse(&head,path.back().X-2,path.back().Y-2,4.f,4.f);
         };
         plot(v.trace,skin && !v.warning?mint:hot);plot(v.second,skin?hot:ice);
         g.Restore(state);
@@ -193,7 +193,7 @@
             for(size_t j=0;j<order.size();++j){
                 auto i=order[j];auto p=dots[i];
                 float y=rows[j];
-                auto ink=i==focus?mint:ice;
+                auto ink=i==focus?(terminal()?red:mint):ice;
                 stroke(x,y,p.X,p.Y,faded(ink,i==focus?235:128),i==focus?1.f:.7f);
                 label(config.tr(v.points[i].name),right?x+3:8,y,cx-48*zoom-11,10.3f,ink,!right,L"Bahnschrift",true);
             }
@@ -210,7 +210,7 @@
             disk(x,y,r,ink);
             if(i==4)stroke(x-2.8f*zoom,y,x+2.8f*zoom,y,gold,1.f);
             if(i==5)stroke(x-4.9f*zoom,y+1.9f*zoom,x+4.9f*zoom,y-1.9f*zoom,gold,1.1f);
-            if(i==focus)ring(x,y,r+1.85f,mint,1.f);
+            if(i==focus)ring(x,y,r+1.85f,terminal()?red:mint,1.f);
         }
         if(moreY)g.TranslateTransform(0,moreY);
         stroke(9,135,179+moreX,135,faded(line,165));
@@ -301,7 +301,7 @@
         for(size_t k=1;k<=dots.size();++k){
             auto i=(focus+k)%dots.size();float x=dots[i].X,y=dots[i].Y;
             auto& pt=v.points[i];bool active=i==focus;
-            auto tint=pt.cautionUntil>model.viewUtc?red:active?mint:hot;
+            auto tint=pt.cautionUntil>model.viewUtc || (active && terminal())?red:active?mint:hot;
             if(!counts.empty() && !counts[i])continue;
             if(pt.restriction){
                 auto slot=pt.restriction->next(model.viewUtc);
@@ -337,7 +337,7 @@
             if(active){ring(x,y,7,tint,1.15f);stroke(x-10,y,x-5,y,tint);stroke(x+5,y,x+10,y,tint);}
         }
         if(l.focus==CruiseShips || l.focus==FlightRestrictions)
-            box(19,30,109,12,Color(195,9,16,25));
+            if(!terminal())box(19,30,109,12,Color(195,9,16,25));
         if(l.focus==CruiseShips)label(L"Open Waters AIS",21,36,101,10,ice);
         if(l.focus==FlightRestrictions && !v.points.empty()){
             if(auto slot=v.points[focus].restriction->next(model.viewUtc)){
@@ -588,7 +588,7 @@
         // Solar arrays flank the fixed station marker. Course is indicated by
         // the track arrows, not by an estimate of the spacecraft's attitude.
         SolidBrush ink(Color(235,9,19,28));g.FillEllipse(&ink,cx-12,cy-12,24.f,24.f);
-        ring(cx,cy,12,ice,.95f);
+        ring(cx,cy,12,terminal()?red:ice,.95f);
         stroke(cx-9,cy,cx+9,cy,mint,1.6f);
         for(int x:{-8,-5,3,6})for(int y:{-6,1})box(cx+x,cy+y,2,5,hot);
         box(cx-1.4f,cy-4,2.8f,8,mint);
@@ -680,7 +680,7 @@
         // The weather layer fills the entire plot, including the usual sidebar.
         // Cache the sampled field and coastline together at display resolution.
         bool mapped=map.prepare(config.place,AirField::span/2,std::max(480,surface.size),false,
-                                int(moreX),v.airField);
+                                int(moreX),v.airField,0,0,false,terminal());
         if(mapped){
             Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
                          reinterpret_cast<BYTE*>(map.pixels.data()));
@@ -691,10 +691,10 @@
             float crop=map.height*airPlotTop/(2.f*height);
             g.DrawImage(&patch,RectF(0,airPlotTop,width,height-airPlotTop),0,crop,
                         REAL(map.width),map.height-2*crop,UnitPixel,&edges);
-        }else box(0,airPlotTop,width,height-airPlotTop,Color(15,13,28));
-        const auto font=skin?L"Arial":L"Bahnschrift";
+        }else if(!terminal())box(0,airPlotTop,width,height-airPlotTop,Color(15,13,28));
+        const auto font=terminal()?skin->fonts[Skin::Body].c_str():skin?L"Arial":L"Bahnschrift";
         const int weight=skin?FontStyleBold:FontStyleRegular;
-        const Color amber=skin && config.color==orange?Color(255,161,53):hot;
+        const Color amber=hot;
         const Color dark(10,7,17);
         if(!skin){
             for(float x:{1.f,width-1})for(float y:{1.f,height-1}){
@@ -713,7 +713,7 @@
                 outline.CloseFigure();
                 Pen glow(faded(tint,52),strokeWidth+1.7f);g.DrawPath(&glow,&outline);
             }else outline.AddRectangle(r);
-            SolidBrush base(faded(dark,195));g.FillPath(&base,&outline);
+            if(!terminal()){SolidBrush base(faded(dark,195));g.FillPath(&base,&outline);}
             Pen border(tint,strokeWidth);g.DrawPath(&border,&outline);
         };
         auto tag=[&](const RectF& r,const wstring& s,float size,Color tint,bool strong){

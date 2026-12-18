@@ -629,7 +629,7 @@ struct App {
         pollPackets();
     }
     void startSaver(){
-        if(!saver.open(host,workArea,model,hidden))return;
+        if(!saver.open(host,workArea,model,hidden,config.active().saverStyle()))return;
         widget.reset();
         KillTimer(host,Marquee);
         saver.liveMotion=anim;
@@ -695,7 +695,7 @@ struct App {
         else if(cmd==Notice){
             auto module=GetModuleHandleW(nullptr);
             auto res=FindResourceW(module,MAKEINTRESOURCEW(2),RT_RCDATA);
-            wstring credits=L"NORAD@home   /   1.16.0   /   ZIPFX\n";
+            wstring credits=L"NORAD@home   /   1.17.0   /   ZIPFX\n";
             credits+=L"Independent project. No affiliation with or endorsement by NORAD.\n";
             credits+=L"github.com/ChrisToumanian/norad-at-home\n\n";
             credits+=config.tr(L"Weather by Open-Meteo.com");
@@ -921,7 +921,7 @@ static int run(HINSTANCE module,const SaverCommand& command,const wchar_t* args,
             for(const auto& item:list)if(item.id==active.monitor)target=item;
             a.displayId=target.id;
             a.workArea=target.work;
-            if(!a.saver.open(a.host,a.workArea,a.model,false))return 1;
+            if(!a.saver.open(a.host,a.workArea,a.model,false,active.saverStyle()))return 1;
             BOOL motion=TRUE;
             SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&motion,0);
             a.saver.liveMotion=motion && active.animate;

@@ -372,7 +372,7 @@ bool captureSaver(bool alternate=false){
     m.instruments[CrewStations]=followStation(m.satellites.sky,m.viewUtc);
     m.instruments[StarChart]=starChart(c.place,m.viewUtc);
     sampleAircraft(m,c);
-    if(alternate){c.skin=Skin::Evangelion;m.air.stamp=m.viewUtc;m.marine.stamp=m.viewUtc;}
+    if(alternate){c.skin=Skin::Evangelion;c.color=c.skinPrimary();m.air.stamp=m.viewUtc;m.marine.stamp=m.viewUtc;}
     MarineFeed fleet;fleet.ok=true;
     fleet.nearest={{1,L"DAWN",5,177,138,14.2,136,218,70},{2,L"KELP",7,112,23,4.1,32,83,52},
                    {3,L"BLUE HOUR",11,137,44,9,33,65,60},{4,L"ORCHID",13,164,92,6,91,102,70}};

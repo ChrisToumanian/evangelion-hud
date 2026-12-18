@@ -1,6 +1,12 @@
 {
   "version": 1,
   "name": "Evangelion",
+  "screensaver": {
+    "background": "#000000",
+    "clock": { "font": "seven-segment", "size": 1, "color": "#F42922" },
+    "utc": { "color": "#FF342B" },
+    "labels": { "font": "Bahnschrift", "size": 1, "color": "#FF6F5F" }
+  },
   "mapStyle": "tactical",
   "layouts": {
     "*": [

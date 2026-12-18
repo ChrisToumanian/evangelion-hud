@@ -184,6 +184,14 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
         float low=k?tones[k-1].aqi:0;
         float t=(aqi-low)/(tone.aqi-low);
         auto& pixel=map.pixels[size_t(y)*w+x];
+        if(map.outlines){
+            // Keep coastlines and show the field as a matrix of individual
+            // plotted samples. No painted backing under the AQI symbols.
+            float mark=std::clamp((radius*(.24f+.048f*k)-std::hypot(dx,dy))/scale+.55f,0.f,1.f);
+            unsigned level=unsigned(mark*opacity*(92+18*k));
+            if(level>(pixel>>24))pixel=(level<<24)|(aqi>100?(level<<16):(level<<8));
+            continue;
+        }
         float alpha=float(pixel>>24),sea=std::min(1.f,alpha/54);
         float coast=std::clamp((alpha-54)/110.f,0.f,1.f);
         // Full-screen charts have an opaque navy sea and cyan outlines.
@@ -212,7 +220,7 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
 }
 
 bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth,
-                       std::shared_ptr<const AirField> air,int viewW,int viewH,bool globe){
+                       std::shared_ptr<const AirField> air,int viewW,int viewH,bool globe,bool wire){
     using namespace Gdiplus;
     static const Atlas atlas,context(9,"GEO1");
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
@@ -225,7 +233,8 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     const int halfHeight=wall?viewH/2:(air?82:satellite?47:54)+extraHalf;
     const int resolution=wall?320:std::min(cell,960);
     const int w=std::max(1,MulDiv(2*halfWidth,resolution,320)),h=std::max(1,MulDiv(halfHeight*2,resolution,320));
-    if(!globe && width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField)return true;
+    if(!globe && width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField && outlines==wire)return true;
+    outlines=wire;
     range=0;cities.clear();summits.clear();lookouts.clear();airports.clear();
     double phi=place.lat*rad;
     Projection project{std::sin(phi),std::cos(phi),place.lon,globe?double(extent):earth*extent/miles,globe};
@@ -263,10 +272,10 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     Bitmap image(w,h,w*4,PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(pixels.data()));
     Graphics canvas(&image);
     canvas.SetPageUnit(UnitPixel);
-    canvas.Clear(wall?Color(5,30,46):Color(54,25,108,156));
+    canvas.Clear(wire?Color(0,0,0,0):wall?Color(5,30,46):Color(54,25,108,156));
     canvas.TranslateTransform(w*.5f,h*.5f);
     canvas.ScaleTransform(w/(2.f*halfWidth),h/(2.f*halfHeight));
-    if(coast.land.GetPointCount()){
+    if(!wire && coast.land.GetPointCount()){
         canvas.SetCompositingMode(CompositingModeSourceCopy);
         SolidBrush clear(wall?Color(Context::landColor):Color(0,0,0,0));
         canvas.FillPath(&clear,&coast.land);
