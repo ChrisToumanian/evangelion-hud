@@ -6,24 +6,28 @@ The `feature/macos` branch is a test port for macOS 13 or later. The universal a
 
 1. Sign in to GitHub and open [Mac test builds](https://github.com/ChrisToumanian/norad-at-home/actions/workflows/mac.yml?query=branch%3Afeature%2Fmacos). Choose a successful run and download **NORAD-at-home-mac** under **Artifacts**. The builds expire after 14 days.
 2. Expand the download, then open the inner `NORAD-at-home-mac.zip`. Move **NORAD@home.app** into Applications. The previews and checksum can stay in Downloads.
-3. Open the app and look for **N@** in the menu bar. The widget starts near the upper-left corner. It allows clicks to pass through to the desktop. Use the menu bar to make changes or quit.
+3. Open the app and look for **N@** in the menu bar. The widget starts near the upper-left corner. It allows clicks to pass through to the desktop. Click **N@ → Settings…** to open the settings window. The menu also lets you start the screen saver, show or hide the widget, hold or shuffle the layout, and quit.
 
 Test builds use an ad hoc signature. They do not yet have an Apple Developer ID signature or Apple notarization. macOS may decline to open the download. You can build a copy from source below. See [Apple’s guidance on downloaded apps](https://support.apple.com/en-us/102445) before deciding whether to open a downloaded build.
 
-## First things to try
+## Settings
 
-- Choose **Skin** to switch between Default, Evangelion, Polar, Techtronic, Frutiger Aero, Amp and Jet. Each skin starts with its own primary color.
-- Choose **Settings → Location** to change Tokyo. Feeds use the selected city. The clock follows the computer’s time zone unless you enable UTC.
-- Choose an operating mode, adjust **Readings** and try **Lock readings**. Auto restores the original selection. **Settings → Appearance** controls size, corner, brightness, display and grid dimensions.
-- Turn on **Full size map** to give the map the entire widget below its top strips. Give the first feeds time to arrive. The map uses the same coverage and provider limits as the Windows build.
-- Select **Start screen saver**. Move the pointer or press a key to return. This is an in-app display. It cannot lock your Mac or replace the system screen saver.
-- Quit and reopen the app to check the saved settings. **Open at login** is optional and may require approval in System Settings.
+Open **N@ → Settings…**. Changes apply immediately and survive a restart.
 
-The widget starts live requests for enabled readings, including alerts and upcoming views. The network adapter reading can query a public IP service. Turn off **Settings → Show public IP** before sharing your desktop if you want to keep that address private. See the [reading directory](../READINGS.md) for sources.
+- **General** has **Full size map** and the number of highlights per reading (1–64). Click the city name to change Tokyo. The clock follows the computer’s time zone unless you enable UTC. You can also set the shuffle speed, temperature units and startup behavior. macOS may ask for approval to run at login.
+- **Appearance** controls the skin, primary color, brightness, display, corner and widget grid. Switching skins loads the new primary color. Reset restores it after a custom choice.
+- **Readings** puts every category in one searchable list. An operating mode selects a starting set. Use the switches to customize it, or lock an enabled reading to keep it in the layout. Auto restores the original selection. Unavailable sensors are dimmed.
+- **Traffic** contains filters for aircraft, vessels, satellites and launches. The trackers share the city in General.
+
+With **Full size map** on, the widget and screen saver each give the area below the top strips to one map. The map follows enabled readings. Give the first feeds time to arrive. Turn the switch off to return to individual panels.
+
+Choose **N@ → Start screen saver** to try full screen. Move the pointer or press a key to return. This in-app view cannot lock your Mac or replace the system screen saver.
+
+The widget starts live requests for enabled readings, including alerts and upcoming views. The network adapter reading can query a public IP service. Turn off **Settings → General → Show public IP** before sharing your desktop if you want to keep that address private. See the [reading directory](../READINGS.md) for sources.
 
 ## Mac coverage
 
-The two builds share the C++ map projections, astronomical calculations, skin files, feed parsers, screen saver effects and layout engine. macOS uses AppKit with Core Graphics and Core Text. Installed fonts, text metrics and some menu labels differ. The Mac controls are grouped in the menu bar.
+The two builds share the C++ map projections, astronomical calculations, skin files, feed parsers, screen saver effects and layout engine. macOS uses AppKit with Core Graphics and Core Text. Installed fonts, text metrics and some menu labels differ. The settings window uses native Mac controls.
 
 The Mac samples CPU, estimated memory usage, local volumes, transfer rates, process activity, idle time, battery, output volume and system information where available. Some audio devices have no software volume control. Process statistics are limited to information macOS makes available.
 
@@ -44,13 +48,14 @@ open build/NORAD@home.app
 
 The build verifies the architectures and local code signature, writes a ZIP and checksum into `build/`, and renders transparent and desktop previews in `build/previews/`. The aircraft and graph history in the previews are fixtures. Production uses the configured providers.
 
-The CI window test opens and dismisses the full-screen view. Run it manually with `build/NORAD@home.app/Contents/MacOS/NORAD --smoke` after quitting the app. The optional `--check-weather` argument requests one forecast for Tokyo.
+The CI window test opens Settings from the menu bar, captures its tabs, switches on the full size map, enters the screen saver, returns to the widget and switches back. It uses temporary preferences and skips network requests. Run it manually with `build/NORAD@home.app/Contents/MacOS/NORAD --smoke` after quitting the app. The optional `--check-weather` argument requests one forecast for Tokyo.
 
 ## Where to contribute
 
 | File | Responsibility |
 | --- | --- |
 | [main.mm](main.mm) | Menu, click-through window, screen selection and full-screen input |
+| [settings.mm](settings.mm) | Native Settings window, tabs and reading switches |
 | [engine.hpp](engine.hpp) | Background scheduling, sample collection and frame delivery |
 | [metrics.mm](metrics.mm) | Native host and process statistics |
 | [platform.mm](platform.mm) | Time zones, preferences, bundled resources, HTTPS and sound |

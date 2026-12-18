@@ -158,8 +158,7 @@ static NSString* label(const std::wstring& text){
     }else if(testStage==5){
         assert(engine->wall && engine->wall->widget);
         testStage=6;
-        config.fullMap=false;
-        [self save];
+        [settings exerciseMapSwitch:NO];
     }else{
         assert(window.ignoresMouseEvents && !saver);
         testStage=0;

@@ -181,6 +181,7 @@ bool fileSource(hud::Metric metric){
     caption(map,[self tr:L"Per reading"],373,43,156).alignment=NSTextAlignmentRight;
     count=[[NSTextField alloc] initWithFrame:NSMakeRect(540,39,52,24)];
     count.alignment=NSTextAlignmentCenter;
+    [(NSTextFieldCell*)count.cell setSendsActionOnEndEditing:YES];
     count.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
     count.integerValue=c->mapStopLimit();
     count.toolTip=@"Highlights per category (1–64)";
@@ -522,14 +523,19 @@ bool fileSource(hud::Metric metric){
     [self tabChanged:tabs];
     assert(scroll.documentView.frame.size.height>scroll.bounds.size.height);
     [self capture:@"readings.png"];
-    search.stringValue=@"air";
+    search.stringValue=@"flight";
     [search sendAction:search.action to:search.target];
     assert([scroll.documentView viewWithTag:Reading+hud::Aircraft]);
     tabs.selectedSegment=General;
     [self tabChanged:tabs];
-    fullMap.state=NSControlStateValueOn;
-    [fullMap sendAction:fullMap.action to:fullMap.target];
-    assert(c->fullMap);
+    [self exerciseMapSwitch:YES];
     [self capture:@"settings.png"];
+}
+- (void)exerciseMapSwitch:(BOOL)on {
+    fullMap.state=on?NSControlStateValueOn:NSControlStateValueOff;
+    [fullMap sendAction:fullMap.action to:fullMap.target];
+    assert(c->fullMap==bool(on));
+    hud::Config loaded;
+    assert(hud::loadConfig(hud::settingsPath(false),loaded) && loaded.fullMap==bool(on));
 }
 @end

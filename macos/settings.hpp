@@ -17,4 +17,5 @@
 - (void)present;
 - (void)reload;
 - (void)exerciseControls;
+- (void)exerciseMapSwitch:(BOOL)on;
 @end
