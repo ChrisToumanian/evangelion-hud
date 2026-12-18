@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Scope",
+  "style": "scope",
+  "colors": {
+    "primary": "#FFFFFF",
+    "paper": "#FFFFFF",
+    "guide": "#23FFD1",
+    "signal": "#F4F4F8",
+    "dark": "#030307"
+  },
+  "fonts": {
+    "title": "Consolas",
+    "body": "Consolas",
+    "digits": "Consolas",
+    "display": "Consolas",
+    "serif": "Consolas"
+  },
+  "screensaver": {
+    "background": "#000003",
+    "clock": { "font": "Consolas", "color": "#FFFFFF", "size": 0.92 },
+    "utc": { "color": "#23FFD1", "size": 0.99 },
+    "labels": { "font": "Consolas", "color": "#D0D4FF", "size": 1.12 }
+  },
+  "layouts": {
+    "*": "stack",
+    "Flight grid": "track",
+    "Marine traffic": "track",
+    "Satellite grid": "track"
+  }
+}

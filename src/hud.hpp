@@ -192,7 +192,7 @@ struct SaverStyle {
 
 // Skin indices are local to this run. Only the stable filename is persisted.
 struct Skin {
-    static constexpr size_t Default=0,Evangelion=1,Polar=2,Techtronic=3,FrutigerAero=4,Amp=5;
+    static constexpr size_t Default=0,Evangelion=1,Polar=2,Techtronic=3,FrutigerAero=4,Amp=5,Scope=6;
     enum Ink {Primary,Paper,Guide,Signal,Dark,InkCount};
     enum Face {Title,Display,Body,Digits,Serif,FaceCount};
     enum Arrangement {Stack,Track,Vector,Orbit,Levels,Plate,Forecast};
@@ -225,7 +225,7 @@ struct Skin {
         vector<std::pair<wstring,Cell>> cells;
     };
     std::map<Metric,Block> blocks;
-    bool tacticalMap=false,terminal=false,aero=false,amp=false;
+    bool tacticalMap=false,terminal=false,aero=false,amp=false,scope=false;
     SaverStyle screensaver;
     wstring key=L"default",name=L"Default";
     COLORREF colors[InkCount]={orange,RGB(255,231,164),RGB(110,242,186),RGB(181,220,255),RGB(23,9,2)};
@@ -874,10 +874,10 @@ struct MapLayer {
     vector<uint32_t> pixels;
     int width=0,height=0,range=0;
     double lat=0,lon=0;
-    bool outlines=false;
+    bool outlines=false,scope=false;
     std::shared_ptr<const AirField> airField;
     bool prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth=0,
-                 std::shared_ptr<const AirField> air={},int viewW=0,int viewH=0,bool globe=false,bool wire=false);
+                 std::shared_ptr<const AirField> air={},int viewW=0,int viewH=0,bool globe=false,bool wire=false,bool pixelMap=false);
 };
 // Small animated accents live above the sampled image. Coordinates are
 // physical pixels in the desktop DIB or in the unprojected screensaver wall.

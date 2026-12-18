@@ -155,6 +155,11 @@
         g.Restore(saved);
     }
     void scope(float cx,float cy,float radius){
+        if(isScope()){
+            scopeRule(7,27,174+moreX,cy+radius-27+(l.focus==Aircraft?8:5),faded(hot,200));
+            art(Skin::PlotArt,8,cy-radius,172+moreX,2*radius);
+            return;
+        }
         if(amp()){ampScope(cx,cy,radius);return;}
         if(aero()){aeroScope(cx,cy,radius);return;}
         if(skin->terminal){terminalScope(cx,cy,radius);return;}
@@ -193,6 +198,7 @@
     // Size the two ends of the header using the fonts that will actually
     // draw them. The old fixed chip width wasted most of a wide map's rail.
     void masthead(const wstring& title,const wstring& tag,Color tagColor,const wchar_t* family,float size){
+        if(isScope()){scopeHeader(title,tag,tagColor);return;}
         if(amp()){ampHeader(title,tag,tagColor);return;}
         if(aero()){aeroHeader(title,tag,tagColor);return;}
         if(skin->terminal){terminalHeader(title,tag,tagColor);return;}
@@ -230,6 +236,7 @@
         masthead(r.title,tag,ice,skin->fonts[Skin::Digits].c_str(),11.4f);
         if(skin->terminal){terminalReadout(r,weather);return;}
         if(aero()){aeroReadout(r,weather);return;}
+        if(isScope()){scopeReadout(r,weather);return;}
         if(amp()){ampReadout(r,weather);return;}
         if(weather)type(config.place.name,9,38,170,13,mint,Skin::Body,2);
         art(Skin::ReadoutArt,0,0,188,165);
@@ -345,6 +352,7 @@
             auto clip=g.Save();
             g.SetClip(rect,CombineModeIntersect);
             const float x=rect.X,y=rect.Y,w=rect.Width,b=x+w;
+            if(isScope()){scopeCard(x,y,w,d,true);g.Restore(clip);return;}
             if(amp()){ampCard(x,y,w,i,d,true);g.Restore(clip);return;}
             if(aero()){
                 aeroBank(x,y,w,i,d,true);
@@ -398,8 +406,10 @@
 #include "terminal-paint.inc"
 #include "aero-paint.inc"
 #include "amp-paint.inc"
+#include "scope-paint.inc"
     void sidePanel(Skin::Arrangement mode,float x,float y,float w,int i,Card d){
         if(aero()){aeroBank(x,y,w,i,d);return;}
+        if(isScope()){scopeCard(x,y,w,d,false);return;}
         if(amp()){ampCard(x,y,w,i,d,false);return;}
         if(skin->terminal){terminalCell(x,y,w,i,d);return;}
         if(mode==Skin::Stack || mode==Skin::Track || mode==Skin::Vector){
@@ -500,6 +510,7 @@
     }
     void capacity(const Reading& r,bool secondary){
         if(aero()){aeroMeter(r,secondary);return;}
+        if(isScope()){scopeMeter(r,secondary);return;}
         if(amp()){ampMeter(r,secondary);return;}
         if(skin->terminal){terminalMeter(r,secondary);return;}
         const float x=l.left(),right=l.right();
@@ -521,6 +532,7 @@
     }
     void telemetry(Metric source){
         if(aero()){aeroTrace(source);return;}
+        if(isScope()){scopeTrace(source);return;}
         if(amp()){ampTrace(source);return;}
         if(skin->terminal){terminalTrace(source);return;}
         const auto& r=model.sample[source];
@@ -556,11 +568,15 @@
         float pad=s.urgent?8:(aero()||amp())?7:2;
         x+=pad;right-=pad;
         if(aero()&&!s.urgent)head=ink(Skin::Paper);
-        type(config.tr(s.urgent?L"CAUTION":L"LAUNCH"),x,241,60,14,head,Skin::Title);
+        if(isScope()){
+            scopeKey(config.tr(s.urgent?L"CAUTION":L"LAUNCH"),x,241,59,13,12,head);
+            scopeRule(x+59,235,96,12,head);
+            scopeplot::bracket(g,{x+162,234,right-x-162,24},head);
+        }else type(config.tr(s.urgent?L"CAUTION":L"LAUNCH"),x,241,60,14,head,Skin::Title);
         type(s.provider,x+62,241,97,11.5f,head,Skin::Body);
         type(s.description,x,253,155,12.5f,value,Skin::Body);
         type(s.site,x,266,149,10.5f,s.urgent?red:ice,Skin::Digits);
-        type(s.countdown,x+161,248,right-x-161,23,value,Skin::Display,2);
+        type(s.countdown,x+161,isScope()?246:248,right-x-161,isScope()?19:23,value,Skin::Display,isScope()?1:2);
         type(s.when,x+153,266,(right-x-157)*.55f,10.5f,head,Skin::Digits,2);
         type(s.status,x+157+(right-x-157)*.55f,266,(right-x-157)*.45f,10,s.urgent?red:mint,Skin::Digits,2);
     }
@@ -572,6 +588,16 @@
             const auto& s=sensors[i];
             bool alert=s.highTemp();
             float x=l.left()+width*i;
+            if(isScope()){
+                auto color=alert?red:hot;
+                auto name=config.tr(s.label);
+                float a=std::min(width-6,textWidth(name,11,L"Consolas")+7);
+                scopeKey(name,x+2,241,a,13,11,color);
+                scopeRule(x+2,247,width-6,22,color);
+                type(std::to_wstring(s.displayValue(config)),x+6,258,width-40,17,color,Skin::Title);
+                type(s.displayUnit(config),x+width-35,258,27,12,color,Skin::Digits,2);
+                continue;
+            }
             if(i)stroke(x,237,x,269,faded(hot,120),.7f);
             Color signal=alert?red:mint;
             type(config.tr(s.label),x+6,243,width-26,12,alert?red:aero()?ink(Skin::Paper):hot,Skin::Title);
@@ -617,6 +643,7 @@
         }
     }
     void clockCell(const wstring& title,const wstring& text,float x,float w,int slot,bool clock){
+        if(isScope()){scopeClock(title,text,x,w,clock);return;}
         if(amp()){ampClock(title,text,x,w,slot,clock);return;}
         if(aero()){
             if(!slot)bandArt();

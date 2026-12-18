@@ -8,6 +8,7 @@
 #include "counter.hpp"
 #include "aero.hpp"
 #include "amp.hpp"
+#include "scope.hpp"
 
 namespace hud {
 using namespace Gdiplus;
@@ -201,6 +202,7 @@ struct Painter {
     }
     bool terminal() const {return skin && skin->terminal;}
     bool aero() const {return skin && skin->aero;}
+    bool isScope() const {return skin && skin->scope;}
     bool amp() const {return skin && skin->amp;}
     Painter forReading(const Reading& r) const {
         Painter p=*this;
@@ -214,7 +216,7 @@ struct Painter {
         SolidBrush brush(color);g.FillRectangle(&brush,x,y,w,h);
     }
     const wchar_t* resolveFace(const wstring& text,const wchar_t* family,int& style) const {
-        if(skin && skin->terminal && !wcscmp(family,L"Segoe UI"))family=skin->fonts[Skin::Body].c_str();
+        if(skin && (skin->terminal || skin->scope) && !wcscmp(family,L"Segoe UI"))family=skin->fonts[Skin::Body].c_str();
         if(skin && !wcscmp(family,L"Bahnschrift"))family=skin->fonts[Skin::Body].c_str();
         if(skin && !wcscmp(family,L"Consolas"))family=skin->fonts[Skin::Digits].c_str();
         if(wcscmp(family,L"Yu Gothic") &&
@@ -252,7 +254,7 @@ struct Painter {
         fmt.SetAlignment(center?StringAlignmentCenter:right?StringAlignmentFar:StringAlignmentNear);
         fmt.SetLineAlignment(StringAlignmentCenter);
         RectF rect(x,y-size,width,2*size);
-        if(fitText || (skin && skin->terminal) || (config.language!=Language::English && text.size()>=4)){
+        if(fitText || (skin && (skin->terminal || skin->scope)) || (config.language!=Language::English && text.size()>=4)){
             RectF bounds;
             g.MeasureString(text.c_str(),int(text.size()),font,PointF(0,0),&fmt,&bounds);
             // Reserve ink overhang and pixel rounding at fractional display scales.
@@ -381,6 +383,20 @@ struct Painter {
                 GetDateFormatEx(L"en-US",0,&day.date,L"ddd",weekday,32,nullptr);
             CharUpperBuffW(weekday,DWORD(wcslen(weekday)));
             float y=39+18.f*i;
+            if(isScope()){
+                if(i==0)scopeRule(8,30,172,18*float(std::min<size_t>(7,sample.week.size())),hot);
+                if(i)stroke(8,y-9,180,y-9,faded(hot,100),.7f);
+                type(weekday,11,y,26,12,i?hot:mint,Skin::Title);
+                weatherIcon(day.code,46,y);
+                type(format(L"%d°",config.degrees(day.high)),54,y,28,13,hot,Skin::Digits,2);
+                type(format(L"%d°",config.degrees(day.low)),84,y,27,13,hot,Skin::Digits,2);
+                if(day.rain>=0){
+                    scopeRule(117,y-3,24,6,hot);
+                    box(117,y-3,24*std::clamp(day.rain/100.f,0.f,1.f),6,mint);
+                }
+                type(day.rain<0?L"—":format(L"%d%%",day.rain),144,y,32,12,hot,Skin::Digits,2);
+                continue;
+            }
             if(amp()){ampDay(int(i),y,weekday,day);continue;}
             if(skin){
                 type(weekday,9,y,28,12,mint,Skin::Title);
@@ -405,7 +421,7 @@ struct Painter {
         }
     }
     bool backdrop(MapLayer& map,int miles,bool satellite,const Place* center=nullptr){
-        if(!map.prepare(center?*center:config.place,miles,surface.size,satellite,int(moreX),{},0,0,false,terminal()))return false;
+        if(!map.prepare(center?*center:config.place,miles,surface.size,satellite,int(moreX),{},0,0,false,terminal(),isScope()))return false;
         Bitmap patch(map.width,map.height,map.width*4,PixelFormat32bppPARGB,
                      reinterpret_cast<BYTE*>(map.pixels.data()));
         g.DrawImage(&patch,RectF(8,satellite?31.f:30.f,172+moreX,moreY+(satellite?94.f:108.f)));
@@ -442,18 +458,23 @@ struct Painter {
             if(!clear(RectF(x-2,y-2,4,4)))continue;
             RectF bounds;
             auto str=city.name.c_str();
-            g.MeasureString(str,-1,&font,PointF(0,0),&fmt,&bounds);
-            float w=std::ceil(bounds.Width)+2;
+            if(!isScope())g.MeasureString(str,-1,&font,PointF(0,0),&fmt,&bounds);
+            float w=isScope()?float(city.name.size())*5.6f+2:std::ceil(bounds.Width)+2;
             if(w>68)continue;
             float outer=x<cx?x-w-3:x+3,inner=x<cx?x+3:x-w-3;
             for(auto pos:{PointF(outer,y),PointF(inner,y),PointF(x-w/2,y-9),PointF(x-w/2,y+9)}){
                 RectF labelArea(pos.X,pos.Y-5.5f,w,11);
                 if(!clear(labelArea))continue;
-                RectF text(pos.X+1,pos.Y-5,w,12);
-                g.DrawString(str,-1,&font,text,&fmt,&shadow);
-                text.Y-=1;
-                g.DrawString(str,-1,&font,text,&fmt,&ink);
-                box(x-1.2f,y-1.2f,2.4f,2.4f,Color(207,120,204,231));
+                if(isScope()){
+                    label(city.name,pos.X,pos.Y,w,9.5f,Color(112,108,216));
+                    box(x-1,y-1,2,2,ice);
+                }else{
+                    RectF text(pos.X+1,pos.Y-5,w,12);
+                    g.DrawString(str,-1,&font,text,&fmt,&shadow);
+                    text.Y-=1;
+                    g.DrawString(str,-1,&font,text,&fmt,&ink);
+                    box(x-1.2f,y-1.2f,2.4f,2.4f,Color(207,120,204,231));
+                }
                 labelArea.Inflate(3,3);
                 busy.push_back(labelArea);
                 busy.emplace_back(x-9,y-8,18,16);
@@ -525,7 +546,7 @@ struct Painter {
         polygon({{cx,cy-4},{cx+4,cy},{cx,cy+4},{cx-4,cy}},mint);
         polygon({{cx,cy-2},{cx+2,cy},{cx,cy+2},{cx-2,cy}},Color(20,43,38));
         const float divider=moreY+(marine?128.f:140.f);
-        stroke(8,divider,180+moreX,divider,faded(line,185));
+        if(!isScope())stroke(8,divider,180+moreX,divider,faded(line,185));
         if constexpr(marine){
             label(L"Data: AISHub contributors",9,154+moreY,119+moreX,9.7f,ice,false,L"Bahnschrift",true);
             label(L"aishub.net",130+moreX,154+moreY,49,9.5f,ice,true,L"Bahnschrift",true);
@@ -546,6 +567,7 @@ struct Painter {
                        cy-radius*float(std::cos(contacts[i].bearing*radians))};
         }
         if(mapped)cityLabels(map,marine,points.data(),contacts.size());
+        if constexpr(!marine)if(isScope())scopeFlights(contacts,points,selected);
         if constexpr(!marine){
             const auto& plane=contacts[selected];
             auto text=plane.description(config,true);
@@ -567,7 +589,8 @@ struct Painter {
             }
             auto saved=g.Save();
             g.TranslateTransform(points[i].X,points[i].Y);
-            Color tint=active?(terminal()?red:ice):hot;
+            Color tint=active?(isScope()?mint:terminal()?red:ice):hot;
+            if(isScope())g.SetSmoothingMode(SmoothingModeNone);
             if(active){
                 SolidBrush shade(Color(192,12,22,30));
                 if(!terminal())g.FillEllipse(&shade,-8.f,-8.f,16.f,16.f);
@@ -1282,7 +1305,7 @@ void Surface::render(const Model& m,const Config& c,uint32_t* output,bool deskto
         g.SetPageUnit(UnitPixel);
         g.Clear(Color(0,0,0,0));
         g.SetSmoothingMode(SmoothingModeAntiAlias);
-        g.SetTextRenderingHint(c.theme()?TextRenderingHintAntiAlias:TextRenderingHintAntiAliasGridFit);
+        g.SetTextRenderingHint(c.theme() && !c.theme()->scope?TextRenderingHintAntiAlias:TextRenderingHintAntiAliasGridFit);
         g.ScaleTransform(size/320.f,size/320.f);
         titles.clear();scrollStart=m.songSince;
         const auto& panels=m.layout.panels;

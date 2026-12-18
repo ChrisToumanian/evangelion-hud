@@ -1,8 +1,8 @@
 # NORAD@home skins
 
-Choose **Settings → General → Skin** to switch between six built-in designs.
+Choose **Settings → General → Skin** to switch between seven built-in designs.
 
-[**Default**](Default.json) keeps the original desktop layout. All six files let you set the primary color and [style the full-screen clocks and background](../SKINS.md#screen-saver-clocks-and-background). Select a skin to apply its primary color. **Choose color** saves an override and **Reset** restores the skin color.
+[**Default**](Default.json) keeps the original desktop layout. All seven files let you set the primary color and [style the full-screen clocks and background](../SKINS.md#screen-saver-clocks-and-background). Select a skin to apply its primary color. **Choose color** saves an override and **Reset** restores the skin color.
 
 [**Evangelion**](Evangelion.json) is the editable example inspired by *Neon Genesis Evangelion*. The preview uses simulated readings in the normal desktop widget.
 
@@ -18,7 +18,11 @@ Choose **Settings → General → Skin** to switch between six built-in designs.
 
 ![Sample usage meter, forecast and music in Amp](../docs/amp.png)
 
-[Preview Evangelion, Polar, Techtronic, Frutiger Aero and Amp on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
+[**Scope**](Scope.json) uses white outlined readouts, blue cartography and turquoise highlights. Short brackets connect callsigns with available flight data.
+
+![Scope with simulated traffic](../docs/scope.png)
+
+[Preview Evangelion, Polar, Techtronic, Frutiger Aero, Amp and Scope on ZIPFX](https://www.zipfx.net/norad-at-home.html#skins).
 
 In the ZIP, edit the matching file in the Skins folder beside the app. Restart both to reload changes. Remove the file to restore the built-in design.
 

@@ -16,9 +16,10 @@ END
 11 RCDATA "Skins/Techtronic.json"
 12 RCDATA "Skins/Frutiger Aero.json"
 13 RCDATA "Skins/Amp.json"
+14 RCDATA "Skins/Scope.json"
 1 VERSIONINFO
-FILEVERSION 1,20,0,0
-PRODUCTVERSION 1,20,0,0
+FILEVERSION 1,21,0,0
+PRODUCTVERSION 1,21,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -27,9 +28,9 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "FileDescription", "NORAD@home\0"
-   VALUE "FileVersion", "1.20.0\0"
+   VALUE "FileVersion", "1.21.0\0"
    VALUE "ProductName", "NORAD@home\0"
-   VALUE "ProductVersion", "1.20.0\0"
+   VALUE "ProductVersion", "1.21.0\0"
    VALUE "OriginalFilename", "norad-at-home.exe\0"
   END
  END

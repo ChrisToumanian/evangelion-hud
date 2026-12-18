@@ -220,7 +220,7 @@ void pollutionRaster(MapLayer& map,const AirField& field,int w,int h,int halfWid
 }
 
 bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int extraWidth,
-                       std::shared_ptr<const AirField> air,int viewW,int viewH,bool globe,bool wire){
+                       std::shared_ptr<const AirField> air,int viewW,int viewH,bool globe,bool wire,bool pixelMap){
     using namespace Gdiplus;
     static const Atlas atlas,context(9,"GEO1");
     if(!atlas.data || !place.valid() || miles<1 || cell<1)return false;
@@ -233,7 +233,8 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     const int halfHeight=wall?viewH/2:(air?82:satellite?47:54)+extraHalf;
     const int resolution=wall?320:std::min(cell,960);
     const int w=std::max(1,MulDiv(2*halfWidth,resolution,320)),h=std::max(1,MulDiv(halfHeight*2,resolution,320));
-    if(!globe && width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField && outlines==wire)return true;
+    if(!globe && width==w && height==h && lat==place.lat && lon==place.lon && range==miles && air==airField && outlines==wire && scope==pixelMap)return true;
+    scope=pixelMap;
     outlines=wire;
     range=0;cities.clear();summits.clear();lookouts.clear();airports.clear();
     double phi=place.lat*rad;
@@ -283,7 +284,7 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     }
     if(!air || wall)detail.draw(canvas,coast.land,pixels);
     if(coast.lines.GetPointCount()){
-        canvas.SetSmoothingMode(SmoothingModeAntiAlias);
+        canvas.SetSmoothingMode(scope?SmoothingModeNone:SmoothingModeAntiAlias);
         Pen coastline(Color(165,104,199,233),wall?1.1f:.85f);
         coastline.SetLineJoin(LineJoinRound);
         canvas.DrawPath(&coastline,&coast.lines);
@@ -291,6 +292,17 @@ bool MapLayer::prepare(const Place& place,int miles,int cell,bool satellite,int 
     // Soften coastlines under the compass, scale and snapshot time without
     // adding opaque boxes. This runs only when the cached map is rebuilt.
     canvas.Flush(FlushIntentionSync);
+    // Reuse the geometry cache. Restrict the geography layer to indigo before
+    // drawing the AQI or incident overlays, which retain their warning colors.
+    if(scope)for(auto& p:pixels){
+        unsigned b=p&255;
+        if(b>70)p=0xff6960db;
+        else if(wall){
+            unsigned shade=b>22?(b-22):0;
+            p=0xff030308+(shade/4)*0x010103;
+        }else if(b>35)p=0x88373182;
+        else p=p?0x23040410:0;
+    }
     airField=std::move(air);
     if(airField)pollutionRaster(*this,*airField,w,h,halfWidth,halfHeight,wall?miles:0);
     else if(!wall)for(int y=0;y<h;++y)for(int x=0;x<w;++x){

@@ -5,6 +5,7 @@
     void graph(const Instrument& v,float x,float y,float width,float height,double fixedHigh=-1){
         for(int i=0;i<=3;i++)stroke(x,y+height*i/3,x+width,y+height*i/3,faded(ice,72),.65f);
         for(int i=0;i<=8;i++)stroke(x+width*i/8,y,x+width*i/8,y+height,faded(ice,54),.65f);
+        if(isScope())scopeRule(x,y,width,height,hot);
         if(v.trace.empty())return;
         double low=0,high=1;
         if(fixedHigh>=0)high=fixedHigh?fixedHigh:std::max(1.,*std::max_element(v.trace.begin(),v.trace.end())*1.15);
@@ -30,12 +31,22 @@
                 }else path.emplace_back(x+2+(width-4)*i/std::max<size_t>(1,values.size()-1),y+height-(2+a*(height-4)));
             }
             if(path.empty())return;
+            if(isScope()){
+                Pen trace(color,1.1f);
+                for(size_t i=1;i<path.size();++i){
+                    PointF mid{path[i].X,path[i-1].Y};
+                    g.DrawLine(&trace,path[i-1],mid);g.DrawLine(&trace,mid,path[i]);
+                }
+                box(path.back().X-2,path.back().Y-2,4,4,v.warning?red:mint);
+                return;
+            }
             if(skin && !terminal())for(auto pt:path)stroke(pt.X,pt.Y,pt.X,y+height,faded(color,90),.85f);
             Pen pen(color,1.3f);
             if(path.size()>1)g.DrawLines(&pen,path.data(),int(path.size()));
             SolidBrush head(terminal()?red:color);g.FillEllipse(&head,path.back().X-2,path.back().Y-2,4.f,4.f);
         };
-        plot(v.trace,skin && !v.warning?mint:hot);plot(v.second,skin?hot:ice);
+        plot(v.trace,isScope()?(v.warning?red:hot):skin && !v.warning?mint:hot);
+        plot(v.second,isScope()?mint:skin?hot:ice);
         g.Restore(state);
     }
     void dataStrip(Metric id){
@@ -53,14 +64,19 @@
         auto& v=it->second;
         if(skin)bandArt();else for(float y:{232.f,272.f})stroke(l.left(),y,l.right(),y,faded(ice,105),.8f);
         float inset=amp()?8:aero()?7:3;
-        if(skin)type(config.tr(channel(id).name),l.left()+inset,243,107,amp()?11:13,aero()||amp()?ink(Skin::Paper):hot,Skin::Title);
+        if(isScope()){
+            auto title=config.tr(channel(id).name);
+            scopeKey(title,l.left()+inset,242,std::min(107.f,textWidth(title,11,L"Consolas")+6),14,11,hot);
+            scopeRule(l.left()+inset,249,107,21,hot);
+        }else if(skin)type(config.tr(channel(id).name),l.left()+inset,243,107,amp()?11:13,aero()||amp()?ink(Skin::Paper):hot,Skin::Title);
         else label(config.tr(channel(id).name),l.left()+3,242,107,12,ice,false,L"Bahnschrift",true);
         wstring value=v.headline+L" "+v.unit,text=v.caption;
         if(!v.points.empty()){
             auto& pt=v.points[v.pick(model.viewUtc)];value=pt.name;text=pt.description(config);
         }
         if(id==Position && !v.offline)value=v.headline;
-        if(skin)type(value,l.left()+inset,amp()?259:262,108,amp()?15:17,v.warning && id!=AirQuality?red:amp()?hot:ink(Skin::Paper),amp()?Skin::Digits:Skin::Body);
+        if(isScope())type(value,l.left()+6,259,101,15,v.warning && id!=AirQuality?red:hot,Skin::Title);
+        else if(skin)type(value,l.left()+inset,amp()?259:262,108,amp()?15:17,v.warning && id!=AirQuality?red:amp()?hot:ink(Skin::Paper),amp()?Skin::Digits:Skin::Body);
         else label(value,l.left()+3,261,108,14,v.warning && id!=AirQuality?red:hot,false,L"Consolas",true);
         if(amp()){
             // Keep right-aligned details and charts inside the sunken bezel.

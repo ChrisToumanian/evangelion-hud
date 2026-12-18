@@ -27,6 +27,7 @@ bool parseSkin(const string& json,Skin& result){
     s.terminal=str(root,"style")==L"terminal";
     s.aero=str(root,"style")==L"aero";
     s.amp=str(root,"style")==L"amp";
+    s.scope=str(root,"style")==L"scope";
     s.tacticalMap=str(root,"mapStyle")==L"tactical" ||
         (!root.contains("mapStyle") && s.name==L"Evangelion");
     if(s.name.empty() || s.name.size()>32 || s.name.find_first_of(L"\r\n\t&")!=wstring::npos)return false;
@@ -215,6 +216,7 @@ const vector<Skin>& skins(){
         builtin(11,L"Techtronic",L"Techtronic.json");
         builtin(12,L"Frutiger Aero",L"Frutiger Aero.json");
         builtin(13,L"Amp",L"Amp.json");
+        builtin(14,L"Scope",L"Scope.json");
         const size_t included=items.size();
         const auto path=settingsPath(false);
         const auto folder=path.substr(0,path.find_last_of(L"\\/")+1)+L"Skins";

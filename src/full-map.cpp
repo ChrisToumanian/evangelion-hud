@@ -6,6 +6,7 @@
 #include "counter.hpp"
 #include "aero.hpp"
 #include "amp.hpp"
+#include "scope.hpp"
 #include <set>
 #include <atomic>
 #include <cstring>
@@ -768,14 +769,15 @@ void FullMapView::prepareGlobe(){
         globeActive=false;return;
     }
     const int diameter=2*std::max(4,int(std::min(mapWidth,mapHeight)*.45));
-    bool reset=!globeActive || globe.atlas.width!=diameter || globe.atlas.outlines!=config.selectedSkin().terminal;
+    bool reset=!globeActive || globe.atlas.width!=diameter || globe.atlas.outlines!=config.selectedSkin().terminal ||
+               globe.atlas.scope!=config.selectedSkin().scope;
     if(!reset && current()){
         const auto& fix=current()->plotted;
         reset=globe.project(fix.east,fix.north).z<0;
     }
     if(reset){
         globe.orient(config.place,stations);
-        globeActive=globe.atlas.prepare(globe.center,6218,320,false,0,{},diameter,diameter,true,config.selectedSkin().terminal);
+        globeActive=globe.atlas.prepare(globe.center,6218,320,false,0,{},diameter,diameter,true,config.selectedSkin().terminal,config.selectedSkin().scope);
         chartAt=0;
     }
 }
@@ -824,7 +826,7 @@ struct Plot {
     float width,height,cx,cy,scale,u;
     Color hot;
     const Skin* theme=nullptr;
-    bool terminal=false,aero=false,amp=false;
+    bool terminal=false,aero=false,amp=false,scope=false;
     Color ice{144,216,246},signal{102,255,201},paper{239,249,250};
     std::vector<RectF> reserved;
     // A dense map uses the same two label sizes dozens of times per frame.
@@ -832,11 +834,12 @@ struct Plot {
     Plot(Graphics& graphics,const FullMapView& v):g(graphics),view(v),c(v.config),
         width(float(v.mapWidth)),height(float(v.mapHeight)),cx(width/2),cy(height/2),
         scale(float(cy/v.radius)),u(v.unit),hot(GetRValue(c.color),GetGValue(c.color),GetBValue(c.color)){
-        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal || skin->aero || skin->amp)){
+        if(auto skin=c.theme();skin && (skin->tacticalMap || skin->terminal || skin->aero || skin->amp || skin->scope)){
             terminal=skin->terminal;
             aero=skin->aero;
             amp=skin->amp;
-            if(!terminal && !aero && !amp)theme=skin;
+            scope=skin->scope;
+            if(!terminal && !aero && !amp && !scope)theme=skin;
             auto ink=[&](Skin::Ink i){
                 auto rgb=skin->colors[i];return Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb));
             };
@@ -859,8 +862,13 @@ struct Plot {
                bool right=false,bool mono=false,bool wrap=false){
         if(value.empty() || w<=0)return;
         auto face=c.language==Language::Japanese || c.language==Language::Korean || c.language==Language::Chinese?
-            c.locale().font:(theme || terminal || aero || amp)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
+            c.locale().font:(theme || terminal || aero || amp || scope)?c.selectedSkin().fonts[mono?Skin::Digits:Skin::Body].c_str():
             mono?L"Consolas":L"Bahnschrift";
+        if(scope && !wrap){
+            // Consolas is monospaced. Fit complete radio identifiers and
+            // frequencies before GDI+ applies its ellipsis trimming.
+            if(value.size()>2)size=std::min(size,std::max(7.f,(w-1)/(value.size()*.59f)));
+        }
         if(!wrap && mono && drawCounter(g,value,face,FontStyleRegular,size,x,y,w,right?2:0,ink))return;
         auto& font=fonts.try_emplace(std::make_pair(mono,size),face,size,FontStyleRegular,UnitPixel).first->second;
         StringFormat fmt;
@@ -887,6 +895,7 @@ struct Plot {
     }
     void background(){
         // Chart grid is screen-aligned. The calibrated rings move with the terrain.
+        if(scope)return;
         const float grid=1-.45f*view.worldFade();
         int nx=std::max(2,int(cx/(63*u))),ny=std::max(2,int(cy/(63*u)));
         g.SetSmoothingMode(SmoothingModeNone);
@@ -971,6 +980,7 @@ struct Plot {
         g.TranslateTransform(x,y);
         g.ScaleTransform(size,size);
         if(heading>=0)g.RotateTransform(heading);
+        if(scope && (id==Aircraft || id==Marine))g.SetSmoothingMode(SmoothingModeNone);
         Pen pen(color,1.25f);SolidBrush brush(color),dark(Color(4,14,23));
         switch(id){
         case Aircraft:{
@@ -1011,6 +1021,43 @@ struct Plot {
         }
         g.Restore(state);
     }
+    // The full chart has room for flight-level data next to each callsign.
+    // Reserve only the successfully placed tags. Simpler labels can still
+    // fit when several airframes share the same patch of sky.
+    bool flightTag(float x,float y,const Contact& item,Color ink,bool active){
+        if(!scope || view.featured!=Aircraft || item.name.empty())return false;
+        wstring alt,speed;
+        for(auto& field:item.fields){
+            if(field.title==L"ALTITUDE")alt=field.value+L"'";
+            if(field.title==L"GRND SPEED")speed=field.value+L" kt";
+        }
+        float w=std::clamp(float(std::max({item.name.size(),alt.size(),speed.size()}))*7.1f+8,47.f,85.f)*u;
+        float h=(15+(alt.empty()?0:10)+(speed.empty()?0:10))*u;
+        float gap=(active?20:10)*u;
+        // Give the callsign its full width even when display scaling rounds
+        // the native font advance up to the next device pixel.
+        if(item.name.size()>10 || u<.95f)return false;
+        for(float shift:{0.f,-.48f,.48f,-1.f,1.f})for(float side:{1.f,-1.f}){
+            RectF r(x+(side>0?gap:-w-gap),y+h*(shift-.5f),w,h);
+            if(!room(r))continue;
+            Color rail=active?ink:dim(ink,171);
+            float edge=side>0?r.X:r.GetRight();
+            line(x+side*(active?13:5)*u,y,edge,y,rail,.8f*u);
+            line(edge,y,edge,r.Y+h*.5f,rail,.8f*u);
+            box(r.X,r.Y,w,h,Color(220,3,3,7));
+            scopeplot::bracket(g,r,rail,u);
+            label(item.name,r.X+2*u,r.Y+7*u,w-4*u,11*u,ink,false,true);
+            float row=r.Y+17*u;
+            for(auto s:{&alt,&speed})if(!s->empty()){
+                label(*s,r.X+2*u,row,w-4*u,10*u,paper,false,true);
+                row+=10*u;
+            }
+            r.Inflate(2*u,2*u);
+            reserved.push_back(r);
+            return true;
+        }
+        return false;
+    }
     // Place tags using only reservations from the current label layer.
     bool tag(float x,float y,wstring value,Color color,int tier,float margin=0){
         if(value.empty())return false;
@@ -1034,7 +1081,7 @@ struct Plot {
                 box(r.X,r.Y,w,h,color);
                 label(value,r.X+2*u,r.Y+h*.5f,w-4*u,size,Color(color.GetA(),0,9,14),false,true);
             }else{
-                if(!terminal)box(r.X,r.Y,w,h,Color(tier==1?color.GetA()*188/225:188,3,12,18));
+                if(!terminal && (!scope || tier))box(r.X,r.Y,w,h,Color(tier==1?color.GetA()*188/225:188,3,12,18));
                 label(value,r.X+u,r.Y+h*.5f,w-2*u,size,color,false,true);
             }
             return true;
@@ -1053,7 +1100,7 @@ struct Plot {
             const float limit=(selected?80:53)*u;
             if(x<-limit || y<-limit || x>width+limit || y>height+limit)continue;
             float used=0;
-            Color ink=selected?paper:tint(t.type,hot);
+            Color ink=scope?(selected?signal:hot):selected?paper:tint(t.type,hot);
             for(size_t j=t.segment;j>0 && used<limit;--j){
                 const auto& f=t.trail[j-1];
                 float xx=cx+float(f.east)*scale,yy=cy-float(f.north)*scale;
@@ -1162,7 +1209,7 @@ struct Plot {
         locationLabel(location);
         const float zoom=view.base.height?float(view.base.range/view.radius)*height/view.base.height:1;
         size_t anchors=reserved.size();
-        Color accent=terminal?highlight(Color(255,61,49)):onMap && points[selected].type==CrewStations?
+        Color accent=scope?highlight(signal):terminal?highlight(Color(255,61,49)):onMap && points[selected].type==CrewStations?
                      stationInk(points[selected].item.trackId):highlight(hot);
         for(int z=0;z<3;++z){
             reserved.resize(anchors);
@@ -1170,7 +1217,7 @@ struct Plot {
                 const auto& t=points[selected];
                 float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
                 reserved.emplace_back(x-17*u,y-17*u,34*u,34*u);
-                tag(x,y,t.item.name,accent,2);
+                if(t.type!=Aircraft || !flightTag(x,y,t.item,accent,true))tag(x,y,t.item.name,accent,2);
                 anchors=reserved.size();
             }
             int budget=z==1?std::max(10,cap/2):cap;
@@ -1227,7 +1274,7 @@ struct Plot {
                     float east=(x-cx)/scale,north=(cy-y)/scale;
                     bool hasAqi=view.base.airField && coverage.opacity(east,north)>.25f;
                     if(hasAqi)caption+=format(L"  %.0f",view.base.airField->sample(east,north));
-                    if(tag(x,y,caption,hasAqi?paper:Color(153,186,201),0)){
+                    if(tag(x,y,caption,hasAqi?paper:scope?Color(112,108,216):Color(153,186,201),0)){
                         ++cities;box(x-u,y-u,2*u,2*u,ice);
                         reserved.emplace_back(x-2*u,y-2*u,4*u,4*u);
                     }
@@ -1235,9 +1282,12 @@ struct Plot {
             }
             for(auto& mark:marks){
                 auto& t=points[mark.i];
-                auto color=t.item.cautionUntil>view.utc?Color(255,73,53):tint(t.type,hot);
+                auto color=t.item.cautionUntil>view.utc?Color(255,73,53):scope?hot:tint(t.type,hot);
                 symbol(t.type,mark.x,mark.y,float(t.plotted.heading),layer(t.type,color),u);
-                if(labels<budget/3 && tag(mark.x,mark.y,t.item.name,layer(t.type,color,225),1))++labels;
+                if(labels<budget/3){
+                    if(t.type==Aircraft && flightTag(mark.x,mark.y,t.item,layer(t.type,color),false))++labels;
+                    else if(tag(mark.x,mark.y,t.item.name,layer(t.type,color,225),1))++labels;
+                }
             }
             if(!z && !view.moving)geography::landmarks(g,view.base,cx,cy,zoom,u,true,std::clamp(cap/19,3,9),reserved,
                 [&](const RectF& r){return room(r);},
@@ -1257,7 +1307,7 @@ struct Plot {
             float x=cx+float(t.plotted.east)*scale,y=cy-float(t.plotted.north)*scale;
             circle(x,y,13*u,accent,1.4f*u);
             brackets(x-16*u,y-16*u,32*u,32*u,6*u,1.2f*u,highlight(signal));
-            symbol(t.type,x,y,float(t.plotted.heading),t.type==Wildfires || t.type==Fires?tint(t.type,hot):highlight(paper),1.26f*u);
+            symbol(t.type,x,y,float(t.plotted.heading),t.type==Wildfires || t.type==Fires?tint(t.type,hot):highlight(scope?signal:paper),1.26f*u);
         }else if(selected<points.size()){
             // A distant subject can be beyond the frame during travel.
             // Point along its bearing without giving it a false map position.
@@ -1413,15 +1463,17 @@ struct Plot {
             auto rgb=c.selectedSkin().colors[Skin::Dark];
             hud::aero::body(g,{-3,.5f,w+5,h-1},9,Color(GetRValue(rgb),GetGValue(rgb),GetBValue(rgb)),hot,true);
             box(0,4,w,h-8,Color(155,0,35,93));
-        }else if(view.widget && !terminal)box(-3,0,w+5,h,Color(255,5,14,21));
+        }else if(view.widget && !terminal)box(-3,0,w+5,h,scope?Color(3,3,7):Color(255,5,14,21));
         auto active=view.current();
         const bool air=view.featured==PollutionMap && view.pollution;
         auto id=active?active->type:air?PollutionMap:Count;
-        auto color=active?tint(id,hot):ice;
+        auto color=scope?signal:active?tint(id,hot):ice;
         auto title=upper(c.tr(id!=Count?readingName(id):L"Regional map"));
         PointF ribbon[]={{0,0},{w,0},{w-9,21},{0,21}};
         SolidBrush ink(hot);
-        if(amp){
+        if(scope){
+            box(0,0,w,20,hot);
+        }else if(amp){
             deck::rail(g,-2,10,9);
             deck::well(g,w-49,3,48,15,Color(3,4,7));
         }else if(aero){
@@ -1510,6 +1562,20 @@ struct Plot {
                 y+=step;
                 continue;
             }
+            if(scope && step>=30){
+                auto key=upper(c.tr(field.title));
+                float tw=std::min(w,6.8f*key.size()+10.f);
+                box(0,y,tw,12,hot);
+                label(key,3,y+6,tw-5,10,Color(3,3,7),false,true);
+                float top=y+12,bottom=std::min(y+step-3,y+34);
+                Pen pen(hot,.85f);
+                g.DrawRectangle(&pen,.4f,top,w-.8f,bottom-top);
+                float pad=unit.empty()?0:std::max(22.f,6.5f*unit.size()+5);
+                label(text,3,(top+bottom)/2,w-pad-7,15,hot,false,true);
+                if(pad)label(unit,w-pad-3,(top+bottom)/2,pad,10.5f,hot,true,true);
+                y+=step;
+                continue;
+            }
             if(aero)hud::aero::bead(g,7,y+6,3.2f,signal);
             label(upper(c.tr(field.title)),aero?14:theme?5:0,y+6,w-(aero?18:5),9.4f,theme?signal:ice,false,true);
             float pad=unit.empty()?0:std::max(24.f,7.f*unit.size()+4);
@@ -1591,7 +1657,7 @@ struct Plot {
                 SolidBrush brush(hot);g.FillPolygon(&brush,clip,3);
                 line(x+1.5f*a,y,x+3.5f*a,y,signal,1.6f*u);
             }
-        }else brackets(0,0,width,height,14*u,2.3f*u,hot);
+        }else if(!scope)brackets(0,0,width,height,14*u,2.3f*u,hot);
         side(now);
     }
 };
@@ -1777,10 +1843,10 @@ void FullMapView::prepareTerrain(bool aheadOnly){
     int step=level(radius);
     auto air=featured==PollutionMap && !moving?pollution:nullptr;
     int range=air?int(std::ceil(radius)):scale(step);
-    const bool wire=config.selectedSkin().terminal;
+    const bool wire=config.selectedSkin().terminal,pixelMap=config.selectedSkin().scope;
     auto matches=[&](const MapLayer& b){
         return b.width==mapWidth && b.height==mapHeight && b.lat==config.place.lat &&
-               b.lon==config.place.lon && b.range==range && b.airField==air && b.outlines==wire;
+               b.lon==config.place.lon && b.range==range && b.airField==air && b.outlines==wire && b.scope==pixelMap;
     };
     if(!aheadOnly){
         if(matches(base))return;
@@ -1788,7 +1854,7 @@ void FullMapView::prepareTerrain(bool aheadOnly){
             auto ready=preparing.get();
             if(matches(ready))base=std::move(ready);
         }
-        if(!matches(base))base.prepare(config.place,range,320,false,0,air,mapWidth,mapHeight,false,wire);
+        if(!matches(base))base.prepare(config.place,range,320,false,0,air,mapWidth,mapHeight,false,wire,pixelMap);
         return;
     }
 
@@ -1816,9 +1882,9 @@ void FullMapView::prepareTerrain(bool aheadOnly){
     }
     nextRange=ahead;nextAir=overlay;
     try{
-        preparing=std::async(std::launch::async,[p=config.place,w=mapWidth,h=mapHeight,ahead,overlay,wire]{
+        preparing=std::async(std::launch::async,[p=config.place,w=mapWidth,h=mapHeight,ahead,overlay,wire,pixelMap]{
             MapLayer next;
-            try{next.prepare(p,ahead,320,false,0,overlay,w,h,false,wire);}catch(...){next.range=0;}
+            try{next.prepare(p,ahead,320,false,0,overlay,w,h,false,wire,pixelMap);}catch(...){next.range=0;}
             return next;
         });
     }catch(const std::system_error&){ /* The synchronous path still works. */ }

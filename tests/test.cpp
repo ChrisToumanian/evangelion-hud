@@ -54,7 +54,13 @@ static int testSkins(){
         CHECK(!parseSkin(bad,custom));
     CHECK(!parseSkin(std::string(65537,' '),custom) && !parseSkin(std::string(1000,'['),custom));
     CHECK(custom.name==L"Vector");
-    CHECK(skins().size()>=6);
+    CHECK(skins().size()>=7);
+    const auto& scope=skins()[Skin::Scope];
+    CHECK(scope.name==L"Scope" && scope.key==L"Scope.json" && scope.scope);
+    CHECK(scope.colors[Skin::Primary]==RGB(255,255,255));
+    CHECK(scope.colors[Skin::Guide]==RGB(35,255,209));
+    CHECK(scope.screensaver.clock.font==L"Consolas" && scope.screensaver.utc.color==0x23ffd1);
+    CHECK(scope.layouts[Aircraft][0]==Skin::Track);
     const auto& amp=skins()[Skin::Amp];
     CHECK(amp.name==L"Amp" && amp.key==L"Amp.json" && amp.amp);
     CHECK(amp.layouts[Aircraft][0]==Skin::Track && amp.colors[Skin::Primary]==RGB(32,250,56));
@@ -669,7 +675,7 @@ static int testFullMap(){
             demo.arrange(desk);
             auto w=grid.width(),h=grid.height();
             vector<uint32_t> plain;
-            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp}){
+            for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope}){
                 desk.skin=style;desk.color=desk.skinPrimary();
                 SaverFrame widget;widget.widget=true;
                 CHECK(widget.render(demo,desk,w,h,utc,1000));
@@ -2396,6 +2402,9 @@ static int testMaps(){
     CHECK(std::any_of(map.pixels.begin(),map.pixels.end(),[](auto p){return (p>>24)>100;}));
     auto original=map.pixels;
     CHECK(map.prepare(c.place,25,400,false) && map.pixels==original);
+    CHECK(map.prepare(c.place,25,400,false,0,{},0,0,false,false,true));
+    CHECK(map.scope && map.pixels!=original);
+    CHECK(map.prepare(c.place,25,400,false) && !map.scope && map.pixels==original);
     CHECK(map.prepare(c.place,5,400,false) && map.pixels!=original);
     Place ocean{L"Pacific",0,179.99};
     CHECK(map.prepare(ocean,25,400,false) && center()!=0 && map.cities.empty());
@@ -2452,7 +2461,7 @@ static int testMaps(){
 static int testClockAlignment(){
     // The world clocks show minutes. Only the rightmost UTC seconds
     // may change in this pair of renders, before bloom or projection.
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp}){
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
         c.setReading(Weather,true);
         Model m;m.layout.grid=SaverFrame::gridFor(1280,720);
@@ -2475,7 +2484,7 @@ static int testClockAlignment(){
         }
         CHECK(changed>0);
     }
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp})
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope})
     for(bool zulu:{false,true})for(bool combined:{false,true}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;c.useUtc=zulu;
         c.mask=bit(Clock)|(combined?bit(LocalDate)|bit(Uptime):0);
@@ -2493,7 +2502,7 @@ static int testClockAlignment(){
             CHECK(next!=initial);
             // Some skins center the clock, others set it flush right.
             // Keep the hours steady, even on a minute rollover.
-            bool centered=style==Skin::Default || style==Skin::FrutigerAero || style==Skin::Amp;
+            bool centered=style==Skin::Default || style==Skin::FrutigerAero || style==Skin::Amp || style==Skin::Scope;
             int mid=centered?(combined?257:160):255;
             int left=frame.grid.px(combined?219:centered?94:180);
             int end=frame.grid.px(mid-(t==60?8:0));
@@ -2505,7 +2514,7 @@ static int testClockAlignment(){
     }
     // Compare unchanged pixels of a proportional countdown and player.
     // The 1 and 8 have particularly different widths in Impact.
-    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp})
+    for(auto style:{Skin::Default,Skin::Evangelion,Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope})
     for(bool music:{false,true}){
         Config c;c.setAllReadings(false);c.skin=style;c.animate=false;
         Model m;m.layout.grid=Grid{400};
@@ -3245,7 +3254,7 @@ int main(int argc,char** argv){
         fclose(oldTerminal);
         CHECK(loadConfig(path,saved) && saved.skin==Skin::Techtronic && saved.color==123456);
         CHECK(saved.selectedSkin().key==L"Techtronic.json");
-        for(auto idx:{Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp}){
+        for(auto idx:{Skin::Polar,Skin::Techtronic,Skin::FrutigerAero,Skin::Amp,Skin::Scope}){
             prefs.skin=idx;prefs.color=prefs.skinPrimary();
             CHECK(saveConfig(path,prefs) && loadConfig(path,saved));
             CHECK(saved.skin==idx && saved.color==prefs.color);
