@@ -177,7 +177,11 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
             auto& model=engine->model;
             if(changed)model.layout.settle(GetTickCount64());
             model.layout.held=hold;
-            if(requested!=hud::Count)engine->board.show(model,hud::Metric(requested),GetTickCount64());
+            if(requested!=hud::Count){
+                auto metric=hud::Metric(requested);
+                if(hud::extra(metric))engine->board.show(model,metric,GetTickCount64());
+                else model.layout.reveal(metric,GetTickCount64());
+            }
             if(randomize)model.shuffleOnce(active);
             auto frame=engine->draw(active,grid,full,w,h,changed);
             auto image=snapshot(frame,full);
@@ -218,6 +222,27 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     auto rgb=[panel.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
     config.color=RGB(lround(rgb.redComponent*255),lround(rgb.greenComponent*255),lround(rgb.blueComponent*255));
     [self save];
+}
+- (void)powerRate {
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert* dialog=[NSAlert new];
+    dialog.messageText=@"Electricity cost per kWh in USD";
+    dialog.informativeText=@"Uses CPU and GPU readings from power.csv. Enter zero to disable the estimate.";
+    NSTextField* value=[[NSTextField alloc] initWithFrame:NSMakeRect(0,0,220,24)];
+    NSNumberFormatter* format=[NSNumberFormatter new];
+    format.numberStyle=NSNumberFormatterDecimalStyle;
+    format.minimum=@0;format.maximum=@1000;
+    format.maximumFractionDigits=6;
+    value.formatter=format;
+    value.doubleValue=config.energyRate;
+    dialog.accessoryView=value;
+    [dialog addButtonWithTitle:@"Save"];[dialog addButtonWithTitle:@"Cancel"];
+    if([dialog runModal]!=NSAlertFirstButtonReturn)return;
+    NSNumber* rate=[format numberFromString:value.stringValue];
+    if(rate && rate.doubleValue>=0 && rate.doubleValue<=1000){
+        config.energyRate=rate.doubleValue;
+        [self save];
+    }
 }
 - (void)location {
     [NSApp activateIgnoringOtherApps:YES];
@@ -316,6 +341,13 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
                     }else NSBeep();
                 });
             }
+            switch(metric){
+                case hud::GpuWatts:case hud::CpuWatts:case hud::Vram:case hud::Health:case hud::LocalAI:
+                case hud::PcPower:case hud::EnergyUse:case hud::PowerCost:
+                    entry.title=[entry.title stringByAppendingString:@" (CSV)"];
+                    break;
+                default:break;
+            }
             if(!hud::macSupported(metric)){
                 entry.title=[entry.title stringByAppendingString:@" (unavailable)"];
                 entry.state=NSControlStateValueOff;entry.action=nil;
@@ -364,6 +396,7 @@ static NSMenu* submenu(NSMenu* parent,NSString* title){
     choices(options,@"Switching pace",&hud::Config::switchSeconds,hud::switchIntervals,@" s");
     choices(options,@"Highlights per category",&hud::Config::mapHighlights,limits,@"");
     choices(options,@"Launch radius",&hud::Config::launchRadius,hud::launchRadii,@" mi");
+    item(options,@"Electricity rate…",false,^{[self powerRate];});
     auto languages=submenu(options,@"Language");
     for(size_t i=0;i<std::size(hud::locales);++i)
         item(languages,label(hud::locales[i].name),size_t(config.language)==i,^{config.language=hud::Language(i);[self save];});
@@ -393,6 +426,11 @@ int main(int argc,char** argv){
         setlocale(LC_CTYPE,"en_US.UTF-8");
         curl_global_init(CURL_GLOBAL_DEFAULT);
         if(argc==2 && std::string_view(argv[1])=="--test")return hud::previews();
+        if(argc==2 && std::string_view(argv[1])=="--check-weather"){
+            auto result=hud::forecast(hud::Config{}.place);
+            fprintf(stderr,"Tokyo weather returned %zu forecast days.\n",result.weather.days.size());
+            return result.weather.days.size()==7?0:1;
+        }
         NSApplication* app=NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         Controller* controller=[Controller new];

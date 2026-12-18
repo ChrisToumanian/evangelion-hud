@@ -64,6 +64,16 @@ int previews(){
     Sampler samples;
     auto sample=samples.poll(bit(Ram)|bit(SystemInfo),L"1920 × 1080");
     assert(!sample[Ram].digits.empty());
+    // Ensure network parsing, UTC conversion and the per-IP request budget
+    // survive the change to 32-bit wide characters and POSIX file locking.
+    assert(parseLaunchTime(L"2025-01-01T00:00:00Z")==unixBase+1735689600);
+    assert(parseAddress("192.0.2.1",false)==L"192.0.2.1");
+    assert(parseAddress("127.0.0.1/query",false).empty());
+    auto ledger=mac::wide(NSTemporaryDirectory().fileSystemRepresentation)+mac::wide(NSUUID.UUID.UUIDString.UTF8String);
+    for(int i=0;i<16;++i)assert(flightAllowance(ledger,utc)==0);
+    assert(flightAllowance(ledger,utc)==200);
+    assert(flightAllowance(ledger,utc+200)==0);
+    std::filesystem::remove(mac::path(ledger));
     c.setAllReadings(false);
     for(auto id:{Aircraft,Clock,LocalDate,Uptime,Ram,GraphBar})c.setReading(id,true);
     m.layout.grid={800,1,1};
@@ -90,6 +100,13 @@ int previews(){
     c.skin=0;c.color=c.skinPrimary();
     c.fullMap=true;
     auto wall=std::make_unique<SaverFrame>();
+    m.layout.grid=SaverFrame::gridFor(1920,1080);
+    m.update(c,sample,now);
+    wall->widget=true;
+    m.layout.grid={800,1,1};
+    assert(wall->render(m,c,800,688,utc,now));
+    save("widget-map",{wall->pixels.data(),wall->width,wall->height},false);
+    wall=std::make_unique<SaverFrame>();
     m.layout.grid=SaverFrame::gridFor(1920,1080);
     m.update(c,sample,now);
     assert(wall->render(m,c,1920,1080,utc,now));

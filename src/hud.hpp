@@ -967,7 +967,7 @@ inline RECT anchor(RECT work,int size,int corner,int margin){return anchor(work,
 vector<Screen> screens();
 
 #ifdef __APPLE__
-// The native menu reads the current reports when it opens.
+// Keep feed status separate from Windows control handles.
 struct Settings {
     std::array<wstring,EndMetric> reports;
     void updateReports(const std::array<wstring,EndMetric>& values,bool){reports=values;}

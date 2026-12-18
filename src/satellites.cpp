@@ -41,9 +41,9 @@ template<typename T> bool number(Field field,T& n){
     }else
 #endif
     {
-    auto end=field.data()+field.size();
-    auto result=std::from_chars(field.data(),end,n);
-    return result.ec==std::errc() && result.ptr==end && std::isfinite(double(n));
+        auto end=field.data()+field.size();
+        auto result=std::from_chars(field.data(),end,n);
+        return result.ec==std::errc() && result.ptr==end && std::isfinite(double(n));
     }
 }
 wstring decode(Field field){

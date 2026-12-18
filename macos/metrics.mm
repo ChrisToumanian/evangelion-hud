@@ -6,6 +6,7 @@
 #include <sys/sysctl.h>
 #include <sys/mount.h>
 #include <libproc.h>
+#include <mach/mach_time.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <arpa/inet.h>
@@ -191,6 +192,55 @@ Sample Sampler::poll(unsigned mask,const wstring& resolution,bool,bool){
 struct LocalReader::Impl {
     std::array<Tick,EndMetric> due{};
     EnergyMeter energy;
+    Tick lastProcesses=0;
+    struct Usage {uint64_t start,cpu;};
+    std::map<int,Usage> previous;
+
+    // Sample only processes macOS already allows us to inspect. Match both
+    // PID and launch time so a reused PID never inherits a CPU delta.
+    void topProcesses(Instrument& card){
+        vector<pid_t> pids(std::clamp(proc_listallpids(nullptr,0)+64,64,32768));
+        int count=proc_listallpids(pids.data(),int(pids.size()*sizeof(pid_t)));
+        auto now=GetTickCount64();
+        mach_timebase_info_data_t timebase{};
+        mach_timebase_info(&timebase);
+        double ms=std::max<Tick>(1,now-lastProcesses)*NSProcessInfo.processInfo.activeProcessorCount;
+        struct Row {wstring name;double cpu,memory;};
+        vector<Row> rows;
+        std::map<int,Usage> next;
+        for(int i=0;i<count && i<int(pids.size());++i){
+            proc_taskallinfo info{};
+            auto pid=pids[i];
+            if(pid<=0 || proc_pidinfo(pid,PROC_PIDTASKALLINFO,0,&info,sizeof(info))!=sizeof(info))continue;
+            auto& task=info.ptinfo;
+            auto& process=info.pbsd;
+            auto& usage=next[pid];
+            usage={process.pbi_start_tvsec*1000000+process.pbi_start_tvusec,task.pti_total_user+task.pti_total_system};
+            double cpu=-1;
+            auto last=previous.find(pid);
+            if(last!=previous.end() && last->second.start==usage.start && last->second.cpu<=usage.cpu){
+                double ns=(usage.cpu-last->second.cpu)*double(timebase.numer)/timebase.denom;
+                cpu=std::min(100.,ns/(10000*ms));
+            }
+            rows.push_back({mac::wide(process.pbi_name[0]?process.pbi_name:process.pbi_comm),cpu,task.pti_resident_size/1048576.});
+        }
+        previous.swap(next);lastProcesses=now;
+        card.kind=Instrument::Table;card.caption=L"CPU / RAM";
+        for(bool memory:{false,true}){
+            std::sort(rows.begin(),rows.end(),[memory](const Row& a,const Row& b){
+                return memory?a.memory>b.memory:a.cpu>b.cpu;
+            });
+            for(size_t i=0;i<std::min<size_t>(3,rows.size());++i){
+                auto& row=rows[i];
+                if(!memory && row.cpu<0)continue;
+                auto& contact=card.points.emplace_back();
+                contact.name=row.name;
+                contact.subtitle=memory?format(L"%.0f MiB",row.memory):format(L"%.1f%%",row.cpu);
+                if(row.cpu>=0)contact.fields.push_back({L"CPU",format(L"%.1f",row.cpu),L"%"});
+                contact.fields.push_back({L"RAM",format(L"%.0f",row.memory),L"MiB"});
+            }
+        }
+    }
 };
 LocalReader::LocalReader():impl(new Impl){}
 LocalReader::~LocalReader()=default;
@@ -198,11 +248,18 @@ Series LocalReader::read(const Config& c,Tick utc,Metric,const ReadingSet* deman
     @autoreleasepool {
         Series out;
         auto due=[&](Metric id){
-            if(!c.on(id) || utc<impl->due[id] || (demand && !(*demand)[id]))return false;
+            if(!c.on(id) || utc<impl->due[id])return false;
+            if(demand && (id==Ups || id==LocalAI) && !(*demand)[id])return false;
             impl->due[id]=utc+channel(id).seconds;
             return true;
         };
-        if(due(Ups))readUps(out[Ups]);
+        if(due(TopApps))impl->topProcesses(out[TopApps]);
+        for(auto [feed,file]:{std::pair{Health,L"health.csv"},{LocalAI,L"ai.csv"},{Ups,L"ups.csv"}}){
+            if(!due(feed))continue;
+            if(feed==Ups)readUps(out[Ups]);
+            auto local=parseTelemetry(telemetryPath()+file,feed,c,utc);
+            if(local.count(feed))out[feed]=std::move(local[feed]);
+        }
         if(due(Connectivity)){
             auto adapter=network().adapter;
             auto& card=out[Connectivity];
@@ -218,9 +275,24 @@ Series LocalReader::read(const Config& c,Tick utc,Metric,const ReadingSet* deman
             }
         }
         // User-provided sensors remain opt-in and never require a privileged helper.
-        if(c.on(CpuWatts)||c.on(GpuWatts)||c.on(Vram)){
+        bool metering=c.on(PcPower)||c.on(EnergyUse)||(c.on(PowerCost)&&c.energyRate>0);
+        if(utc>=impl->due[Vram] && (metering||c.on(CpuWatts)||c.on(GpuWatts)||c.on(Vram))){
+            impl->due[Vram]=utc+2;
             auto local=parseTelemetry(telemetryPath()+L"power.csv",Vram,c,utc);
-            out.merge(local);
+            auto watts=[&](Metric metric)->double{
+                if(!local.count(metric))return NAN;
+                for(auto& field:local[metric].fields)if(field.title==L"watts"){
+                    wchar_t* end=nullptr;
+                    double value=wcstod(field.value.c_str(),&end);
+                    if(end!=field.value.c_str() && !*end)return value;
+                }
+                return NAN;
+            };
+            if(metering){
+                if(impl->energy.path.empty())impl->energy.load(settingsPath(false)+L".energy.json");
+                impl->energy.update(out,c,utc,watts(CpuWatts),watts(GpuWatts),NAN);
+            }
+            for(auto& [metric,card]:local)if(c.on(metric))out[metric]=std::move(card);
         }
         return out;
     }

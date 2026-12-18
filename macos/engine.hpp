@@ -8,9 +8,8 @@ namespace hud {
 // Unavailable host sensors never occupy a slot or create an empty poll.
 inline bool macSupported(Metric id){
     switch(id){
-        case Gpu:case Temperatures:case Fans:case MusicBar:case DiskIO:case Health:
-        case Latency:case TopApps:case Spectrum:case LocalAI:case PcPower:case EnergyUse:
-        case PowerCost:case PlugPower:return false;
+        case Gpu:case Temperatures:case Fans:case MusicBar:case DiskIO:
+        case Latency:case Spectrum:case PlugPower:return false;
         default:return true;
     }
 }
@@ -100,11 +99,7 @@ struct Engine {
         }
         auto& sat=model.satellites;
         sat.select(c.place,c.hideStarlink,c.hideNorad);
-        if(ready(satelliteTask)){
-            auto result=satelliteTask.get();
-            if(result.hideStarlink==c.hideStarlink && result.hideNorad==c.hideNorad)
-                sat.accept(std::move(result),now);
-        }
+        if(ready(satelliteTask))sat.accept(satelliteTask.get(),now);
         bool pass=c.on(Iss)||wants(HamPass)||wants(TrainsSky)||wants(TotalSats)||wants(CrewStations)||wants(Orbitals);
         bool due=pass && (!sat.sky.computed||utc>=sat.sky.computed+1800);
         if((wants(Satellites)||due) && !satelliteTask.valid() && (utc>=sat.nextAt || utc<sat.sky.computed))

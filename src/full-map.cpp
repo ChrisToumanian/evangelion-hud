@@ -796,7 +796,7 @@ float FullMapView::opacity(Metric type)const{
 
 namespace {
 using namespace Gdiplus;
-const Color ice(144,216,246),signal(102,255,201),paper(239,249,250);
+const Color ice(144,216,246),signal(102,255,201);
 Color dim(Color value,BYTE alpha){return Color(alpha,value.GetR(),value.GetG(),value.GetB());}
 Color tint(Metric id,Color hot){
     switch(id){
