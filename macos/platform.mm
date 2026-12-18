@@ -106,7 +106,7 @@ std::string download(const wchar_t* host,const std::wstring& suffix,size_t limit
     auto curl=curl_easy_init();
     if(!curl)return {};
     curl_easy_setopt(curl,CURLOPT_URL,url.c_str());
-    curl_easy_setopt(curl,CURLOPT_USERAGENT,"norad-at-home/1.21 (https://github.com/ChrisToumanian/norad-at-home)");
+    curl_easy_setopt(curl,CURLOPT_USERAGENT,"norad-at-home/1.22 (https://github.com/ChrisToumanian/norad-at-home)");
     curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,0L);
     curl_easy_setopt(curl,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(curl,CURLOPT_CONNECTTIMEOUT,5L);
